@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Сборка медиа для сайта «Родное» из исходников в assets/src/.
+
+  loop.mp4  -> assets/loop.{mp4,webm}       бесшовная петля (хвост кроссфейдится в начало)
+  throw.mp4 -> assets/throw-edit.{mp4,webm} монтаж броска с плавной кривой скорости
+  + assets/hero.webp (постер = первый кадр петли) и assets/grip-frame-3.75s.png
+
+Запуск из корня проекта:  python3 tools/build-media.py
+Нужен только ffmpeg (без внешних Python-пакетов).
+"""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "assets", "src")
+OUT = os.path.join(ROOT, "assets")
+W, H, FPS = 1344, 768, 24
+
+# ---------- петля ----------
+LOOP_CUT = 8.0     # с: где обрезаем петлю — здесь кадр ближе всего к первому (SSIM)
+LOOP_XFADE = 0.5   # с: сколько хвоста смешиваем с началом
+GRIP_T = 3.75      # с: кадр, где рука держит сферу (не сдвигается)
+
+# ---------- бросок ----------
+# Опорные точки (время на выходе -> время в исходнике). Между ними —
+# монотонная кубическая интерполяция (PCHIP), поэтому скорость меняется плавно,
+# без ступенек. Средние скорости по отрезкам как в ТЗ: 1x, 1.5x, 2.5x, 0.4x.
+THROW_KEYS = [
+    (0.00, 0.00),
+    (1.00, 1.00),   # хватка, 1x
+    (2.00, 2.50),   # замах, 1.5x
+    (2.50, 3.75),   # полёт, 2.5x
+    (4.20, 4.55),   # сфера во весь кадр, ~0.45x (slow motion); к 4.55 c края сферы ушли за кадр
+]
+INTERP_FPS = 120   # промежуточная частота после minterpolate
+
+
+def run(cmd, **kw):
+    print("+", " ".join(cmd), file=sys.stderr)
+    return subprocess.run(cmd, check=True, **kw)
+
+
+def pchip(xs, ys):
+    """Монотонная кубическая интерполяция Фрича–Карлсона."""
+    n = len(xs)
+    h = [xs[i + 1] - xs[i] for i in range(n - 1)]
+    d = [(ys[i + 1] - ys[i]) / h[i] for i in range(n - 1)]
+    m = [0.0] * n
+    m[0], m[-1] = d[0], d[-1]
+    for i in range(1, n - 1):
+        if d[i - 1] * d[i] <= 0:
+            m[i] = 0.0
+        else:
+            w1, w2 = 2 * h[i] + h[i - 1], h[i] + 2 * h[i - 1]
+            m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i])
+    # к концу slow motion — дополнительное замедление
+    m[-1] = d[-1] * 0.6
+
+    def f(x):
+        if x <= xs[0]:
+            return ys[0]
+        if x >= xs[-1]:
+            return ys[-1]
+        i = max(k for k in range(n - 1) if xs[k] <= x)
+        t = (x - xs[i]) / h[i]
+        t2, t3 = t * t, t * t * t
+        return ((2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i]
+                + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1])
+    return f
+
+
+def encode_pair(src, name, extra_mp4=(), extra_webm=()):
+    mp4 = os.path.join(OUT, name + ".mp4")
+    webm = os.path.join(OUT, name + ".webm")
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-an", "-c:v", "libx264", "-preset", "slow",
+         "-crf", "21", "-pix_fmt", "yuv420p", "-profile:v", "high", "-movflags", "+faststart",
+         "-g", "12", *extra_mp4, mp4])
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-an", "-c:v", "libvpx-vp9", "-b:v", "0",
+         "-crf", "34", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", "-g", "12",
+         "-pix_fmt", "yuv420p", *extra_webm, webm])
+
+
+def build_loop(tmp):
+    src = os.path.join(SRC, "loop.mp4")
+    dur = LOOP_CUT
+    body_end = dur - LOOP_XFADE
+    out = os.path.join(tmp, "loop-master.mkv")
+    # [хвост -> начало] кроссфейд длиной LOOP_XFADE, затем тело [XFADE .. dur-XFADE].
+    # Тайминги внутри тела не сдвигаются: кадр 3.75 c остаётся на 3.75 c.
+    fc = (
+        f"[0:v]trim={body_end}:{dur},setpts=PTS-STARTPTS[tail];"
+        f"[0:v]trim=0:{LOOP_XFADE},setpts=PTS-STARTPTS[head];"
+        f"[0:v]trim={LOOP_XFADE}:{body_end},setpts=PTS-STARTPTS[body];"
+        f"[tail][head]xfade=transition=fade:duration={LOOP_XFADE - 1 / FPS:.4f}:offset=0[mix];"
+        f"[mix]trim=0:{LOOP_XFADE},setpts=PTS-STARTPTS[mix2];"
+        f"[mix2][body]concat=n=2:v=1:a=0,fps={FPS}[v]"
+    )
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-filter_complex", fc, "-map", "[v]",
+         "-c:v", "ffv1", out])
+    encode_pair(out, "loop")
+    run(["ffmpeg", "-v", "error", "-y", "-i", out, "-frames:v", "1", "-c:v", "libwebp",
+         "-quality", "82", os.path.join(OUT, "hero.webp")])
+    run(["ffmpeg", "-v", "error", "-y", "-ss", str(GRIP_T), "-i", out, "-frames:v", "1",
+         os.path.join(OUT, "grip-frame-3.75s.png")])
+
+
+def build_throw(tmp):
+    src = os.path.join(SRC, "throw.mp4")
+    xs, ys = zip(*THROW_KEYS)
+    f = pchip(list(xs), list(ys))
+    out_dur = xs[-1]
+    n_out = int(round(out_dur * FPS)) + 1
+    idx = [int(round(f(i / FPS) * INTERP_FPS)) for i in range(n_out)]
+    for i in range(1, len(idx)):
+        idx[i] = max(idx[i], idx[i - 1])  # монотонность
+    print("throw: кадров на выходе", n_out, "последний исходный t=%.3f" % (idx[-1] / INTERP_FPS),
+          file=sys.stderr)
+    src_end = ys[-1] + 0.1
+    dec = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-i", src, "-t", str(src_end), "-vf",
+         f"minterpolate=fps={INTERP_FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    out = os.path.join(tmp, "throw-master.mkv")
+    enc = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+         "-r", str(FPS), "-i", "-", "-c:v", "ffv1", out], stdin=subprocess.PIPE)
+    fsz = W * H * 3
+    want = iter(idx)
+    target = next(want)
+    n = 0
+    frame = None
+    done = False
+    while not done:
+        buf = dec.stdout.read(fsz)
+        if len(buf) < fsz:
+            break
+        frame = buf
+        while target == n:
+            enc.stdin.write(frame)
+            try:
+                target = next(want)
+            except StopIteration:
+                done = True
+                break
+        n += 1
+    if not done:  # исходник кончился раньше — дописываем последний кадр
+        enc.stdin.write(frame)
+        for _ in want:
+            enc.stdin.write(frame)
+    dec.stdout.close()
+    dec.wait()
+    enc.stdin.close()
+    enc.wait()
+    encode_pair(out, "throw-edit")
+    run(["ffmpeg", "-v", "error", "-y", "-sseof", "-0.05", "-i", out, "-frames:v", "1",
+         "-c:v", "libwebp", "-quality", "85", os.path.join(OUT, "throw-last.webp")])
+
+
+if __name__ == "__main__":
+    tmp = os.path.join(ROOT, ".media-tmp")
+    os.makedirs(tmp, exist_ok=True)
+    what = sys.argv[1:] or ["loop", "throw"]
+    if "loop" in what:
+        build_loop(tmp)
+    if "throw" in what:
+        build_throw(tmp)

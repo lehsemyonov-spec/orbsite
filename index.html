@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Родное — всё родное помещается в ладони</title>
-  <meta name="claude:search" content="Одноэкранный сайт-концепт вымышленного бренда «Родное» для портфолио дизайнера. Рука тянется к светящейся стеклянной сфере в тёмной вечерней комнате; по клику сфера летит в экран, стекло разбивается трещинами и появляется финальное меню. Тёплая тёмная палитра с янтарём, плёночное зерно, видео-hero.">
+  <meta name="claude:search" content="Одноэкранный сайт-концепт вымышленного бренда «Родное» для портфолио дизайнера. Рука тянется к светящейся стеклянной сфере в тёмной вечерней комнате; по клику рука бросает сферу в экран, свет заливает экран, на чёрном прорастают белые трещины и осколки осыпаются вниз, открывая финальное меню. Тёплая тёмная палитра с янтарём, плёночное зерно, видео-hero.">
   <meta name="description" content="«Родное» — концепт. Тёплые воспоминания, которые можно держать в руках.">
   <meta name="theme-color" content="#1A120D">
   <link rel="preload" href="assets/hero.webp" as="image" type="image/webp">
@@ -18,7 +18,7 @@
     <div class="stage" id="stage">
       <div class="media" id="media">
         <img class="media__poster" src="assets/hero.webp" alt="" aria-hidden="true">
-        <video class="media__video media__loop" id="loop" muted playsinline autoplay loop preload="auto"
+        <video class="media__video media__loop" id="loop" muted playsinline preload="auto"
                poster="assets/hero.webp" aria-hidden="true">
           <source src="assets/loop.webm" type='video/webm; codecs="vp9"'>
           <source src="assets/loop.mp4" type="video/mp4">
@@ -28,16 +28,13 @@
         <!-- последний кадр броска: для режима «уменьшение движения» -->
         <img class="media__video media__throw" id="still" src="assets/throw-last.webp" alt="" aria-hidden="true" >
       </div>
-      <!-- слои снизу вверх: видео (+ осколки) → затемнение → зерно → трещины -->
-      <canvas class="glass" id="shards" aria-hidden="true"></canvas>
+      <!-- слои снизу вверх: видео → затемнение → зерно -->
       <div class="shade" aria-hidden="true"></div>
       <div class="dim" id="dim" aria-hidden="true"></div>
       <div class="grain" aria-hidden="true"></div>
       <div class="grain-lift" aria-hidden="true"></div>
-      <canvas class="glass" id="glass" aria-hidden="true"></canvas>
     </div>
 
-    <div class="flash" id="flash" aria-hidden="true"></div>
 
     <!-- Состояние 1: главное меню -->
     <section class="hero" id="hero" aria-label="Главное меню">
@@ -63,8 +60,10 @@
       </div>
     </section>
 
-    <!-- Клик по самой сфере: невидимая зона поверх сферы в видео -->
-    <button class="sphere-hit" id="sphereHit" type="button" data-throw aria-label="Взять сферу"></button>
+    <!-- Клик по сфере или по руке: невидимые зоны поверх кадра -->
+    <button class="hit hit--sphere" id="sphereHit" type="button" data-throw aria-label="Взять сферу"></button>
+    <button class="hit hit--hand" id="handHit" type="button" data-throw aria-label="Взять сферу" tabindex="-1"></button>
+    <div class="sphere-glow" id="sphereGlow" aria-hidden="true"></div>
 
     <!-- Состояние 4: финальное меню -->
     <section class="final" id="final" aria-label="Финальное меню" hidden>
@@ -80,6 +79,11 @@
       </div>
       <p class="final__foot">«Родное» — концепт. Бренд вымышлен. Дизайн и&nbsp;разработка — [Имя], [год].</p>
     </section>
+
+    <!-- Удар: свет сферы → чёрный экран → трещины → падающие осколки -->
+    <div class="bloom" id="bloom" aria-hidden="true"></div>
+    <div class="flash" id="flash" aria-hidden="true"></div>
+    <canvas class="fx" id="fx" aria-hidden="true"></canvas>
   </main>
 
   <script src="vendor/gsap.min.js"></script>

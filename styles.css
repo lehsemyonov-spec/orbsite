@@ -101,13 +101,6 @@ a { color: inherit; text-decoration: none; }
   transform-origin: 50% 50%;
   will-change: transform, opacity;
 }
-.glass {
-  position: absolute;
-  inset: 14px;                /* = вьюпорт */
-  width: calc(100% - 28px);
-  height: calc(100% - 28px);
-  pointer-events: none;
-}
 
 /* ============ Наложения ============ */
 .shade {
@@ -123,12 +116,21 @@ a { color: inherit; text-decoration: none; }
   opacity: 0;
   pointer-events: none;
 }
-.flash {
+/* Удар: свет сферы разливается из точки удара, затем ровная тёплая белая вспышка */
+.bloom, .flash, .fx {
   position: absolute; inset: 0;
-  background: #FFF4E0;
-  opacity: 0;
   pointer-events: none;
+  z-index: 6;
 }
+.bloom {
+  opacity: 0;
+  background: radial-gradient(circle at var(--fx, 57%) var(--fy, 46%),
+    #FFFCF4 0%, #FFE9C4 10%, rgba(255, 200, 128, .9) 22%, rgba(242, 165, 65, .45) 34%, rgba(242, 165, 65, 0) 50%);
+  transform-origin: var(--fx, 57%) var(--fy, 46%);
+  will-change: transform, opacity;
+}
+.flash { background: #FFF4E0; opacity: 0; }
+.fx { width: 100%; height: 100%; z-index: 7; }
 
 /* Зерно: SVG feTurbulence, «дрожит» ~10 раз в секунду. Сила — одна переменная --grain.
    .grain (overlay) — зерно на светлом и средних тонах; .grain-lift (screen) — на тёмном,
@@ -188,7 +190,7 @@ a { color: inherit; text-decoration: none; }
   -webkit-tap-highlight-color: transparent;
 }
 .btn:active { transform: scale(.97); }
-.btn:focus-visible, .menu__item:focus-visible, .link:focus-visible, .nav__logo:focus-visible, .sphere-hit:focus-visible {
+.btn:focus-visible, .menu__item:focus-visible, .link:focus-visible, .nav__logo:focus-visible, .hit:focus-visible {
   outline: 2px solid var(--amber);
   outline-offset: 3px;
 }
@@ -286,15 +288,32 @@ a { color: inherit; text-decoration: none; }
 }
 .hero__actions { display: flex; gap: 14px; flex-wrap: wrap; }
 
-.sphere-hit {
+.hit {
   position: absolute;
-  z-index: 4;
+  z-index: 3;               /* под текстом и кнопками главного меню */
   border: 0;
   padding: 0;
   background: transparent;
   border-radius: 50%;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+/* Мягкое «дыхание» света сферы на статичном кадре — подсказка, что по ней можно кликнуть */
+.sphere-glow {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 196, 110, .55) 0%, rgba(242, 165, 65, .22) 38%, rgba(242, 165, 65, 0) 70%);
+  mix-blend-mode: screen;
+  opacity: .35;
+  animation: breathe 3.6s ease-in-out infinite;
+  transition: opacity .4s ease;
+}
+.hit:hover ~ .sphere-glow { animation-play-state: paused; opacity: .85; }
+@keyframes breathe {
+  0%, 100% { opacity: .22; transform: scale(.96); }
+  50%      { opacity: .5;  transform: scale(1.04); }
 }
 
 /* ============ Финальное меню ============ */
@@ -378,16 +397,11 @@ a { color: inherit; text-decoration: none; }
   color: rgba(251, 243, 232, .5);
 }
 
-/* Во время броска интерфейс не кликается */
-body[data-state="throwing"] .hero,
-body[data-state="throwing"] .sphere-hit,
-body[data-state="impact"] .hero,
-body[data-state="impact"] .sphere-hit,
-body[data-state="final"] .hero,
-body[data-state="final"] .sphere-hit { pointer-events: none; }
-body[data-state="final"] .hero > * { pointer-events: none; }
-body[data-state="throwing"] .hero > *,
-body[data-state="impact"] .hero > * { pointer-events: none; }
+/* Вне главного меню интерфейс главного меню не кликается */
+body:not([data-state="hero"]) .hero,
+body:not([data-state="hero"]) .hero > *,
+body:not([data-state="hero"]) .hit { pointer-events: none; }
+body:not([data-state="hero"]) .hit { visibility: hidden; }
 
 /* ============ Планшет / телефон ============ */
 @media (max-width: 900px) {
@@ -428,6 +442,6 @@ body[data-state="impact"] .hero > * { pointer-events: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .grain::before, .grain-lift::before { animation: none; }
+  .grain::before, .grain-lift::before, .sphere-glow { animation: none; }
   .btn, .menu__item, .menu__item::after, .link::after { transition: none; }
 }

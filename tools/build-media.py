@@ -5,6 +5,7 @@
   (опционально `loop`: assets/loop.{mp4,webm} — бесшовная петля, сайтом не используется)
   throw.mp4 -> assets/throw-edit.{mp4,webm} монтаж броска с плавной кривой скорости
   + assets/hero.webp (постер) и assets/grip-frame-3.75s.png
+  assets/ufo-attack.mp4, assets/city-loop.mp4 -> .webm рядом (сцена «Создать сферу», со звуком)
 
 Запуск из корня проекта:  python3 tools/build-media.py
 Нужен только ffmpeg (без внешних Python-пакетов).
@@ -119,6 +120,25 @@ def build_rise(tmp):
          os.path.join(OUT, "grip-frame-3.75s.png")])
 
 
+def build_scene_webm():
+    """Сцена «Создать сферу»: ufo-attack.mp4 и city-loop.mp4 уже смонтированы и лежат в assets/.
+    Делаем к ним WebM (VP9 + Opus) рядом — без изменения длительности и монтажа (звук сохраняется)."""
+    for name, loop in (("ufo-attack", False), ("city-loop", True)):
+        src = os.path.join(OUT, name + ".mp4")
+        af = []
+        if loop:
+            # Opus кодирует кадрами по 20 мс: без подрезки контейнер WebM выходит длиннее видео
+            # (3,272 вместо 3,25 c) и на шве петли появляется микропауза. Подрезаем звук до кратного
+            # 20 мс чуть короче видео — контейнер получается ровно длины видео.
+            dur = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                        "stream=duration", "-of", "csv=p=0", src],
+                                       capture_output=True, text=True, check=True).stdout.strip())
+            af = ["-af", "atrim=0:%.2f" % (int((dur - 0.005) / 0.02) * 0.02)]
+        run(["ffmpeg", "-v", "error", "-y", "-i", src, "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "33",
+             "-row-mt", "1", "-deadline", "good", "-cpu-used", "2", "-g", "24", "-pix_fmt", "yuv420p",
+             *af, "-c:a", "libopus", "-b:a", "128k", os.path.join(OUT, name + ".webm")])
+
+
 def build_throw(tmp):
     src = os.path.join(SRC, "throw.mp4")
     xs, ys = zip(*THROW_KEYS)
@@ -174,7 +194,9 @@ def build_throw(tmp):
 if __name__ == "__main__":
     tmp = os.path.join(ROOT, ".media-tmp")
     os.makedirs(tmp, exist_ok=True)
-    what = sys.argv[1:] or ["rise", "throw"]
+    what = sys.argv[1:] or ["rise", "throw", "scenes"]
+    if "scenes" in what:
+        build_scene_webm()
     if "rise" in what:
         build_rise(tmp)
     if "loop" in what:  # бесшовная петля — больше не используется сайтом

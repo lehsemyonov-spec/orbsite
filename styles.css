@@ -413,6 +413,38 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   color: rgba(251, 243, 232, .5);
 }
 
+/* ============ Сцены пунктов финального меню ============ */
+.scene {
+  position: absolute; inset: 0;
+  z-index: 5;                 /* над финалом, под вспышкой (6) и осколками #fx (7) */
+  overflow: hidden;
+}
+.scene[hidden] { display: none; }
+.scene__stage { position: absolute; inset: -14px; will-change: transform; }   /* запас под тряску */
+.scene__video, .scene__noise {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: block;
+}
+.scene__video { object-fit: cover; object-position: var(--scene-focus, 50% 50%); opacity: 0; }
+.scene__video--ufo  { --scene-focus: 50% 50%; }
+.scene__video--city { --scene-focus: 50% 50%; }
+.scene__noise { opacity: 0; image-rendering: pixelated; pointer-events: none; }
+.scene__back { position: absolute; top: calc(var(--pad) * .6); left: var(--pad); z-index: 2; }
+.scene__sound { position: absolute; top: calc(var(--pad) * .6); right: var(--pad); z-index: 2; gap: 8px; }
+.scene__back, .scene__sound {
+  background: rgba(10, 12, 20, .28);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+/* «Назад» появляется, когда сцена дошла до города; звук доступен всю сцену */
+.scene__back { opacity: 0; visibility: hidden; transition: opacity .5s ease, visibility 0s linear .5s; }
+body[data-state="scene-ready"] .scene__back { opacity: 1; visibility: visible; transition: opacity .5s ease; }
+.sound__off { display: none; }
+.scene__sound[aria-pressed="false"] .sound__on { display: none; }
+.scene__sound[aria-pressed="false"] .sound__off { display: inline; }
+.scene__sound[aria-pressed="false"] { color: var(--text-2); }
+
 /* Вне главного меню интерфейс главного меню не кликается */
 body:not([data-state="hero"]) .hero,
 body:not([data-state="hero"]) .hero > *,
@@ -424,6 +456,10 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .nav__links { display: none; }
 }
 @media (max-width: 760px), (max-aspect-ratio: 4/5) {
+  /* телефон: кадр 16:9 обрезается по бокам — держим в кадре НЛО и его ствол (≈28–40 % ширины) и пульсар (центр) */
+  .scene__video--ufo  { --scene-focus: 28% 50%; }
+  .scene__video--city { --scene-focus: 50% 50%; }
+  .sound__label { display: none; }
   :root { --focus: 74% 40%; --pad: 20px; }
 
   .shade {

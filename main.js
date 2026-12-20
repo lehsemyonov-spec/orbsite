@@ -251,7 +251,7 @@
   function revealFinal(delay = 0) {
     gsap.to(finalItems(), {
       autoAlpha: 1, y: 0, duration: 0.6, ease: "power2.out", stagger: 0.05, delay,
-      onComplete: () => { setState("final"); $("#back").focus({ preventScroll: true }); },
+      onComplete: () => { setState("final"); $("#back").focus({ preventScroll: true }); preloadScenes(); },
     });
   }
 
@@ -263,7 +263,7 @@
     finalEl.hidden = false;
     gsap.fromTo(finalEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8, ease: "power1.inOut" });
     gsap.set(finalItems(), { autoAlpha: 1, y: 0 });
-    gsap.delayedCall(0.8, () => setState("final"));
+    gsap.delayedCall(0.8, () => { setState("final"); preloadScenes(); });
   }
 
   // ---------- Назад: снова статичный кадр ----------
@@ -402,7 +402,7 @@
 
   // ---------- Рисование ----------
   function render() {
-    if (!net) return;
+    if (!net || !net.edges) return;
     const { W, H } = net;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, fx.width, fx.height);
@@ -439,11 +439,20 @@
   }
 
   function fall(n) {
-    const { W, H } = n;
-    const g = 3300 * Math.max(0.75, H / 900);
-    const start = performance.now();
     revealFinal(0.35);
     gsap.fromTo(stage, { x: 0, y: 0 }, { keyframes: shakeKeys(5, 0.22, 6), ease: "none" });
+    flyShards(n, "fall");
+  }
+
+  // Общий движок полёта осколков на #fx. Режимы:
+  //  "fall"  — удар сферы: чёрные куски осыпаются вниз под гравитацией;
+  //  "burst" — разбитый экран зрителя: куски кадра летят на зрителя и в стороны, вращаются в 3D, гаснут.
+  const BURST_T = 0.95;         // с: полёт осколков в режиме "burst"
+  function flyShards(n, mode, onDone) {
+    const { W, H } = n;
+    const g = (mode === "burst" ? 2400 : 3300) * Math.max(0.75, H / 900);
+    const start = performance.now();
+    net = n;
     const peach = [245, 176, 140];
     const frame = (now) => {
       if (net !== n) return;
@@ -454,6 +463,7 @@
       let alive = 0;
       for (const s of n.shards) {
         const tt = Math.max(0, t - s.delay);
+        if (mode === "burst") { if (drawBurstShard(s, tt, g)) alive++; continue; }
         const x = s.cx + s.vx * tt;
         const y = s.cy + s.vy * tt + 0.5 * g * tt * tt;
         if (y - s.rad > H) continue;
@@ -478,10 +488,149 @@
         if (tt < 0.12) { ctx.strokeStyle = "rgba(0,0,0,1)"; ctx.lineWidth = 0.6; ctx.stroke(); }
         ctx.restore();
       }
+      ctx.globalAlpha = 1;
       if (alive && t < 3) requestAnimationFrame(frame);
-      else clearFx();
+      else { clearFx(); if (onDone) onDone(); }
     };
-    requestAnimationFrame(frame);
+    if (mode === "burst") frame(performance.now()); // первый кадр — сразу, без мигания
+    else requestAnimationFrame(frame);
+  }
+
+  // ---------- Режим "burst": разбитый экран зрителя ----------
+  // Экран раскалывается от центра на 25–40 острых кусков (на телефоне 15–18): лучи с изломами
+  // и неровные «кольца». На каждом куске — его часть снимка кадра (shot).
+  const CRACK_INK = "rgba(40, 50, 72, .78)";   // цвет линии трещины на белом кадре
+  function buildShatter(W, H, P, shot) {
+    const narrow = W < 760 || W / H < 0.8;
+    const far = Math.hypot(Math.max(P.x, W - P.x), Math.max(P.y, H - P.y));
+    const rays = narrow ? 5 + Math.round(Math.random()) : 8 + Math.floor(Math.random() * 3); // 5–6 / 8–10
+    const radii = (narrow ? [0.2, 0.5] : [0.13, 0.32, 0.58]).map((k) => k * far * rnd(0.85, 1.15));
+    radii.push(far * 1.7);                                    // внешнее кольцо — за краями экрана
+    const base = rnd(0, Math.PI * 2);
+    const ang = Array.from({ length: rays }, (_, i) => base + (i / rays) * Math.PI * 2 + rnd(-0.3, 0.3) * (Math.PI * 2 / rays));
+    // точка луча i на кольце j: радиус и угол с разбросом — лучи ломаются, кольца неровные
+    const pt = ang.map((a) => radii.map((r, j) => {
+      const aa = a + (j < radii.length - 1 ? rnd(-0.11, 0.11) : 0);
+      const rr = r * (j < radii.length - 1 ? rnd(0.82, 1.18) : 1);
+      return { x: P.x + Math.cos(aa) * rr, y: P.y + Math.sin(aa) * rr };
+    }));
+    const polys = [];
+    for (let i = 0; i < rays; i++) {
+      const A = pt[i], B = pt[(i + 1) % rays];
+      polys.push([P, A[0], B[0]]);                            // острые треугольники у центра
+      for (let j = 0; j < radii.length - 1; j++) polys.push([A[j], A[j + 1], B[j + 1], B[j]]);
+    }
+    const shards = [], edges = [];
+    for (let poly of polys) {
+      // обрезаем по экрану: за краями рисовать нечего
+      poly = clip(clip(clip(clip(poly, -1, 0, 0), 1, 0, W), 0, -1, 0), 0, 1, H);
+      if (poly.length < 3) continue;
+      let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+      for (const p of poly) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
+      const bw = maxx - minx, bh = maxy - miny;
+      if (bw < 2 || bh < 2) continue;
+      for (let i = 0; i < poly.length; i++) edges.push([poly[i], poly[(i + 1) % poly.length]]);
+      // кусок кадра рендерим один раз в свой маленький холст
+      const img = document.createElement("canvas");
+      img.width = Math.ceil(bw * dpr) + 2; img.height = Math.ceil(bh * dpr) + 2;
+      const g = img.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, (-minx + 1 / dpr) * dpr, (-miny + 1 / dpr) * dpr);
+      g.beginPath();
+      poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
+      g.closePath();
+      g.save(); g.clip(); g.drawImage(shot, 0, 0, W, H); g.restore();
+      g.lineJoin = "round";
+      g.strokeStyle = "rgba(255, 255, 255, .95)"; g.lineWidth = 2.4; g.stroke();        // блик на кромке
+      g.strokeStyle = CRACK_INK; g.lineWidth = 1.2; g.stroke();                          // линия трещины — как на этапе трещин
+      const cx = poly.reduce((a, p) => a + p.x, 0) / poly.length;
+      const cy = poly.reduce((a, p) => a + p.y, 0) / poly.length;
+      const dist = Math.hypot(cx - P.x, cy - P.y);
+      const dir = Math.atan2(cy - P.y, cx - P.x) + rnd(-0.25, 0.25);
+      shards.push({
+        img, ox: minx - cx - 1 / dpr, oy: miny - cy - 1 / dpr, iw: img.width / dpr, ih: img.height / dpr,
+        rel: poly.map((p) => ({ x: p.x - cx, y: p.y - cy })),
+        cx, cy, rad: Math.max(bw, bh),
+        dx: Math.cos(dir), dy: Math.sin(dir),
+        v: rnd(260, 620) * (0.45 + dist / far),               // в стороны: дальние от центра быстрее
+        vz: rnd(0.9, 2.1),                                    // на зрителя: рост масштаба
+        wz: rnd(-4, 4), wx: rnd(-7, 7), wy: rnd(-7, 7),       // вращение в 3D
+        delay: (dist / far) * 0.05 + rnd(0, 0.03),
+      });
+    }
+    return { W, H, P, shards, crackEdges: edges, shot, far, mode: "burst" };
+  }
+
+  // один осколок в полёте; false — улетел/погас
+  function drawBurstShard(s, tt, g) {
+    const p = tt / BURST_T;
+    if (p >= 1) return false;
+    const sc = 1 + s.vz * (tt * 0.9 + tt * tt * 2.6);          // растёт: летит на зрителя
+    const spread = s.v * tt * (0.55 + 0.45 * sc);
+    const x = s.cx + s.dx * spread;
+    const y = s.cy + s.dy * spread + 0.5 * g * tt * tt;
+    const kx = Math.cos(s.wy * tt), ky = Math.cos(s.wx * tt);  // 3D-поворот вокруг осей X и Y
+    const a = p < 0.5 ? 1 : 1 - Math.pow((p - 0.5) / 0.5, 1.6);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(x, y);
+    ctx.rotate(s.wz * tt);
+    ctx.scale(sc * (Math.abs(kx) < 0.04 ? 0.04 : kx), sc * (Math.abs(ky) < 0.04 ? 0.04 : ky));
+    ctx.drawImage(s.img, s.ox, s.oy, s.iw, s.ih);
+    // наклонённая к зрителю под углом грань темнее — читается объём
+    const shade = 1 - Math.abs(kx * ky);
+    if (shade > 0.04) {
+      ctx.beginPath();
+      s.rel.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      ctx.closePath();
+      ctx.fillStyle = `rgba(36, 44, 62, ${(shade * 0.55).toFixed(3)})`;
+      ctx.fill();
+    }
+    ctx.restore();
+    return true;
+  }
+
+  // трещины мгновенно расходятся от центра по всему экрану (p: 0 → 1 за ~0,15 с)
+  function drawBurstCracks(n, p) {
+    const { W, H, P, far } = n;
+    const r = far * 1.05 * p;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, fx.width, fx.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(n.shot, 0, 0, W, H);
+    ctx.lineCap = "round";
+    for (const [w, c, o] of [[2.4, "rgba(255,255,255,.95)", 1], [1.2, CRACK_INK, 0]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = w;
+      ctx.beginPath();
+      for (const [a, b] of n.crackEdges) {
+        const da = Math.hypot(a.x - P.x, a.y - P.y), db = Math.hypot(b.x - P.x, b.y - P.y);
+        if (Math.min(da, db) > r) continue;
+        let [s0, s1, d0, d1] = da <= db ? [a, b, da, db] : [b, a, db, da];
+        const k = d1 <= r ? 1 : Math.max(0, (r - d0) / Math.max(1, d1 - d0));
+        ctx.moveTo(s0.x + o, s0.y + o);
+        ctx.lineTo(s0.x + (s1.x - s0.x) * k + o, s0.y + (s1.y - s0.y) * k + o);
+      }
+      ctx.stroke();
+    }
+    // точка удара
+    const gr = ctx.createRadialGradient(P.x, P.y, 0, P.x, P.y, 26);
+    gr.addColorStop(0, "rgba(60,70,92,.55)"); gr.addColorStop(1, "rgba(60,70,92,0)");
+    ctx.fillStyle = gr; ctx.fillRect(P.x - 26, P.y - 26, 52, 52);
+  }
+
+  // запуск: трещины (0,15 с) → осколки летят (≈0,95 с)
+  function shatterScreen(shot, onDone) {
+    sizeFx();
+    const W = fx.clientWidth, H = fx.clientHeight;
+    const n = buildShatter(W, H, { x: W / 2, y: H / 2 }, shot);
+    net = n;
+    const k = { p: 0 };
+    drawBurstCracks(n, 0);
+    gsap.to(k, {
+      p: 1, duration: 0.15, ease: "power2.out",
+      onUpdate: () => { if (net === n) drawBurstCracks(n, k.p); },
+      onComplete: () => { if (net === n) flyShards(n, "burst", onDone); },
+    });
+    return n;
   }
 
   // ---------- Декор: мелкие сферы и огоньки в пустых местах ----------
@@ -630,10 +779,418 @@
     sctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
   }
 
+  // ---------- Звук сцен (Web Audio) ----------
+  // Видео сцен звучат через Web Audio: у каждого свой GainNode → общий master (вкл/выкл).
+  // Так громкость плавно уходит и входит везде, включая iOS, где el.volume из кода не меняется.
+  // Остальные видео сайта остаются muted и в граф не попадают.
+  const SOUND_KEY = "rodnoe:sound";
+  const GLASS_SOUND_URL = null;   // звук стекла: положите файл в assets/ и впишите путь, напр. "assets/glass.mp3"
+  const GLASS_SYNTH = true;       // пока файла нет — короткий синтезированный звон (false — тишина)
+  const sound = (() => {
+    let on = true;
+    try { on = localStorage.getItem(SOUND_KEY) !== "off"; } catch (e) { /* хранилище недоступно */ }
+    let ac = null, master = null, noiseBuf = null, glassBuf = null, glassBytes = null;
+    const gains = new Map();      // <video> → GainNode (MediaElementSource — один раз на элемент)
+    const fallback = new Set();   // видео без Web Audio: громкость через el.volume / el.muted
+
+    function unlock() {           // вызывать в обработчике клика
+      if (!ac) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ac = new AC();
+        master = ac.createGain();
+        master.gain.value = on ? 1 : 0;
+        master.connect(ac.destination);
+      }
+      if (ac.state === "suspended") ac.resume().catch(() => {});
+      if (glassBytes && !glassBuf) {
+        const bytes = glassBytes; glassBytes = null;
+        ac.decodeAudioData(bytes, (b) => (glassBuf = b), () => {});
+      }
+      return ac;
+    }
+    function ramp(param, to, dur) {
+      const t = ac.currentTime;
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+      param.linearRampToValueAtTime(to, t + Math.max(0.02, dur));
+    }
+    const sameOrigin = (el) => {
+      try { return new URL(el.currentSrc || el.src, location.href).origin === location.origin; } catch (e) { return false; }
+    };
+    function mediaVolume(el, to, dur = 0) {
+      if (ac && !gains.has(el) && !fallback.has(el)) {
+        if (sameOrigin(el)) {
+          try {
+            const src = ac.createMediaElementSource(el);
+            const g = ac.createGain();
+            g.gain.value = 0;
+            src.connect(g);
+            g.connect(master);
+            gains.set(el, g);
+          } catch (e) { fallback.add(el); }
+        } else fallback.add(el);
+      }
+      const g = gains.get(el);
+      if (g) { el.muted = false; ramp(g.gain, to, dur); return; }
+      fallback.add(el);
+      el.muted = !on;
+      gsap.to(el, { volume: to, duration: dur, overwrite: true });
+    }
+    function getNoiseBuf() {
+      if (!noiseBuf) {
+        noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      return noiseBuf;
+    }
+    // белый шум «телевизора»: fade(to, dur) и stop(dur); узлы отключаются после остановки
+    function noise(level, dur) {
+      if (!ac) return { fade() {}, stop() {} };
+      const src = ac.createBufferSource();
+      src.buffer = getNoiseBuf();
+      src.loop = true;
+      const lp = ac.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 9500;
+      const g = ac.createGain();
+      g.gain.value = 0;
+      src.connect(lp); lp.connect(g); g.connect(master);
+      src.start();
+      ramp(g.gain, level, dur);
+      let stopped = false;
+      src.onended = () => { src.disconnect(); lp.disconnect(); g.disconnect(); };
+      return {
+        fade(to, d) { if (!stopped) ramp(g.gain, to, d); },
+        stop(d = 0.05) {
+          if (stopped) return;
+          stopped = true;
+          ramp(g.gain, 0, d);
+          src.stop(ac.currentTime + d + 0.03);
+        },
+      };
+    }
+    function oneShot(node, startAt, stopAt) {
+      node.start(startAt);
+      node.stop(stopAt);
+      node.onended = () => node.disconnect();
+    }
+    function glass() {
+      if (!ac) return;
+      const t = ac.currentTime;
+      if (glassBuf) {
+        const b = ac.createBufferSource();
+        b.buffer = glassBuf;
+        b.connect(master);
+        oneShot(b, t, t + glassBuf.duration + 0.05);
+        return;
+      }
+      if (!GLASS_SYNTH) return;
+      // синтез: хлёсткий удар высокого шума + несколько звенящих осколков с быстрым затуханием
+      const n = ac.createBufferSource();
+      n.buffer = getNoiseBuf();
+      const hp = ac.createBiquadFilter();
+      hp.type = "highpass"; hp.frequency.value = 2200;
+      const ng = ac.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.exponentialRampToValueAtTime(0.7, t + 0.004);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+      n.connect(hp); hp.connect(ng); ng.connect(master);
+      n.onended = () => { n.disconnect(); hp.disconnect(); ng.disconnect(); };
+      n.start(t, rnd(0, 1.5)); n.stop(t + 0.36);
+      for (let i = 0; i < 9; i++) {
+        const o = ac.createOscillator();
+        const og = ac.createGain();
+        const t0 = t + rnd(0, 0.32), len = rnd(0.12, 0.45);
+        o.type = "sine";
+        o.frequency.value = rnd(2600, 7800);
+        og.gain.setValueAtTime(0.0001, t0);
+        og.gain.exponentialRampToValueAtTime(rnd(0.03, 0.09), t0 + 0.003);
+        og.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+        o.connect(og); og.connect(master);
+        o.onended = () => { o.disconnect(); og.disconnect(); };
+        o.start(t0); o.stop(t0 + len + 0.02);
+      }
+    }
+    function preloadGlass() {
+      if (!GLASS_SOUND_URL || glassBytes || glassBuf) return;
+      fetch(GLASS_SOUND_URL).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {
+        if (!b) return;
+        if (ac) ac.decodeAudioData(b, (buf) => (glassBuf = buf), () => {});
+        else glassBytes = b;        // декодируем при первом клике (AudioContext создаётся по жесту)
+      }).catch(() => {});
+    }
+    function setOn(v) {
+      on = v;
+      try { localStorage.setItem(SOUND_KEY, v ? "on" : "off"); } catch (e) { /* не страшно */ }
+      if (ac) ramp(master.gain, v ? 1 : 0, 0.25);
+      fallback.forEach((el) => (el.muted = !v));
+    }
+    return { get on() { return on; }, unlock, mediaVolume, noise, glass, preloadGlass, setOn };
+  })();
+
+  // ---------- Белый шум (аналоговый «снег») на canvas ----------
+  // Монохромные зёрна ~2 css-px, горизонтальные полосы яркости ползут вниз (вертикальная прокрутка),
+  // обновление 30 раз/с. density: 1 — сплошной шум, 0 — пиксели исчезли (за ним проявляется кадр).
+  const noiseCanvas = $("#noise");
+  const nctx = noiseCanvas.getContext("2d");
+  const tv = { density: 1, raf: 0, img: null, u32: null, w: 0, h: 0, seed: 0x9e3779b9, t0: 0, last: 0 };
+  function drawTv(t) {
+    const { w, h, u32 } = tv;
+    let x32 = tv.seed;
+    const dens = tv.density * 255;
+    const band = (((t * 0.34) % 1.35) - 0.2) * h;            // светлая полоса сверху вниз
+    const dark = (((t * 0.34 + 0.55) % 1.35) - 0.2) * h;     // и тёмная следом
+    for (let y = 0; y < h; y++) {
+      const yy = y / h;
+      let m = 0.8 + 0.12 * Math.sin((yy * 4 + t * 0.9) * 6.2832) + 0.05 * Math.sin((yy * 31 - t * 3) * 6.2832);
+      const b1 = (y - band) / (h * 0.055), b2 = (y - dark) / (h * 0.035);
+      m += 0.32 * Math.exp(-b1 * b1) - 0.28 * Math.exp(-b2 * b2);
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        x32 ^= x32 << 13; x32 ^= x32 >>> 17; x32 ^= x32 << 5;
+        let v = ((x32 >>> 24) * m) | 0;
+        if (v > 255) v = 255; else if (v < 0) v = 0;
+        const a = ((x32 >>> 8) & 255) < dens ? 0xff000000 : 0;
+        u32[row + x] = (a | (v << 16) | (v << 8) | v) >>> 0;
+      }
+    }
+    tv.seed = x32;
+    nctx.putImageData(tv.img, 0, 0);
+  }
+  function startTvNoise() {
+    stopTvNoise();
+    const W = noiseCanvas.clientWidth || window.innerWidth, H = noiseCanvas.clientHeight || window.innerHeight;
+    tv.w = Math.max(120, Math.min(720, Math.round(W / 2)));
+    tv.h = Math.max(120, Math.round(tv.w * H / W));
+    noiseCanvas.width = tv.w;
+    noiseCanvas.height = tv.h;
+    tv.img = nctx.createImageData(tv.w, tv.h);
+    tv.u32 = new Uint32Array(tv.img.data.buffer);
+    tv.density = 1;
+    tv.t0 = tv.last = performance.now();
+    drawTv(0);                                            // первый кадр сразу — без пустого кадра
+    const step = (now) => {
+      tv.raf = requestAnimationFrame(step);
+      if (now - tv.last < 1000 / 30 - 2) return;
+      tv.last = now;
+      drawTv((now - tv.t0) / 1000);
+    };
+    tv.raf = requestAnimationFrame(step);
+  }
+  function stopTvNoise() {
+    cancelAnimationFrame(tv.raf);
+    tv.raf = 0;
+    tv.img = tv.u32 = null;                               // буфер кадра отпускаем
+    nctx.clearRect(0, 0, noiseCanvas.width, noiseCanvas.height);
+  }
+
+  // ---------- Сцены пунктов финального меню ----------
+  // Шаблон сцены: { preload(), start(), fadeOut(dur), reset() }.
+  //  preload — когда показано финальное меню (ролики начинают грузиться заранее);
+  //  start   — вызывается прямо в обработчике клика (звук и автозапуск разрешены жестом);
+  //  в конце сцена ставит setState("scene-ready") — появляется «← Назад»;
+  //  fadeOut — плавно гасит звук при выходе; reset — всё останавливает и сбрасывает к началу.
+  // Новая сцена: scenes.gift = { ... } — пункт меню с data-scene="gift" подхватит её сам.
+  const sceneEl = $("#scene");
+  const sceneStage = $("#sceneStage");
+  const sceneBack = $("#sceneBack");
+  const soundBtn = $("#soundToggle");
+  const scenes = {};
+  let activeScene = null, sceneOpener = null;
+  const canWebmAV = throwV.canPlayType('video/webm; codecs="vp9, opus"') === "probably";
+  const sceneSrc = (name) => `assets/${name}.${canWebmAV ? "webm" : "mp4"}`;
+  function sceneVideo(cls, name, loop) {
+    const v = document.createElement("video");
+    v.className = "scene__video " + cls;
+    v.playsInline = true;
+    v.setAttribute("playsinline", "");
+    v.setAttribute("aria-hidden", "true");
+    v.preload = "auto";
+    v.loop = !!loop;
+    v.src = sceneSrc(name);
+    sceneStage.insertBefore(v, noiseCanvas);          // все видео под шумом
+    v.load();
+    return v;
+  }
+  function preloadScenes() {
+    for (const k in scenes) scenes[k].preload();
+    sound.preloadGlass();
+  }
+  function hideFinalContent() {
+    gsap.to(finalItems(), { autoAlpha: 0, duration: 0.3, ease: "power1.out", overwrite: true });
+    gsap.to(snowCanvas, { opacity: 0, duration: 0.3, ease: "power1.out", overwrite: true, onComplete: stopSnow });
+  }
+  function showFinalContent() {
+    startSnow();
+    gsap.fromTo(snowCanvas, { opacity: 0 }, { opacity: 1, duration: 0.6, ease: "power1.out", overwrite: true });
+    gsap.to(finalItems(), { autoAlpha: 1, y: 0, duration: 0.5, delay: 0.15, ease: "power2.out", stagger: 0.04, overwrite: true });
+  }
+  function openScene(btn) {
+    const name = btn.dataset.scene;
+    const sc = scenes[name];
+    if (!sc || state !== "final") return;            // нет сцены или сцена уже идёт — игнор
+    activeScene = name;
+    sceneOpener = btn;
+    body.dataset.scene = name;
+    setState("scene");
+    sound.unlock();
+    updateSoundBtn();
+    sceneEl.hidden = false;
+    gsap.set(sceneEl, { autoAlpha: 1 });
+    // слой главного экрана полностью закрыт непрозрачным финалом — на время сцены не рисуем его
+    // (иначе браузер каждый кадр пересчитывает фильтр погружения на скрытом ролике броска)
+    stage.style.visibility = "hidden";
+    hideFinalContent();
+    sc.start();
+  }
+  function closeScene() {
+    if (state !== "scene-ready") return;
+    const sc = scenes[activeScene];
+    setState("scene-out");
+    sc.fadeOut(0.5);
+    showFinalContent();
+    gsap.to(sceneEl, {
+      autoAlpha: 0, duration: 0.6, ease: "power1.inOut",
+      onComplete: () => {
+        sc.reset();
+        sceneEl.hidden = true;
+        stage.style.visibility = "";
+        delete body.dataset.scene;
+        activeScene = null;
+        setState("final");
+        if (sceneOpener) sceneOpener.focus({ preventScroll: true });
+      },
+    });
+  }
+  function updateSoundBtn() {
+    soundBtn.setAttribute("aria-pressed", String(sound.on));
+    soundBtn.setAttribute("aria-label", sound.on ? "Выключить звук" : "Включить звук");
+  }
+
+  // ---- «Создать сферу»: НЛО стреляет в камеру → экран зрителя разбивается → белый шум → город ----
+  const NOISE_HOLD = 2.0;   // с: сколько держится белый шум от удара
+  const NOISE_FADE = 1.0;   // с: шум редеет и проявляет город
+  scenes.create = (() => {
+    let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, cityLive = false;
+    function preload() {
+      if (ufoV) return;
+      cityV = sceneVideo("scene__video--city", "city-loop", true);
+      ufoV = sceneVideo("scene__video--ufo", "ufo-attack", false);
+      ufoV.addEventListener("ended", onUfoEnd);
+    }
+    function start() {
+      preload();
+      const my = ++run;
+      cityLive = false;
+      [ufoV, cityV].forEach((v) => { gsap.killTweensOf(v); gsap.set(v, { opacity: 0 }); v.currentTime = 0; });
+      gsap.set(noiseCanvas, { opacity: 0 });
+      sound.mediaVolume(ufoV, 1);
+      sound.mediaVolume(cityV, 0);
+      if (reduceMQ.matches) {
+        // без осколков и тряски: мягкий переход сразу к городу
+        cityLive = true;
+        tryPlay(cityV);
+        sound.mediaVolume(cityV, 1, 1.2);
+        tl = gsap.timeline()
+          .to(cityV, { opacity: 1, duration: 1, ease: "power1.inOut" }, 0.2)
+          .add(() => { if (run === my) setState("scene-ready"); }, 1.2);
+        return;
+      }
+      // город «разблокируем» жестом: play → pause (без звука и невидимо), позже он стартует под шумом
+      const pc = cityV.play();
+      if (pc && pc.then) pc.then(() => { if (!cityLive) cityV.pause(); }).catch(() => {});
+      tryPlay(ufoV);
+      // НЛО проявляется поверх финального экрана (первый кадр — то же окно), меню в это время гаснет
+      tl = gsap.timeline().to(ufoV, { opacity: 1, duration: 0.35, ease: "power1.inOut" }, 0.12);
+    }
+    function onUfoEnd() {
+      if (state !== "scene" || activeScene !== "create") return;
+      const my = run;
+      // снимок последнего белого кадра — его куски полетят на зрителя
+      const shot = snapshotCover(ufoV);
+      // за осколками сразу белый шум (картинка и звук), НЛО убираем в тот же кадр
+      startTvNoise();
+      gsap.set(noiseCanvas, { opacity: 1 });
+      tvSound = sound.noise(0.22, 0.03);
+      sound.glass();
+      shatterScreen(shot);
+      gsap.set(ufoV, { opacity: 0 });
+      sound.mediaVolume(ufoV, 0, 0.05);
+      gsap.fromTo([sceneStage, fx], { x: 0, y: 0 }, { keyframes: shakeKeys(10, 0.2, 6), ease: "none" });
+      tl = gsap.timeline()
+        // город уже играет под шумом (тихо), чтобы к проявлению кадры шли без рывка
+        .add(() => { cityLive = true; cityV.currentTime = 0; tryPlay(cityV); gsap.set(cityV, { opacity: 1 }); }, NOISE_HOLD - 0.5)
+        .add(() => { if (tvSound) tvSound.fade(0, NOISE_FADE); sound.mediaVolume(cityV, 1, NOISE_FADE); }, NOISE_HOLD)
+        .to(tv, { density: 0, duration: NOISE_FADE, ease: "power1.in" }, NOISE_HOLD)
+        .add(() => {
+          if (run !== my) return;
+          stopTvNoise();
+          gsap.set(noiseCanvas, { opacity: 0 });
+          if (tvSound) { tvSound.stop(0.05); tvSound = null; }
+          setState("scene-ready");
+          sceneBack.focus({ preventScroll: true });
+        }, NOISE_HOLD + NOISE_FADE);
+    }
+    function fadeOut(d) {
+      if (!ufoV) return;
+      sound.mediaVolume(ufoV, 0, d);
+      sound.mediaVolume(cityV, 0, d);
+      if (tvSound) tvSound.fade(0, d);
+    }
+    function reset() {
+      run++;
+      if (tl) { tl.kill(); tl = null; }
+      stopTvNoise();
+      gsap.set(noiseCanvas, { opacity: 0 });
+      if (tvSound) { tvSound.stop(0.05); tvSound = null; }
+      cityLive = false;
+      if (net && net.mode === "burst") clearFx();
+      gsap.killTweensOf([sceneStage, fx]);
+      gsap.set([sceneStage, fx], { x: 0, y: 0 });
+      [ufoV, cityV].forEach((v) => {
+        if (!v) return;
+        v.pause();
+        gsap.killTweensOf(v);
+        gsap.set(v, { opacity: 0 });
+        sound.mediaVolume(v, 0, 0.05);
+        try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
+      });
+    }
+    return { preload, start, fadeOut, reset };
+  })();
+
+  // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
+  function snapshotCover(el) {
+    const W = fx.clientWidth || window.innerWidth, H = fx.clientHeight || window.innerHeight;
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    const c = document.createElement("canvas");
+    c.width = Math.round(W * d);
+    c.height = Math.round(H * d);
+    const g = c.getContext("2d");
+    g.setTransform(d, 0, 0, d, 0, 0);
+    g.fillStyle = "#EEF2F8";                       // запасной белый, если кадр недоступен
+    g.fillRect(0, 0, W, H);
+    const bw = W + 2 * STAGE_INSET, bh = H + 2 * STAGE_INSET;
+    const vw = el.videoWidth || 1344, vh = el.videoHeight || 768, k = Math.max(bw / vw, bh / vh);
+    const [px, py] = focusOf(el);
+    try { g.drawImage(el, (bw - vw * k) * px - STAGE_INSET, (bh - vh * k) * py - STAGE_INSET, vw * k, vh * k); } catch (e) { /* tainted */ }
+    return c;
+  }
+
   // ---------- События ----------
   document.querySelectorAll("[data-throw]").forEach((el) => el.addEventListener("click", startThrow));
   $("#back").addEventListener("click", goBack);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") goBack(); });
+  document.querySelectorAll("[data-scene]").forEach((el) => el.addEventListener("click", () => openScene(el)));
+  sceneBack.addEventListener("click", closeScene);
+  soundBtn.addEventListener("click", () => { sound.setOn(!sound.on); updateSoundBtn(); });
+  updateSoundBtn();
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (state === "scene-ready") closeScene();
+    else goBack();
+  });
   document.querySelectorAll('a[href="#"]').forEach((a) => a.addEventListener("click", (e) => e.preventDefault()));
 
   let decorT = 0;

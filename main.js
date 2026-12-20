@@ -7,6 +7,7 @@
   // ---------- Константы ----------
   const GRIP_T = 3.75;          // с: кадр петли, где рука держит сферу (= первый кадр throw-edit)
   const XFADE = 0.2;            // с: кроссфейд между роликами (~5 кадров)
+  const RISE_RATE = 2.4;        // во сколько раз быстрее рука поднимается в начале; к 3,75 с скорость плавно сходит к 1×
   const DRIFT_START = 2.5;      // с в throw-edit: начало slow motion
   const DRIFT = { scale: 0.15, x: 0.06, y: -0.025 };   // уход сферы по касательной
   const SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };      // зона клика по сфере (доли кадра, статичный кадр)
@@ -155,8 +156,16 @@
     if (state !== "throwing") return;
     // статичный кадр оживает: рука поднимается к сфере и берёт её (0 → 3,75 с)
     if (loopV.currentTime > GRIP_T - 0.1) loopV.currentTime = 0;
+    loopV.playbackRate = RISE_RATE;
     tryPlay(loopV);
+    // скорость плавно сходит к 1× к моменту хватки, чтобы стык с броском был незаметен
+    const ramp = setInterval(() => {
+      const k = Math.max(0, 1 - loopV.currentTime / GRIP_T);
+      loopV.playbackRate = 1 + (RISE_RATE - 1) * Math.pow(k, 1.3);
+    }, 80);
     await waitLoopTo(GRIP_T);
+    clearInterval(ramp);
+    loopV.playbackRate = 1;
     // на 3,75 с поверх петли включается бросок с его первого кадра
     tryPlay(throwV);
     gsap.fromTo(throwV, { opacity: 0 }, { opacity: 1, duration: XFADE, ease: "none", onComplete: () => loopV.pause() });
@@ -245,6 +254,7 @@
     if (state !== "final") return;
     setState("back");
     loopV.pause();
+    loopV.playbackRate = 1;
     loopV.currentTime = 0;
     gsap.timeline({
       onComplete: () => {

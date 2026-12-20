@@ -13,11 +13,13 @@
   const SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };      // зона клика по сфере (доли кадра, статичный кадр)
   const HAND = { x: 0.5, y: 0.8, w: 0.3, h: 0.42 };     // зона клика по руке
   const IMPACT = { x: 0.57, y: 0.46 };                  // точка удара, доли экрана
+  const DIVE_ZOOM = 7;          // во сколько раз камера приближается к сфере при погружении
   const STAGE_INSET = 14;       // px: запас сцены под тряску (см. .stage в CSS)
 
   // Тайминги удара, с
   const T = {
     freeze: 0.06,   // стоп-кадр
+    dive: 1.3,      // камера погружается в сферу (максимальное приближение)
     bloom: 0.24,    // свет сферы разливается на весь экран
     white: 0.12,    // держим белый
     toBlack: 0.38,  // белый → чёрный
@@ -36,10 +38,9 @@
   const still = $("#still");
   const hero = $("#hero");
   const finalEl = $("#final");
-  const dim = $("#dim");
+  const snowCanvas = $("#snow");
   const bloom = $("#bloom");
   const flash = $("#flash");
-  const glow = $("#sphereGlow");
   const sphereHit = $("#sphereHit");
   const handHit = $("#handHit");
   const fx = $("#fx");
@@ -96,8 +97,6 @@
     const d = SPHERE.r * 2 * r.w;
     const sx = r.x + SPHERE.x * r.w, sy = r.y + SPHERE.y * r.h;
     Object.assign(sphereHit.style, { width: d + "px", height: d + "px", left: sx - d / 2 + "px", top: sy - d / 2 + "px" });
-    const g = d * 1.9;
-    Object.assign(glow.style, { width: g + "px", height: g + "px", left: sx - g / 2 + "px", top: sy - g / 2 + "px" });
     const hw = HAND.w * r.w, hh = HAND.h * r.h;
     Object.assign(handHit.style, {
       width: hw + "px", height: hh + "px",
@@ -113,6 +112,12 @@
   }
   function applyDrift(tf) {
     throwV.style.transform = still.style.transform = `translate3d(${tf.tx}px, ${tf.ty}px, 0) scale(${tf.s})`;
+  }
+  // Приближение в z раз вокруг точки экрана P поверх текущего transform:
+  // X → P + z·(c + s·(X − c) + t − P), где c — центр <video>
+  function zoomAbout(tf, z, P) {
+    const cx = stage.offsetWidth / 2 - STAGE_INSET, cy = stage.offsetHeight / 2 - STAGE_INSET;
+    return { s: tf.s * z, tx: z * (cx + tf.tx - P.x) + P.x - cx, ty: z * (cy + tf.ty - P.y) + P.y - cy };
   }
   const throwDur = () => throwV.duration || 4.25;
   let driftRaf = 0;
@@ -203,21 +208,34 @@
     fxs.black = 0; fxs.grow = 0; fxs.jolt = 1;
 
     const tl = gsap.timeline({ delay: T.freeze });
-    // 1. свет сферы разливается из точки удара на весь экран + тряска
-    tl.fromTo(bloom, { opacity: 0, scale: 0.35 }, { opacity: 1, scale: 3.4, duration: T.bloom, ease: "power2.in" }, 0)
-      .fromTo(flash, { opacity: 0 }, { opacity: 1, duration: T.bloom * 0.7, ease: "power1.in" }, T.bloom * 0.45)
-      .to(stage, { keyframes: shakeKeys(12, 0.42), ease: "none" }, 0.02);
+    // 0. камера погружается в сферу: максимальное приближение к точке удара,
+    //    кадр разгорается и расплывается к пику
+    const base = driftAt(99, throwDur());
+    // приближение экспоненциальное (z = ZOOM^p): полёт внутрь ощущается ровным и ускоряется к концу
+    const dive = { p: 0 };
+    tl.to(dive, {
+      p: 1, duration: T.dive, ease: "power1.in",
+      onUpdate: () => {
+        const q = dive.p * dive.p;
+        applyDrift(zoomAbout(base, Math.pow(DIVE_ZOOM, dive.p), P));
+        throwV.style.filter = `blur(${(9 * q).toFixed(2)}px) brightness(${(1 + 0.9 * q).toFixed(3)}) saturate(${(1 + 0.35 * q).toFixed(3)})`;
+      },
+    }, 0);
+    // 1. на пике погружения свет сферы разливается из точки удара на весь экран + тряска
+    const t1 = T.dive * 0.78;
+    tl.fromTo(bloom, { opacity: 0, scale: 0.35 }, { opacity: 1, scale: 3.4, duration: T.bloom, ease: "power2.in" }, t1)
+      .fromTo(flash, { opacity: 0 }, { opacity: 1, duration: T.bloom * 0.7, ease: "power1.in" }, t1 + T.bloom * 0.45)
+      .to(stage, { keyframes: shakeKeys(12, 0.42), ease: "none" }, t1 + 0.02);
     // 2. белый → чёрный
-    const tBlack = T.bloom + T.white;
+    const tBlack = t1 + T.bloom + T.white;
     tl.to(fxs, { black: 1, duration: T.toBlack, ease: "power1.in", onUpdate: render }, tBlack)
       .set([bloom, flash], { opacity: 0 }, tBlack + T.toBlack)
       // финальная страница ложится под чёрный экран — осколки откроют её
       .add(() => {
-        gsap.set(dim, { opacity: 1 });
         finalEl.hidden = false;
         gsap.set(finalEl, { autoAlpha: 1 });
         gsap.set(finalItems(), { autoAlpha: 0, y: 18 });
-        layoutFinalDecor();
+        startSnow();
       }, tBlack + T.toBlack);
     // 3. трещины прорастают сами
     const tCrack = tBlack + T.toBlack + T.pause;
@@ -242,13 +260,10 @@
     if (!still.complete) await new Promise((r) => { still.onload = still.onerror = r; });
     applyDrift(driftAt(99, 4.25));
     setState("impact");
-    gsap.to(still, { opacity: 1, duration: 0.6, ease: "power1.inOut" });
-    gsap.to(dim, { opacity: 1, duration: 0.6 });
     finalEl.hidden = false;
-    gsap.set(finalEl, { autoAlpha: 1 });
-    gsap.set(finalItems(), { autoAlpha: 0, y: 0 });
-    layoutFinalDecor();
-    gsap.to(finalItems(), { autoAlpha: 1, duration: 0.5, delay: 0.4, onComplete: () => setState("final") });
+    gsap.fromTo(finalEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8, ease: "power1.inOut" });
+    gsap.set(finalItems(), { autoAlpha: 1, y: 0 });
+    gsap.delayedCall(0.8, () => setState("final"));
   }
 
   // ---------- Назад: снова статичный кадр ----------
@@ -258,19 +273,17 @@
     loopV.pause();
     loopV.playbackRate = 1;
     loopV.currentTime = 0;
-    gsap.timeline({
-      onComplete: () => {
-        finalEl.hidden = true;
-        throwV.pause();
-        throwV.currentTime = 0;
-        applyDrift({ s: 1, tx: 0, ty: 0 });
-        clearFx();
-        setState("hero");
-      },
-    })
-      .to(finalEl, { autoAlpha: 0, duration: 0.4, ease: "power1.inOut" }, 0)
-      .to(dim, { opacity: 0, duration: 0.5, ease: "power1.inOut" }, 0)
-      .to([throwV, still], { opacity: 0, duration: 0.5, ease: "power1.inOut" }, 0.1);
+    // под финальным экраном сразу возвращаем статичный кадр — при угасании виден сразу он
+    throwV.pause();
+    throwV.currentTime = 0;
+    gsap.set([throwV, still], { opacity: 0 });
+    throwV.style.filter = "";
+    applyDrift({ s: 1, tx: 0, ty: 0 });
+    clearFx();
+    gsap.to(finalEl, {
+      autoAlpha: 0, duration: 0.6, ease: "power1.inOut",
+      onComplete: () => { finalEl.hidden = true; stopSnow(); setState("hero"); },
+    });
   }
 
   // ---------- Сетка трещин: диаграмма Вороного ----------
@@ -548,16 +561,73 @@
       circles: [{ x: sx, y: sy, r: sr * 1.75 }],
     });
   }
-  function layoutFinalDecor() {
-    // до появления пункты сдвинуты анимацией — меряем без сдвига
-    const items = finalItems();
-    const saved = [...items].map((el) => el.style.transform);
-    items.forEach((el) => (el.style.transform = "none"));
-    buildDecor($("#decorFinal"), {
-      rects: [rectOf($(".final__back"), 22), rectOf($(".final__title"), 26), rectOf($(".final__sub"), 22),
-        rectOf($(".menu"), 26), rectOf($(".final__foot"), 24)],
-    });
-    items.forEach((el, i) => (el.style.transform = saved[i]));
+
+  // ---------- Снегопад на финальном экране ----------
+  // Мягкие хлопья трёх планов: дальние мелкие и медленные, ближние крупнее, размытые и быстрее.
+  const sctx = snowCanvas.getContext("2d");
+  let flakes = [], snowRaf = 0, snowLast = 0, sdpr = 1;
+  const flakeSprite = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)");
+    gr.addColorStop(0.35, "rgba(250,248,255,.75)");
+    gr.addColorStop(1, "rgba(240,244,255,0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  })();
+  function sizeSnow() {
+    sdpr = Math.min(window.devicePixelRatio || 1, 2);
+    snowCanvas.width = Math.round(snowCanvas.clientWidth * sdpr);
+    snowCanvas.height = Math.round(snowCanvas.clientHeight * sdpr);
+  }
+  function makeFlake(W, H, anywhere) {
+    const z = Math.random();                 // 0 — далеко, 1 — близко
+    const r = 1 + z * z * 5.5;               // радиус свечения, px
+    return {
+      x: rnd(-20, W + 20), y: anywhere ? rnd(-20, H) : rnd(-60, -10),
+      r, z,
+      vy: 18 + z * 46 + rnd(-4, 4),          // px/с
+      sway: rnd(8, 26) * (0.4 + z), ph: rnd(0, Math.PI * 2), fq: rnd(0.25, 0.7),
+      a: 0.35 + z * 0.5,
+    };
+  }
+  function startSnow() {
+    if (reduceMQ.matches) return;
+    sizeSnow();
+    const W = snowCanvas.clientWidth, H = snowCanvas.clientHeight;
+    const n = Math.round(Math.min(260, (W * H) / 7000));
+    flakes = Array.from({ length: n }, () => makeFlake(W, H, true));
+    cancelAnimationFrame(snowRaf);
+    snowLast = performance.now();
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - snowLast) / 1000);
+      snowLast = now;
+      const W2 = snowCanvas.clientWidth, H2 = snowCanvas.clientHeight;
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
+      sctx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
+      for (let i = 0; i < flakes.length; i++) {
+        const f = flakes[i];
+        f.y += f.vy * dt;
+        f.ph += f.fq * dt * Math.PI * 2 * 0.25;
+        const x = f.x + Math.sin(f.ph) * f.sway;
+        if (f.y - f.r * 2 > H2) { flakes[i] = makeFlake(W2, H2, false); continue; }
+        sctx.globalAlpha = f.a;
+        const d = f.r * 2;
+        sctx.drawImage(flakeSprite, x - d, f.y - d, d * 2, d * 2);
+      }
+      sctx.globalAlpha = 1;
+      snowRaf = requestAnimationFrame(step);
+    };
+    snowRaf = requestAnimationFrame(step);
+  }
+  function stopSnow() {
+    cancelAnimationFrame(snowRaf);
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
   }
 
   // ---------- События ----------
@@ -570,8 +640,9 @@
   window.addEventListener("resize", () => {
     placeHits();
     if (net) { sizeFx(); render(); }
+    if (!finalEl.hidden && !reduceMQ.matches) sizeSnow();
     clearTimeout(decorT);
-    decorT = setTimeout(() => { layoutDecor(); if (!finalEl.hidden) layoutFinalDecor(); }, 150);
+    decorT = setTimeout(layoutDecor, 150);
   });
   loopV.addEventListener("loadedmetadata", () => { placeHits(); layoutDecor(); });
   placeHits();

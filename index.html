@@ -28,9 +28,8 @@
         <!-- последний кадр броска: для режима «уменьшение движения» -->
         <img class="media__video media__throw" id="still" src="assets/throw-last.webp" alt="" aria-hidden="true" >
       </div>
-      <!-- слои снизу вверх: видео → затемнение → зерно -->
+      <!-- слои снизу вверх: видео → затемнение под текст → зерно -->
       <div class="shade" aria-hidden="true"></div>
-      <div class="dim" id="dim" aria-hidden="true"></div>
       <div class="grain" aria-hidden="true"></div>
       <div class="grain-lift" aria-hidden="true"></div>
     </div>
@@ -64,11 +63,12 @@
     <!-- Клик по сфере или по руке: невидимые зоны поверх кадра -->
     <button class="hit hit--sphere" id="sphereHit" type="button" data-throw aria-label="Взять сферу"></button>
     <button class="hit hit--hand" id="handHit" type="button" data-throw aria-label="Взять сферу" tabindex="-1"></button>
-    <div class="sphere-glow" id="sphereGlow" aria-hidden="true"></div>
 
     <!-- Состояние 4: финальное меню -->
     <section class="final" id="final" aria-label="Финальное меню" hidden>
-      <div class="decor" id="decorFinal" aria-hidden="true"></div>
+      <img class="final__bg" src="assets/final-bg.webp" alt="" aria-hidden="true" decoding="async">
+      <div class="final__shade" aria-hidden="true"></div>
+      <canvas class="snow" id="snow" aria-hidden="true"></canvas>
       <button class="btn btn--ghost btn--sm final__back" id="back" type="button">← Назад</button>
       <div class="final__copy">
         <h2 class="final__title">Теперь оно рядом</h2>

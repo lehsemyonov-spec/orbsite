@@ -108,14 +108,6 @@ a { color: inherit; text-decoration: none; }
   background: linear-gradient(90deg, rgba(26, 18, 13, .75) 0%, rgba(26, 18, 13, .42) 28%, rgba(26, 18, 13, 0) 52%);
   pointer-events: none;
 }
-.dim {
-  position: absolute; inset: 0;
-  background:
-    radial-gradient(120% 95% at 58% 50%, rgba(18, 11, 7, .48) 0%, rgba(18, 11, 7, .7) 60%, rgba(12, 7, 4, .9) 100%),
-    linear-gradient(90deg, rgba(26, 18, 13, .55) 0%, rgba(26, 18, 13, 0) 62%);
-  opacity: 0;
-  pointer-events: none;
-}
 /* Удар: свет сферы разливается из точки удара, затем ровная тёплая белая вспышка */
 .bloom, .flash, .fx {
   position: absolute; inset: 0;
@@ -158,6 +150,10 @@ body:not([data-state="hero"]) .shade { opacity: 0; transition-duration: .3s; }
   position: absolute; inset: 0;
   background: radial-gradient(50% 55% at 62% 42%, rgba(255, 228, 196, .35), rgba(255, 228, 196, 0) 72%);
 }
+
+/* Главное меню гаснет в тот же кадр, что и клик: по состоянию, без ожидания загрузки видео */
+.hero { transition: opacity .5s ease, visibility 0s linear 0s; }
+body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s linear .25s; }
 
 /* ============ Декор: мелкие сферы и огоньки (временные, заменим) ============ */
 .decor {
@@ -322,32 +318,24 @@ body:not([data-state="hero"]) .shade { opacity: 0; transition-duration: .3s; }
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-/* Мягкое «дыхание» света сферы на статичном кадре — подсказка, что по ней можно кликнуть */
-.sphere-glow {
-  position: absolute;
-  z-index: 3;
-  pointer-events: none;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 196, 110, .55) 0%, rgba(242, 165, 65, .22) 38%, rgba(242, 165, 65, 0) 70%);
-  mix-blend-mode: screen;
-  opacity: .35;
-  animation: breathe 3.6s ease-in-out infinite;
-  transition: opacity .4s ease;
-}
-.hit:hover ~ .sphere-glow { animation: none; opacity: .8; }
-/* Главное меню гаснет в тот же кадр, что и клик: по состоянию, без ожидания загрузки видео */
-.hero { transition: opacity .5s ease, visibility 0s linear 0s; }
-body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s linear .25s; }
-body:not([data-state="hero"]) .sphere-glow { visibility: hidden; }
-@keyframes breathe {
-  0%, 100% { opacity: .22; transform: scale(.96); }
-  50%      { opacity: .5;  transform: scale(1.04); }
-}
 
 /* ============ Финальное меню ============ */
 .final {
   position: absolute; inset: 0;
   z-index: 4;
+  background: #07090E;
+}
+/* фон финального экрана: заснеженное окно с лампой; слева тёмная улица — место под текст */
+.final__bg, .final__shade, .snow {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+.final__bg { object-fit: cover; object-position: 60% 50%; }
+.final__shade {
+  background:
+    linear-gradient(90deg, rgba(6, 8, 14, .72) 0%, rgba(6, 8, 14, .5) 30%, rgba(6, 8, 14, 0) 58%),
+    radial-gradient(130% 100% at 75% 45%, rgba(0, 0, 0, 0) 45%, rgba(4, 5, 9, .45) 100%);
 }
 .final[hidden] { display: none; }
 .final__back { position: absolute; top: calc(var(--pad) * .6); left: var(--pad); }
@@ -454,10 +442,9 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .hero__actions .btn { width: 100%; --h: 52px; }
   .nav__logo { font-size: 26px; }
 
-  .dim {
-    background:
-      radial-gradient(130% 80% at 60% 40%, rgba(18, 11, 7, .45) 0%, rgba(18, 11, 7, .66) 60%, rgba(12, 7, 4, .88) 100%),
-      linear-gradient(0deg, rgba(26, 18, 13, .6) 0%, rgba(26, 18, 13, 0) 60%);
+  .final__bg { object-position: 80% 50%; }
+  .final__shade {
+    background: linear-gradient(0deg, rgba(6, 8, 14, .92) 0%, rgba(6, 8, 14, .72) 42%, rgba(6, 8, 14, 0) 70%);
   }
   .final__copy { top: auto; bottom: calc(56px + env(safe-area-inset-bottom)); transform: none; }
   .final__title { font-size: clamp(38px, 11vw, 52px); }
@@ -470,6 +457,6 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sphere-glow, .decor__item { animation: none !important; }
+  .decor__item { animation: none !important; }
   .btn, .menu__item, .menu__item::after, .link::after { transition: none; }
 }

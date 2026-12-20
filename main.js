@@ -7,7 +7,7 @@
   // ---------- Константы ----------
   const GRIP_T = 3.75;          // с: кадр петли, где рука держит сферу (= первый кадр throw-edit)
   const XFADE = 0.2;            // с: кроссфейд между роликами (~5 кадров)
-  const RISE_RATE = 2.4;        // во сколько раз быстрее рука поднимается в начале; к 3,75 с скорость плавно сходит к 1×
+  const RISE_RATE = 2.6;        // пиковое ускорение подъёма руки: старт с 1× → разгон → снова 1× к моменту хватки
   const DRIFT_START = 2.5;      // с в throw-edit: начало slow motion
   const DRIFT = { scale: 0.15, x: 0.06, y: -0.025 };   // уход сферы по касательной
   const SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };      // зона клика по сфере (доли кадра, статичный кадр)
@@ -147,8 +147,7 @@
   // ---------- Бросок ----------
   async function startThrow() {
     if (state !== "hero") return; // повторные клики игнорируются
-    setState("throwing");
-    gsap.to([hero, glow], { autoAlpha: 0, duration: 0.3, ease: "power1.out" });
+    setState("throwing"); // текст, затемнение слева, зерно и подсветка гаснут сразу (CSS по состоянию)
     if (reduceMQ.matches) return reducedFinal();
 
     loadThrow();
@@ -156,13 +155,14 @@
     if (state !== "throwing") return;
     // статичный кадр оживает: рука поднимается к сфере и берёт её (0 → 3,75 с)
     if (loopV.currentTime > GRIP_T - 0.1) loopV.currentTime = 0;
-    loopV.playbackRate = RISE_RATE;
+    loopV.playbackRate = 1;
     tryPlay(loopV);
-    // скорость плавно сходит к 1× к моменту хватки, чтобы стык с броском был незаметен
+    // рука трогается с места с обычной скоростью, разгоняется и к хватке снова идёт 1× —
+    // без скачка в начале и без шва со стартом броска
     const ramp = setInterval(() => {
-      const k = Math.max(0, 1 - loopV.currentTime / GRIP_T);
-      loopV.playbackRate = 1 + (RISE_RATE - 1) * Math.pow(k, 1.3);
-    }, 80);
+      const k = Math.min(1, Math.max(0, loopV.currentTime / GRIP_T));
+      loopV.playbackRate = 1 + (RISE_RATE - 1) * Math.pow(Math.sin(Math.PI * k), 1.2);
+    }, 60);
     await waitLoopTo(GRIP_T);
     clearInterval(ramp);
     loopV.playbackRate = 1;
@@ -217,6 +217,7 @@
         finalEl.hidden = false;
         gsap.set(finalEl, { autoAlpha: 1 });
         gsap.set(finalItems(), { autoAlpha: 0, y: 18 });
+        layoutFinalDecor();
       }, tBlack + T.toBlack);
     // 3. трещины прорастают сами
     const tCrack = tBlack + T.toBlack + T.pause;
@@ -246,6 +247,7 @@
     finalEl.hidden = false;
     gsap.set(finalEl, { autoAlpha: 1 });
     gsap.set(finalItems(), { autoAlpha: 0, y: 0 });
+    layoutFinalDecor();
     gsap.to(finalItems(), { autoAlpha: 1, duration: 0.5, delay: 0.4, onComplete: () => setState("final") });
   }
 
@@ -268,8 +270,7 @@
     })
       .to(finalEl, { autoAlpha: 0, duration: 0.4, ease: "power1.inOut" }, 0)
       .to(dim, { opacity: 0, duration: 0.5, ease: "power1.inOut" }, 0)
-      .to([throwV, still], { opacity: 0, duration: 0.5, ease: "power1.inOut" }, 0.1)
-      .to([hero, glow], { autoAlpha: 1, duration: 0.5, ease: "power1.out" }, 0.45);
+      .to([throwV, still], { opacity: 0, duration: 0.5, ease: "power1.inOut" }, 0.1);
   }
 
   // ---------- Сетка трещин: диаграмма Вороного ----------
@@ -470,13 +471,109 @@
     requestAnimationFrame(frame);
   }
 
+  // ---------- Декор: мелкие сферы и огоньки в пустых местах ----------
+  // Точки раскладываются выборкой Пуассона (равномерно, без сетки и без скоплений)
+  // в свободных зонах: в обход текста, кнопок, главной сферы и руки.
+  function rectOf(el, pad) {
+    const r = el.getBoundingClientRect();
+    return r.width ? { x0: r.left - pad, y0: r.top - pad, x1: r.right + pad, y1: r.bottom + pad } : null;
+  }
+  function poisson(W, H, minD, blocked, tries = 30) {
+    const cell = minD / Math.SQRT2;
+    const gw = Math.ceil(W / cell), gh = Math.ceil(H / cell);
+    const grid = new Array(gw * gh).fill(null);
+    const pts = [], active = [];
+    const fits = (p) => {
+      if (p.x < 22 || p.y < 22 || p.x > W - 22 || p.y > H - 22 || blocked(p)) return false;
+      const gx = Math.floor(p.x / cell), gy = Math.floor(p.y / cell);
+      for (let y = Math.max(0, gy - 2); y <= Math.min(gh - 1, gy + 2); y++)
+        for (let x = Math.max(0, gx - 2); x <= Math.min(gw - 1, gx + 2); x++) {
+          const q = grid[y * gw + x];
+          if (q && Math.hypot(q.x - p.x, q.y - p.y) < minD) return false;
+        }
+      return true;
+    };
+    const add = (p) => { pts.push(p); active.push(p); grid[Math.floor(p.y / cell) * gw + Math.floor(p.x / cell)] = p; };
+    for (let i = 0; i < 200 && !pts.length; i++) { const p = { x: rnd(0, W), y: rnd(0, H) }; if (fits(p)) add(p); }
+    while (active.length) {
+      const i = Math.floor(Math.random() * active.length), a = active[i];
+      let ok = false;
+      for (let k = 0; k < tries; k++) {
+        const ang = rnd(0, Math.PI * 2), d = rnd(minD, minD * 2);
+        const p = { x: a.x + Math.cos(ang) * d, y: a.y + Math.sin(ang) * d };
+        if (fits(p)) { add(p); ok = true; break; }
+      }
+      if (!ok) active.splice(i, 1);
+      // дыры, до которых не дотянулась волна (зоны разделены текстом) — засеваем заново
+      if (!active.length) {
+        for (let n = 0; n < 400; n++) { const p = { x: rnd(0, W), y: rnd(0, H) }; if (fits(p)) { add(p); break; } }
+      }
+    }
+    return pts;
+  }
+  function buildDecor(layer, blockers) {
+    const W = window.innerWidth, H = window.innerHeight;
+    const narrow = W < 760;
+    const minD = narrow ? 58 : Math.max(70, Math.min(120, Math.sqrt((W * H) / 150)));
+    const rects = blockers.rects.filter(Boolean), circles = blockers.circles || [];
+    const blocked = (p) =>
+      rects.some((r) => p.x > r.x0 && p.x < r.x1 && p.y > r.y0 && p.y < r.y1) ||
+      circles.some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.r);
+    // два прохода: сначала равномерно расставляем сферы, затем огоньки в промежутках между ними
+    const orbs = poisson(W, H, minD * 1.4, blocked).map((p) => ({ ...p, orb: true }));
+    const sparks = poisson(W, H, minD * 0.85, (p) => blocked(p) || orbs.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < minD * 0.6));
+    const pts = [...orbs, ...sparks];
+    layer.innerHTML = pts.map((p) => {
+      const orb = !!p.orb;
+      // размер: больше маленьких, редкие крупнее; глубина — крупные ярче
+      const s = orb ? Math.round(5 + Math.pow(Math.random(), 2.2) * (narrow ? 16 : 24)) : Math.round(rnd(3, 7));
+      const o = orb ? Math.min(0.95, 0.45 + s / 40) : rnd(0.45, 0.9);
+      const blur = orb && s < 9 ? "filter:blur(.6px);" : "";
+      return `<span class="decor__item ${orb ? "decor__orb" : "decor__spark"}" style="left:${(p.x - s / 2).toFixed(1)}px;top:${(p.y - s / 2).toFixed(1)}px;` +
+        `width:${s}px;height:${s}px;--s:${s}px;opacity:${o.toFixed(2)};--o:${o.toFixed(2)};${blur}` +
+        `--dur:${rnd(orb ? 8 : 3.5, orb ? 14 : 7).toFixed(1)}s;--delay:${(-rnd(0, 10)).toFixed(1)}s;` +
+        `--dx:${rnd(-5, 5).toFixed(1)}px;--dy:${rnd(-11, -4).toFixed(1)}px"></span>`;
+    }).join("");
+  }
+  function layoutDecor() {
+    const r = contentRect(loopV);
+    const sx = r.x + SPHERE.x * r.w, sy = r.y + SPHERE.y * r.h, sr = SPHERE.r * r.w;
+    const hw = HAND.w * r.w, hh = HAND.h * r.h, hx = r.x + HAND.x * r.w, hy = r.y + HAND.y * r.h;
+    buildDecor($("#decorHero"), {
+      rects: [rectOf($(".nav__logo"), 18), rectOf($(".nav__links"), 18), rectOf($(".nav .btn"), 18),
+        rectOf($(".hero__title"), 26), rectOf($(".hero__sub"), 22), rectOf($(".hero__actions"), 22),
+        // рука и предплечье: от ладони вниз к краю кадра
+        { x0: hx - hw * 0.62, y0: hy - hh * 0.78, x1: hx + hw * 0.8, y1: window.innerHeight + 10 },
+        { x0: hx - hw * 1.15, y0: hy + hh * 0.05, x1: hx + hw * 0.2, y1: window.innerHeight + 10 }],
+      circles: [{ x: sx, y: sy, r: sr * 1.75 }],
+    });
+  }
+  function layoutFinalDecor() {
+    // до появления пункты сдвинуты анимацией — меряем без сдвига
+    const items = finalItems();
+    const saved = [...items].map((el) => el.style.transform);
+    items.forEach((el) => (el.style.transform = "none"));
+    buildDecor($("#decorFinal"), {
+      rects: [rectOf($(".final__back"), 22), rectOf($(".final__title"), 26), rectOf($(".final__sub"), 22),
+        rectOf($(".menu"), 26), rectOf($(".final__foot"), 24)],
+    });
+    items.forEach((el, i) => (el.style.transform = saved[i]));
+  }
+
   // ---------- События ----------
   document.querySelectorAll("[data-throw]").forEach((el) => el.addEventListener("click", startThrow));
   $("#back").addEventListener("click", goBack);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") goBack(); });
   document.querySelectorAll('a[href="#"]').forEach((a) => a.addEventListener("click", (e) => e.preventDefault()));
 
-  window.addEventListener("resize", () => { placeHits(); if (net) { sizeFx(); render(); } });
-  loopV.addEventListener("loadedmetadata", placeHits);
+  let decorT = 0;
+  window.addEventListener("resize", () => {
+    placeHits();
+    if (net) { sizeFx(); render(); }
+    clearTimeout(decorT);
+    decorT = setTimeout(() => { layoutDecor(); if (!finalEl.hidden) layoutFinalDecor(); }, 150);
+  });
+  loopV.addEventListener("loadedmetadata", () => { placeHits(); layoutDecor(); });
   placeHits();
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(layoutDecor);
 })();

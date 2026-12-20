@@ -111,8 +111,8 @@ a { color: inherit; text-decoration: none; }
 .dim {
   position: absolute; inset: 0;
   background:
-    radial-gradient(120% 95% at 58% 50%, rgba(18, 11, 7, .38) 0%, rgba(18, 11, 7, .62) 60%, rgba(12, 7, 4, .86) 100%),
-    linear-gradient(90deg, rgba(26, 18, 13, .45) 0%, rgba(26, 18, 13, 0) 60%);
+    radial-gradient(120% 95% at 58% 50%, rgba(18, 11, 7, .48) 0%, rgba(18, 11, 7, .7) 60%, rgba(12, 7, 4, .9) 100%),
+    linear-gradient(90deg, rgba(26, 18, 13, .55) 0%, rgba(26, 18, 13, 0) 62%);
   opacity: 0;
   pointer-events: none;
 }
@@ -132,41 +132,65 @@ a { color: inherit; text-decoration: none; }
 .flash { background: #FFF4E0; opacity: 0; }
 .fx { width: 100%; height: 100%; z-index: 7; }
 
-/* Зерно: SVG feTurbulence, «дрожит» ~10 раз в секунду. Сила — одна переменная --grain.
-   .grain (overlay) — зерно на светлом и средних тонах; .grain-lift (screen) — на тёмном,
-   плюс мягкое светлое пятно в центре. */
+/* Зерно: SVG feTurbulence, статичное. Сила — одна переменная --grain.
+   Только на тёмном главном экране: с началом броска плавно гаснет и не возвращается до «Назад».
+   .grain (overlay) — средние тона; .grain-lift (screen) — тёмные, плюс мягкое светлое пятно в центре. */
 .grain, .grain-lift {
   position: absolute; inset: 0;
   pointer-events: none;
   overflow: hidden;
 }
-.grain { mix-blend-mode: overlay; opacity: calc(var(--grain) * 3); }
-.grain-lift { mix-blend-mode: screen; opacity: calc(var(--grain) * .45); }
+.grain { mix-blend-mode: soft-light; opacity: calc(var(--grain) * 1.4); }
+.grain-lift { mix-blend-mode: screen; opacity: calc(var(--grain) * .22); }
+.grain, .grain-lift, .shade { transition: opacity .5s ease; }
+body:not([data-state="hero"]) .grain,
+body:not([data-state="hero"]) .grain-lift,
+body:not([data-state="hero"]) .shade { opacity: 0; transition-duration: .3s; }
 .grain::before, .grain-lift::before {
   content: "";
   position: absolute;
   inset: -120px;
   background-image: var(--noise);
   background-size: 240px 240px;
-  animation: grain-jitter 1s steps(10) infinite;
 }
 .grain-lift::after { /* мягкое светлое пятно в центре */
   content: "";
   position: absolute; inset: 0;
   background: radial-gradient(50% 55% at 62% 42%, rgba(255, 228, 196, .35), rgba(255, 228, 196, 0) 72%);
 }
-@keyframes grain-jitter {
-  0%   { transform: translate(0, 0); }
-  10%  { transform: translate(-37px, 21px); }
-  20%  { transform: translate(18px, -44px); }
-  30%  { transform: translate(-63px, -9px); }
-  40%  { transform: translate(41px, 57px); }
-  50%  { transform: translate(-22px, 76px); }
-  60%  { transform: translate(69px, -31px); }
-  70%  { transform: translate(-54px, 48px); }
-  80%  { transform: translate(27px, 12px); }
-  90%  { transform: translate(-8px, -66px); }
-  100% { transform: translate(0, 0); }
+
+/* ============ Декор: мелкие сферы и огоньки (временные, заменим) ============ */
+.decor {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+.decor__item {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: float var(--dur, 9s) ease-in-out var(--delay, 0s) infinite alternate;
+}
+/* маленькая стеклянная сфера: тёплый блик сверху слева, глубина книзу */
+.decor__orb {
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 249, 236, .95) 0 6%, rgba(255, 249, 236, 0) 18%),
+    radial-gradient(circle at 50% 58%, #FFD9A0 0%, #F2A541 32%, #C8643B 62%, #5A2410 100%);
+  box-shadow: 0 0 calc(var(--s) * .9) rgba(242, 165, 65, .42), inset 0 0 calc(var(--s) * .18) rgba(255, 236, 205, .5);
+}
+/* огонёк: точка тёплого света */
+.decor__spark {
+  background: radial-gradient(circle, #FFF6E6 0%, rgba(255, 214, 150, .9) 22%, rgba(242, 165, 65, .35) 48%, rgba(242, 165, 65, 0) 72%);
+  animation-name: twinkle;
+}
+@keyframes float {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(var(--dx, 0px), var(--dy, -8px), 0); }
+}
+@keyframes twinkle {
+  0%, 100% { opacity: var(--o, .8); transform: scale(1); }
+  50%      { opacity: calc(var(--o, .8) * .45); transform: scale(.82); }
 }
 
 /* ============ Кнопки ============ */
@@ -220,7 +244,7 @@ a { color: inherit; text-decoration: none; }
   z-index: 4;
   pointer-events: none;
 }
-.hero > * { pointer-events: auto; }
+.hero > *:not(.decor) { pointer-events: auto; z-index: 1; }
 
 .nav {
   position: absolute;
@@ -310,7 +334,11 @@ a { color: inherit; text-decoration: none; }
   animation: breathe 3.6s ease-in-out infinite;
   transition: opacity .4s ease;
 }
-.hit:hover ~ .sphere-glow { animation-play-state: paused; opacity: .85; }
+.hit:hover ~ .sphere-glow { animation: none; opacity: .8; }
+/* Главное меню гаснет в тот же кадр, что и клик: по состоянию, без ожидания загрузки видео */
+.hero { transition: opacity .5s ease, visibility 0s linear 0s; }
+body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s linear .25s; }
+body:not([data-state="hero"]) .sphere-glow { visibility: hidden; }
 @keyframes breathe {
   0%, 100% { opacity: .22; transform: scale(.96); }
   50%      { opacity: .5;  transform: scale(1.04); }
@@ -442,6 +470,6 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .grain::before, .grain-lift::before, .sphere-glow { animation: none; }
+  .sphere-glow, .decor__item { animation: none !important; }
   .btn, .menu__item, .menu__item::after, .link::after { transition: none; }
 }

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Сборка медиа для сайта «Родное» из исходников в assets/src/.
 
-  loop.mp4  -> assets/loop.{mp4,webm}       бесшовная петля (хвост кроссфейдится в начало)
+  loop.mp4  -> assets/rise.{mp4,webm}       подъём руки 0–4 c (по клику), постер = нулевой кадр
+  (опционально `loop`: assets/loop.{mp4,webm} — бесшовная петля, сайтом не используется)
   throw.mp4 -> assets/throw-edit.{mp4,webm} монтаж броска с плавной кривой скорости
-  + assets/hero.webp (постер = первый кадр петли) и assets/grip-frame-3.75s.png
+  + assets/hero.webp (постер) и assets/grip-frame-3.75s.png
 
 Запуск из корня проекта:  python3 tools/build-media.py
 Нужен только ffmpeg (без внешних Python-пакетов).
@@ -105,6 +106,19 @@ def build_loop(tmp):
          os.path.join(OUT, "grip-frame-3.75s.png")])
 
 
+def build_rise(tmp):
+    """Подъём руки: исходник 0 → 4.0 c без склеек. Постер = его нулевой кадр,
+    поэтому после клика видео стартует ровно с той картинки, что стоит на экране."""
+    src = os.path.join(SRC, "loop.mp4")
+    out = os.path.join(tmp, "rise-master.mkv")
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-t", "4.0", "-an", "-c:v", "ffv1", out])
+    encode_pair(out, "rise")
+    run(["ffmpeg", "-v", "error", "-y", "-i", out, "-frames:v", "1", "-c:v", "libwebp",
+         "-quality", "85", os.path.join(OUT, "hero.webp")])
+    run(["ffmpeg", "-v", "error", "-y", "-ss", str(GRIP_T), "-i", out, "-frames:v", "1",
+         os.path.join(OUT, "grip-frame-3.75s.png")])
+
+
 def build_throw(tmp):
     src = os.path.join(SRC, "throw.mp4")
     xs, ys = zip(*THROW_KEYS)
@@ -160,8 +174,10 @@ def build_throw(tmp):
 if __name__ == "__main__":
     tmp = os.path.join(ROOT, ".media-tmp")
     os.makedirs(tmp, exist_ok=True)
-    what = sys.argv[1:] or ["loop", "throw"]
-    if "loop" in what:
+    what = sys.argv[1:] or ["rise", "throw"]
+    if "rise" in what:
+        build_rise(tmp)
+    if "loop" in what:  # бесшовная петля — больше не используется сайтом
         build_loop(tmp)
     if "throw" in what:
         build_throw(tmp)

@@ -453,9 +453,9 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 /* Текст поверх города: сверху по центру, в тёмном небе над пульсаром */
 .scene__copy {
   position: absolute; z-index: 1;
-  left: 50%; top: clamp(84px, 12vh, 132px);
+  left: 50%; top: clamp(84px, 12vh, 132px);       /* точное значение ставит код: равные отступы сверху и до пульсара */
   transform: translateX(-50%);
-  width: min(660px, calc(100% - var(--pad) * 2));
+  width: min(760px, calc(100% - var(--pad) * 2));
   text-align: center;
   text-shadow: 0 1px 18px rgba(4, 6, 24, .75), 0 0 2px rgba(4, 6, 24, .6);
 }
@@ -464,19 +464,20 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   margin: 0 0 18px;
   font-family: var(--serif);
   font-weight: 500;
-  font-size: clamp(38px, 4.4vw, 62px);
-  line-height: 1.08;
+  font-size: clamp(42px, 5.2vw, 78px);
+  line-height: 1.06;
   letter-spacing: -.01em;
   text-wrap: balance;
 }
 .scene__text {
-  margin: 0 auto 18px;
-  max-width: 560px;
-  font-size: clamp(16px, 1.2vw, 18px);
+  margin: 0 auto 16px;
+  max-width: 640px;
+  font-size: clamp(17px, 1.35vw, 20px);
   line-height: 1.6;
   color: var(--text-2);
   text-wrap: pretty;
 }
+.scene__text--note { font-size: clamp(15px, 1.1vw, 17px); color: rgba(251, 243, 232, .58); margin-bottom: 22px; }
 .scene__steps {
   margin: 0 0 30px;
   font-size: 13px;
@@ -494,7 +495,8 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   position: absolute;
   left: var(--pad); top: 50%;
   transform: translateY(-46%);
-  width: min(400px, 34vw);
+  width: min(440px, 36vw);
+  min-width: 400px;
   padding: 26px 28px 20px;
   border-radius: 22px;
   background: linear-gradient(160deg, rgba(14, 20, 52, .56), rgba(6, 9, 26, .5));
@@ -560,16 +562,28 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .builder__preview img, .builder__preview video { display: block; max-width: 100%; max-height: 200px; object-fit: contain; }
 .builder__error { margin: 10px 0 0; font-size: 13px; color: #FFB4A0; }
 .builder__error[hidden] { display: none; }
-.builder__nav, .builder__done { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
+.builder__nav, .builder__done { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: nowrap; margin-top: 18px; }
+.builder__nav .btn { flex: 0 0 auto; padding: 0 18px; }
 .builder__nav[hidden], .builder__nav [hidden], .builder__done [hidden], .builder__done[hidden] { display: none; }
 .builder__nav #bBack { margin-right: auto; }
+.builder__nav #bBack:not([hidden]) ~ #bSkip:not([hidden]) { margin-right: auto; }   /* три кнопки — равные промежутки */
 .builder__done { justify-content: stretch; }
 .builder__done .btn { flex: 1 1 auto; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .42; cursor: default; box-shadow: none; }
 .btn--primary:disabled:hover { background: var(--amber); }
 .builder__privacy { margin: 14px 0 0; font-size: 12px; line-height: 1.45; color: rgba(251, 243, 232, .5); }
 
-.scene__back { position: absolute; top: calc(var(--pad) * .6); left: var(--pad); z-index: 2; }
+.scene__back { position: absolute; top: calc(var(--pad) * .6); left: calc(var(--pad) + 52px); z-index: 2; }
+.scene__home { position: absolute; top: calc(var(--pad) * .6); left: var(--pad); z-index: 2; width: 42px; padding: 0; }
+.scene__home { background: rgba(10, 12, 20, .28); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* ВРЕМЕННО: «Пропустить анимацию» — сверху по центру */
+.skip-anim {
+  position: fixed; z-index: 12; top: calc(var(--pad) * .6); left: 50%; transform: translateX(-50%);
+  background: rgba(10, 12, 20, .4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  border-style: dashed;
+}
+.skip-anim:active { transform: translateX(-50%) scale(.97); }
+.skip-anim[hidden] { display: none; }
 .scene__sound { position: absolute; top: calc(var(--pad) * .6); right: var(--pad); z-index: 2; gap: 8px; }
 .scene__back, .scene__sound {
   background: rgba(10, 12, 20, .28);
@@ -603,6 +617,7 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .scene__title { font-size: clamp(32px, 9vw, 40px); margin-bottom: 14px; }
   .scene__text { font-size: 15px; line-height: 1.55; margin-bottom: 14px; }
   .scene__steps { font-size: 11px; letter-spacing: .12em; margin-bottom: 22px; }
+  .scene__steps-br { display: block; height: 4px; }
   .scene__copy .btn { --h: 52px; width: 100%; max-width: 320px; }
   /* конструктор: сфера сверху, форма снизу */
   .builder__panel {
@@ -620,6 +635,9 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .builder__preview, .builder__preview img, .builder__preview video { max-height: 140px; }
   .builder__nav, .builder__done { margin-top: 12px; }
   .builder__nav .btn, .builder__done .btn { --h: 46px; }
+  .builder__panel { min-width: 0; }
+  .builder__nav .btn { padding: 0 12px; font-size: 13px; }
+  .skip-anim { font-size: 12px; padding: 0 12px; --h: 36px; top: calc(var(--pad) * .6 + 3px); }
   .builder__privacy { margin-top: 10px; font-size: 11px; }
   :root { --focus: 74% 40%; --pad: 20px; }
 

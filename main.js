@@ -196,6 +196,7 @@
 
   // ---------- Удар ----------
   const fxs = { black: 0, grow: 0, jolt: 0 };
+  let impactTl = null;
   let net = null, joltXY = [0, 0];
 
   async function impact() {
@@ -212,7 +213,7 @@
 
     // бросок ещё идёт (погружение начинается в полёте) — стоп-кадра нет
     const flying = !throwV.ended && !throwV.paused;
-    const tl = gsap.timeline({ delay: flying ? 0 : T.freeze });
+    const tl = impactTl = gsap.timeline({ delay: flying ? 0 : T.freeze });
     // 0. камера погружается в сферу: максимальное приближение к точке удара,
     //    кадр разгорается и расплывается к пику; уход сферы по касательной продолжается под зумом
     // приближение экспоненциальное (z = ZOOM^p): полёт внутрь ощущается ровным и ускоряется к концу
@@ -444,6 +445,27 @@
     ctx.restore();
   }
 
+  // ВРЕМЕННО («Пропустить анимацию»): бросок и удар — сразу к финальному меню
+  function skipToFinal() {
+    if (state !== "throwing" && state !== "impact") return;
+    if (impactTl) { impactTl.kill(); impactTl = null; }
+    setState("impact");                              // бросок и удар больше не продолжатся (проверки по состоянию)
+    cancelAnimationFrame(driftRaf);
+    loopV.pause(); throwV.pause();
+    gsap.killTweensOf([bloom, flash, stage, fxs]);
+    gsap.set([bloom, flash], { opacity: 0 });
+    gsap.set(stage, { x: 0, y: 0 });
+    net = null;
+    clearFx();
+    throwV.style.filter = "";
+    body.dataset.grain = "off";
+    finalEl.hidden = false;
+    gsap.set(finalEl, { autoAlpha: 1 });
+    gsap.killTweensOf(finalItems());
+    gsap.set(finalItems(), { autoAlpha: 0, y: 18 });
+    if (!flakes.length) startSnow();
+    revealFinal(0);
+  }
   function fall(n) {
     revealFinal(0.35);
     gsap.fromTo(stage, { x: 0, y: 0 }, { keyframes: shakeKeys(5, 0.22, 6), ease: "none" });
@@ -979,6 +1001,7 @@
   }
   function stopSnow() {
     cancelAnimationFrame(snowRaf);
+    flakes = [];
     sctx.setTransform(1, 0, 0, 1, 0, 0);
     sctx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
   }
@@ -1427,6 +1450,25 @@
       },
     });
   }
+  function goHome() {
+    if (!activeScene || state === "scene-out") return;
+    const sc = scenes[activeScene];
+    setState("scene-out");
+    sc.fadeOut(0.4);
+    showFinalContent();
+    gsap.to(sceneEl, {
+      autoAlpha: 0, duration: 0.45, ease: "power1.inOut",
+      onComplete: () => {
+        sc.reset();
+        sceneEl.hidden = true;
+        stage.style.visibility = "";
+        delete body.dataset.scene;
+        activeScene = null;
+        setState("final");
+        goBack();                                    // финал → главный экран
+      },
+    });
+  }
   function updateSoundBtn() {
     soundBtn.setAttribute("aria-pressed", String(sound.on));
     soundBtn.setAttribute("aria-label", sound.on ? "Выключить звук" : "Включить звук");
@@ -1476,11 +1518,83 @@
         builder.start();
       }).catch(() => { /* без 3D-модуля остаётся живой фон */ });
     }
-    // текст поверх города
+    // текст поверх города: по вертикали ровно посередине между верхом экрана и пульсаром
+    // (отступ сверху до заголовка = отступ от кнопки до пульсара)
+    function placeCopy() {
+      if (createCopy.hidden) return;
+      const W = window.innerWidth, H = window.innerHeight;
+      const vw = (cityV && cityV.videoWidth) || 1344, vh = (cityV && cityV.videoHeight) || 768, k = Math.max(W / vw, H / vh);
+      const pulsarY = (H - vh * k) / 2 + 0.79 * vh * k;
+      const top = Math.max(76, (pulsarY - createCopy.offsetHeight) / 2);
+      createCopy.style.top = top.toFixed(1) + "px";
+    }
     function showCopy() {
       createCopy.hidden = false;
+      placeCopy();
       gsap.set(createCopy, { autoAlpha: 1 });
       gsap.fromTo(createCopy.children, { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power2.out", stagger: 0.09 });
+    }
+    // ВРЕМЕННО («Пропустить анимацию»): сразу к следующему шагу сцены
+    function skip() {
+      if (activeScene !== "create") return;
+      if (phase === "city" && state === "scene") {            // НЛО, разбитый экран, шум → город с текстом
+        run++;
+        if (tl) { tl.kill(); tl = null; }
+        stopTvNoise();
+        gsap.set(noiseLayers, { opacity: 0 });
+        if (tvSound) { tvSound.stop(0.05); tvSound = null; }
+        if (net && net.mode === "burst") clearFx();
+        gsap.killTweensOf([sceneStage, fx]);
+        gsap.set([sceneStage, fx], { x: 0, y: 0 });
+        prepared = null;
+        ufoV.pause();
+        gsap.killTweensOf(ufoV);
+        gsap.set(ufoV, { opacity: 0 });
+        sound.mediaVolume(ufoV, 0, 0.05);
+        cityLive = true;
+        cityV.loop = true;
+        cityV.currentTime = 0;
+        tryPlay(cityV);
+        gsap.set(cityV, { opacity: 1 });
+        sound.mediaVolume(cityV, 1, 0.3);
+        preloadNext();
+        setState("scene-ready");
+        showCopy();
+      } else if (phase === "fly") {                          // город доигрывает / полёт → петля обломков
+        const my = ++run;
+        gsap.killTweensOf(createCopy);
+        gsap.set(createCopy, { autoAlpha: 0 });
+        createCopy.hidden = true;
+        [cityV, flyV].forEach((v) => { v.pause(); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.1); });
+        debrisV.currentTime = 0;
+        gsap.set(debrisV, { opacity: 1 });
+        tryPlay(debrisV);
+        sound.mediaVolume(debrisV, 1, 0.3);
+        phase = "debris";
+        setState("scene-ready");
+        startBuilder(my);
+      } else if (phase === "debris" && builder) builder.skip();
+    }
+    // анимация, которую можно пропустить
+    const animating = () => activeScene === "create" && (state === "scene" || (phase === "debris" && !!builder && builder.busy));
+    // «← Назад»: на шаг назад — шаг конструктора, с первого шага к городу, с города — в меню
+    function back() {
+      if (state !== "scene-ready") return false;
+      if (phase === "debris") {
+        if (builder && builder.step > 1) { builder.back(); return true; }
+        const my = ++run;
+        if (builder) builder.reset();
+        [debrisV, flyV].forEach((v) => { v.pause(); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.2); try { v.currentTime = 0; } catch (e) { /* */ } });
+        phase = "city";
+        cityV.loop = true;
+        cityV.currentTime = 0;
+        tryPlay(cityV);
+        gsap.fromTo(cityV, { opacity: 0 }, { opacity: 1, duration: 0.5 });
+        sound.mediaVolume(cityV, 1, 0.4);
+        if (run === my) showCopy();
+        return true;
+      }
+      return false;                                         // город — выход в меню (как раньше)
     }
     function start() {
       preload();
@@ -1659,7 +1773,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
@@ -1683,7 +1797,25 @@
   document.querySelectorAll("[data-throw]").forEach((el) => el.addEventListener("click", startThrow));
   $("#back").addEventListener("click", goBack);
   document.querySelectorAll("[data-scene]").forEach((el) => el.addEventListener("click", () => openScene(el)));
-  sceneBack.addEventListener("click", closeScene);
+  sceneBack.addEventListener("click", () => {
+    const sc = scenes[activeScene];
+    if (sc && sc.back && sc.back()) return;            // шаг назад внутри сцены
+    closeScene();
+  });
+  // домик: из любой точки сцены — на главный экран
+  $("#sceneHome").addEventListener("click", goHome);
+  // ВРЕМЕННО: «Пропустить анимацию» — видна, пока идёт анимация, которую можно пропустить
+  const skipBtn = $("#skipAnim");
+  skipBtn.addEventListener("click", () => {
+    if (state === "throwing" || state === "impact") return skipToFinal();
+    const sc = scenes[activeScene];
+    if (sc && sc.skip) sc.skip();
+  });
+  setInterval(() => {
+    const sc = scenes[activeScene];
+    const on = (state === "throwing" || state === "impact") || !!(sc && sc.animating && sc.animating());
+    if (skipBtn.hidden === on) skipBtn.hidden = !on;
+  }, 150);
   createGo.addEventListener("click", () => scenes.create.toPulsar());
   soundBtn.addEventListener("click", () => { sound.setOn(!sound.on); updateSoundBtn(); });
   updateSoundBtn();
@@ -1698,6 +1830,7 @@
   let decorT = 0;
   window.addEventListener("resize", () => {
     placeHits();
+    scenes.create.placeCopy();
     if (net) { sizeFx(); render(); }
     if (!finalEl.hidden && !reduceMQ.matches) sizeSnow();
     clearTimeout(decorT);

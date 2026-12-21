@@ -1,0 +1,122 @@
+# Завершение сервиса: идеи, этапы, промты
+
+Получено после сдачи пунктов 1–7 (`docs/spec-sphere-constructor.md`). Статус: план, код ещё не менялся.
+
+## Идеи заказчика (дословно)
+
+> 1) я думаю пункт "подарить сферу" можно как-то иначе сделать, например при открытии открывается фон конверта, где буквы набираются декоративным шрифтом (почта и текст, как в отправке gmail почты, только на фоне конверта). Далее, там где смотреть мои сферы будет фон стеллажа и на нем будут лежать сферы, это будет картинка, сделанная в gpt. Однако механика лежащих сфер должна быть такой: в области каждой сферы на стеллаже будет мигание (если у пользователя 1 сфера, то на стеллаже будет мигать 1 сфера, если 2, то будет мигать 2 и так далее. При нажатии на мигание будет открываться эта сфера с поздравлением внутри. По правкам: текст внутри поздравительной сферы должен выделяться сильнее. В идеале сделать итоговую функцию самой видеооткрытки таким образом, чтобы можно выбрать фон для нее, либо отправить без фона (в этом случае фон будет по умолчанию черным). Также есть идея реализовать сферу так, чтобы на 1 из ее сторон была морда барана (2027 год - год овцы). Для финала надо сделать ролик, на котором будет показано еще большее приближение к пульсару, засвет и первичный фон сайта. Для этого мне нужны 2 картинки, чтобы я сгенерировал видео. + промт для стеллажа со сферами по стилистике сайта тоже пропиши.
+
+Ролик к пульсару заменяет прежнюю идею возвращения домой с НЛО.
+
+## Этапы
+
+1. **Сфера и открытка.** Текст выделяется сильнее; сторона с мордой барана; выбор фона открытки,
+   «без фона» = чёрный (по умолчанию). Нужно: картинка барана.
+2. **Стеллаж «Мои сферы».** Хранение нескольких сфер вместо одной (уже сохранённую перенести); мигают первые N мест
+   по числу сфер; нажатие открывает сферу. Пункт меню «Мои сферы» и «Ваша сфера» в навигации ведут сюда.
+   Нужно: стеллаж горизонтальный и вертикальный.
+3. **Конверт «Подарить сферу».** Поля «Кому» (почта), «Тема», текст письма, выбор сферы; декоративный шрифт
+   с кириллицей, буквы появляются по мере набора. Нужно: картинки конверта и решение, как отправлять.
+4. **Финальный ролик** вместо временной вспышки в `homeFromSphere()`. Нужно: ролик.
+5. **Сдача.** Убрать «Пропустить анимацию»; подписи [Имя] и [год]; Safari и iPhone (запись открытки
+   обязательно); плавность на реальных устройствах; публикация на Netlify.
+
+## Предложено, ждёт подтверждения
+
+- У сферы три стороны через 120°: слова, фото/видео, баран.
+- На стеллаже 8 мест; если сфер больше — следующая «полка» листанием.
+
+## Открытый вопрос: отправка письма
+
+Сейчас сервера нет, и сайт обещает: «Всё, что ты добавишь, остаётся только на твоём устройстве».
+- **А. Настоящая отправка с сайта:** функция на Netlify + почтовый сервис + свой домен; обещание о
+  приватности для этого экрана меняется; в артефакте claude.ai работать не будет.
+- **Б. Без сервера:** открывается почта пользователя с готовым текстом; видео он прикрепляет сам
+  (на телефоне — через «Поделиться»).
+
+## Промты
+
+Общее для картинок: 1536×1024 (горизонтальная) и 1024×1536 (вертикальная), PNG. Главное — в средних 60 % ширины
+и 75 % высоты: края обрезаются на разных экранах.
+
+### 1. Финальный ролик (первый + последний кадр)
+
+Первый кадр: `1-video-start-pulsar.png` (кадр 0 `assets/debris-loop.mp4`).
+Последний кадр: `2-video-end-home.png` (кадр 0 `assets/src/loop.mp4` = `assets/hero.webp`).
+Формат как у прежних роликов: 1344×768, 24 к/с, 5–6 с.
+
+```
+One continuous first-person shot, no cuts. Start exactly on the first frame: a blue pulsar on the horizon above a dark plain covered with small blue lights. The camera flies straight forward toward the pulsar, slowly at first, then accelerating smoothly. The lights on the ground stream past below, the floating dark shards drift out of frame to the left and right. The pulsar grows and stays centered horizontally until its light fills the whole frame.
+
+At about 60% of the video the frame is completely white for a brief moment. The white light then turns from cold blue-white to warm amber and gently fades, gathering into a single glowing glass sphere with swirling orange fire inside. Out of the glow appears a dark, quiet living room at night and an open hand below the sphere, exactly as in the last frame.
+
+The composition of the last frame is locked: the hand and the sphere are already in their final positions when they become visible and only the light fades. The final half second is almost still. Cinematic, soft volumetric light, deep blacks, smooth motion.
+
+No cuts, no camera shake, no text, no logos, no people, no extra objects, no morphing of the hand or fingers, no lens dirt.
+```
+
+### 2. Стеллаж, горизонтальный
+
+Приложить: `2-video-end-home.png` (свет и настроение), `3-ref-window.png` (дерево, снег), `4-ref-sphere.png` (сфера).
+
+```
+Create a landscape background image, 1536x1024, for an interactive website.
+
+Scene: an old dark wooden shelving unit in a cozy cabin living room on a winter night, seen strictly from the front, camera level, no perspective tilt. Two long horizontal shelves, one above the other.
+
+On the shelves lie exactly 8 glass spheres: 4 on the upper shelf and 4 on the lower shelf. All 8 are the same size, evenly spaced, fully visible, not touching or overlapping each other, each resting in a small dark wooden ring stand. Columns are aligned: every lower sphere is directly below an upper one.
+
+Sphere design: take it from the attached sphere reference, only the sphere and not its blue background. A faceted geodesic crystal ball of amber glass with thin fine seams between the facets. The spheres are asleep: unlit, dark smoky amber, just a faint reflection on the facets, empty inside.
+
+Placement: all 8 spheres stay within the central 60% of the image width and the central 75% of the height. The outer left and right areas contain only dark wood, a hint of a frosted window with snow on one side and soft shadow on the other. The top strip is dark and empty.
+
+Light and mood: match the attached hand image and the snowy window image. Deep near-black browns, one soft warm amber light source from the side, gentle falloff, quiet, nostalgic, photorealistic, cinematic. The image is dark overall, so that glowing effects added later stand out.
+
+No text, no numbers, no logos, no people, no hands, no Christmas tree, no garlands, no candles, no other round objects.
+```
+
+### 3. Стеллаж, вертикальный (телефон)
+
+Приложить: готовый горизонтальный стеллаж и `4-ref-sphere.png`.
+
+```
+Recreate the attached shelf scene as a portrait background image, 1024x1536, for the phone version of the same website. Same wood, same light, same spheres, same mood, strictly frontal view.
+
+Now there are four horizontal shelves with exactly 2 spheres on each, 8 spheres in total, all the same size, evenly spaced, aligned in 2 columns and 4 rows, fully visible, not touching. All spheres stay within the central 60% of the width and between 14% and 86% of the height. The top strip is dark and empty.
+
+The spheres are unlit and empty inside. No text, no numbers, no logos, no people, no other round objects.
+```
+
+### 4. Морда барана (сторона сферы)
+
+Приложить: `4-ref-sphere.png`.
+
+```
+A square image, 1024x1024: the face of a ram, strictly frontal and symmetrical, with two large spiral horns, calm and kind expression. Drawn as a futuristic constellation hologram: thin glowing golden lines and small bright star points forming a faceted geometric pattern, with slightly brighter horns and eyes. Warm gold and amber only.
+
+The background is pure flat black #000000 with no gradient, no stars and no vignette. The whole head with horns fits inside a centered circle covering 80% of the image, with nothing touching the edges.
+
+Elegant, festive, premium, clean lines readable at a small size. No text, no zodiac symbols, no frame, no body, no realistic fur.
+```
+
+### 5. Конверт, горизонтальный и вертикальный
+
+Приложить: `2-video-end-home.png`, `3-ref-window.png`.
+
+```
+Create a landscape background image, 1536x1024, for a letter-writing screen on a website.
+
+Top-down view, strictly flat, no perspective: on a dark wooden table lies a large open envelope of thick warm cream paper with its flap opened upwards. A blank sheet of letter paper is pulled out of the envelope and lies in front of it, facing the viewer. The sheet is completely empty: text will be added later by code. It is straight, not rotated, evenly lit, with a subtle paper texture, and it takes the central 55% of the image width and the central 75% of the height.
+
+Around it, near the edges only: a broken wax seal in deep amber, a small sprig of fir, a few soft snowflakes, and a warm glow from a lamp outside the frame.
+
+Light and mood: match the attached images. Deep dark browns, warm amber light, a cold blue hint of a winter night at one edge, photorealistic, quiet and nostalgic.
+
+No text, no handwriting, no lines on the paper, no stamps with writing, no logos, no hands, no pens.
+```
+
+Вертикальный — приложить готовый горизонтальный:
+
+```
+Recreate the attached envelope scene as a portrait background image, 1024x1536, for the phone version of the same website. Same table, paper, light and mood, strictly top-down. The blank sheet of letter paper is taller and takes the central 62% of the width and the central 75% of the height, straight, empty and evenly lit. Decorative details stay near the edges. No text, no handwriting, no logos, no hands.
+```

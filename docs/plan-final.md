@@ -1,6 +1,6 @@
 # Завершение сервиса: идеи, этапы, промты
 
-Получено после сдачи пунктов 1–7 (`docs/spec-sphere-constructor.md`). Статус: итерация 1 сделана.
+Получено после сдачи пунктов 1–7 (`docs/spec-sphere-constructor.md`). Статус: итерации 1 и 2 сделаны.
 
 ## Идеи заказчика (дословно)
 
@@ -13,7 +13,7 @@
 Одна итерация — один проверенный и опубликованный результат; следующая начинается после отзыва заказчика.
 
 1. **Текст и фон открытки — сделано.**
-2. **Новый вид сферы.** Огонь внутри, хрустальные грани с бликами, настоящее свечение, золотой снег; на телефоне
+2. **Новый вид сферы — сделано.** Огонь внутри, хрустальные грани с бликами, настоящее свечение, золотой снег; на телефоне
    облегчённо. Сборка, кольца и новогодний текст не меняются. Сторона с бараном, если картинка готова.
    В конце — новый референс сферы для стеллажа. Нужно: картинка барана.
 3. **Стеллаж «Мои сферы».** Хранение нескольких сфер вместо одной (уже сохранённую перенести); мигают первые N мест
@@ -28,7 +28,6 @@
 
 ## Предложено, ждёт подтверждения
 
-- У сферы три стороны через 120°: слова, фото/видео, баран.
 - На стеллаже 8 мест; если сфер больше — следующая «полка» листанием.
 
 ## Отправка письма — решено
@@ -59,7 +58,7 @@ No cuts, no camera shake, no text, no logos, no people, no extra objects, no mor
 
 ### 2. Стеллаж, горизонтальный
 
-Приложить: `2-video-end-home.png` (свет и настроение), `3-ref-window.png` (дерево, снег), `4-ref-sphere.png` (сфера — заменить на новый референс после итерации 2).
+Приложить: `2-video-end-home.png` (свет и настроение), `3-ref-window.png` (дерево, снег), `4-ref-sphere.png` (новая потухшая сфера, снята после итерации 2).
 
 ```
 Create a landscape background image, 1536x1024, for an interactive website.
@@ -68,7 +67,7 @@ Scene: an old dark wooden shelving unit in a cozy cabin living room on a winter 
 
 On the shelves lie exactly 8 glass spheres: 4 on the upper shelf and 4 on the lower shelf. All 8 are the same size, evenly spaced, fully visible, not touching or overlapping each other, each resting in a small dark wooden ring stand. Columns are aligned: every lower sphere is directly below an upper one.
 
-Sphere design: take it from the attached sphere reference, only the sphere and not its blue background. A faceted geodesic crystal ball of amber glass with thin fine seams between the facets. The spheres are asleep: unlit, dark smoky amber, just a faint reflection on the facets, empty inside.
+Sphere design: copy it from the attached sphere reference. A faceted crystal ball with large irregular polygonal facets, thin fine golden seams between them and frozen swirls of dark amber smoke inside. The spheres are asleep: they emit no light, darker than the reference, deep smoky amber, with just a faint reflection on a few facets.
 
 Placement: all 8 spheres stay within the central 60% of the image width and the central 75% of the height. The outer left and right areas contain only dark wood, a hint of a frosted window with snow on one side and soft shadow on the other. The top strip is dark and empty.
 
@@ -86,7 +85,7 @@ Recreate the attached shelf scene as a portrait background image, 1024x1536, for
 
 Now there are four horizontal shelves with exactly 2 spheres on each, 8 spheres in total, all the same size, evenly spaced, aligned in 2 columns and 4 rows, fully visible, not touching. All spheres stay within the central 60% of the width and between 14% and 86% of the height. The top strip is dark and empty.
 
-The spheres are unlit and empty inside. No text, no numbers, no logos, no people, no other round objects.
+The spheres are asleep and emit no light. No text, no numbers, no logos, no people, no other round objects.
 ```
 
 ### 4. Морда барана (сторона сферы)

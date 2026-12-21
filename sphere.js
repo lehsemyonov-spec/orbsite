@@ -9,6 +9,7 @@
 // «Назад» на шагах 2 и 3 возвращает сферу в состояние того шага; введённое сохраняется.
 // Ничего никуда не отправляется: имя, текст и файл живут только в памяти страницы.
 import * as THREE from "./vendor/three.module.min.js";
+import { glowBlend, makeShell, makeSnow, makeRam, makeGlow } from "./crystal.js";
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -22,10 +23,6 @@ const HERO_SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };
 // обломки и кристаллы на горизонте в ролике — отсюда «тянутся» осколки
 const DEBRIS_SPOTS = [{ x: 0.366, y: 0.74 }, { x: 0.40, y: 0.74 }, { x: 0.634, y: 0.73 }, { x: 0.677, y: 0.71 }, { x: 0.70, y: 0.735 }];
 
-const COLD = new THREE.Color("#a8c4ff");
-const COLD_ATT = new THREE.Color("#7ea2ff");
-const WARM = new THREE.Color("#e8913c");
-const WARM_ATT = new THREE.Color("#ff9636");
 const RIM_COLD = new THREE.Color("#6f97ff");
 const RIM_WARM = new THREE.Color("#ffbf6a");
 const SEAM_COLD = new THREE.Color("#8fd0ff");
@@ -66,7 +63,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   // ---------- Three.js ----------
   let renderer = null;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, alpha: lite, powerPreference: "high-performance" });
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: lite, alpha: lite, powerPreference: "high-performance" });
   } catch (e) { renderer = null; }
   const gl = !!renderer;
   const scene = new THREE.Scene();
@@ -75,18 +72,19 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   const ball = new THREE.Group();         // вращается в готовом состоянии
   world.add(ball);
   scene.add(world);
-  let bgTex = null;
+  let bgTex = null, backdrop = null, glow = null;      // backdrop — фон под сферой; glow — свечение (на телефоне без него)
   const S = { W: 1, H: 1, cx: 0, cy: 0, r: 100, px: 0, py: 0 };    // экран: центр и радиус сферы, пульсар
 
   if (gl) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     if (!lite) {
-      // фон — та же петля обломков, что и под холстом: стекло преломляет настоящий кадр
+      // фон — та же петля обломков, что и под холстом
+      glow = makeGlow(renderer, 4);
       bgTex = new THREE.VideoTexture(video);
       bgTex.colorSpace = THREE.SRGBColorSpace;
-      scene.background = bgTex;
+      backdrop = bgTex;
     }
     scene.environment = makeEnv(renderer);
     scene.add(new THREE.AmbientLight("#141c44", 0.35));
@@ -100,11 +98,10 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   // ---------- осколки сферы ----------
   const frags = [];
   const crystals = [];
-  let crystalMat = null, seams = null, rings = null, grid = null, crystalOn = false;
+  let shell = null, snow = null, rings = null, ram = null;
   let bowlSet = [], restSet = [];
   if (gl) {
     const pieces = shellFragments(lite ? 34 : 72, lite ? 2 : 3, TH);
-    crystalMat = crystalMaterial(lite);
     for (const pc of pieces) {
       const dm = debrisMaterial();
       const m = new THREE.Mesh(pc.geo, dm);
@@ -113,8 +110,9 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       const f = { mesh: m, dm, home: pc.home, p: 0, vis: 1, start: new V3(), ctrl: new V3(), q0: randomQuat(), s0: rnd(0.35, 0.7), rs: randoms() };
       frags.push(f);
     }
-    seams = makeSeams(pieces);
-    ball.add(seams);
+    shell = makeShell(pieces, lite);
+    snow = makeSnow(lite ? 80 : 190);
+    ball.add(shell, snow);
     // рваная полусфера: нижняя «чаша» с неровным краем
     const edge = (f) => f.home.y + 0.28 * Math.sin(f.home.x * 7.1 + f.home.z * 4.3) * Math.cos(f.home.z * 5.7);
     bowlSet = frags.filter((f) => edge(f) < 0.12);
@@ -148,7 +146,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     for (let i = 0; i < DUST; i++) { seed[i] = Math.random(); dust.delay[i] = Math.random() * 0.45; }
     g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false,
       uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uWarm: { value: 0 }, uScale: { value: 1 } },
       vertexShader: `
         attribute float aSeed; uniform float uTime; uniform float uScale; varying float vTw;
@@ -167,7 +165,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
           gl_FragColor = vec4(c * a * vTw * uAlpha, a * vTw * uAlpha);
         }`,
     });
-    dust.pts = new THREE.Points(g, mat);
+    dust.pts = new THREE.Points(g, glowBlend(mat));
     dust.pts.frustumCulled = false;
     dust.pts.renderOrder = 5;
     world.add(dust.pts);
@@ -175,64 +173,56 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
 
   // ---------- стекло, свечение, текст, воспоминание ----------
   const glass = { k: 0, warm: 0 };
-  let innerGlow = null, halo = null, textPlane = null, mediaPlane = null, warmPlane = null;
+  let halo = null, textPlane = null, mediaPlane = null, op = { text: 0, side: 0 };   // op — видимость текста и остальных сторон
   let textCanvas = null, textTex = null, mediaTex = null, textBase = null, textLights = null, lightsT = 0;
   if (gl) {
     rings = makeRings();
     ball.add(rings);
-    grid = makeGrid();
-    ball.add(grid);
-    innerGlow = new THREE.Mesh(new THREE.SphereGeometry(0.97, 48, 32), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uColor: { value: WARM.clone() }, uK: { value: 0 } },
-      vertexShader: `varying vec3 vN; varying vec3 vV;
-        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 uColor; uniform float uK; varying vec3 vN; varying vec3 vV;
-        void main() { float c = max(dot(normalize(vN), normalize(vV)), 0.0); float a = pow(c, 1.6) * uK;
-          gl_FragColor = vec4(uColor * a, a); }`,
-    }));
-    innerGlow.renderOrder = 2;
-    innerGlow.visible = false;
-    ball.add(innerGlow);
-    halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, "rgba(255,255,255,.9)"], [0.35, "rgba(255,255,255,.35)"], [1, "rgba(255,255,255,0)"]]), color: RIM_COLD.clone(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, "rgba(255,255,255,.9)"], [0.35, "rgba(255,255,255,.35)"], [1, "rgba(255,255,255,0)"]]), color: RIM_COLD.clone(), transparent: true, opacity: 0, depthWrite: false }));
+    glowBlend(halo.material);
     halo.scale.setScalar(3.6);
     halo.position.z = -1.2;
     halo.renderOrder = 0;
     world.add(halo);
-    // сторона 1 — имя и слова; сторона 2 — фото или видео (или мягкое тёплое свечение)
+    // стороны по кругу: имя и слова → фото или видео (если есть) → баран
     textCanvas = document.createElement("canvas");
     textCanvas.width = textCanvas.height = 1024;
     textTex = new THREE.CanvasTexture(textCanvas);
     textTex.colorSpace = THREE.SRGBColorSpace;
     textTex.anisotropy = 4;
-    textPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.86), new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
-    textPlane.position.z = 0.36;
+    textPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.8), new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
     textPlane.renderOrder = 4;
     ball.add(textPlane);
-    mediaPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 1.42), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, alphaMap: radialTex([[0, "#fff"], [0.72, "#fff"], [0.98, "#000"]]) }));
-    mediaPlane.rotation.y = Math.PI;
-    mediaPlane.position.z = -0.3;
+    mediaPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 1.58), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, alphaMap: radialTex([[0, "#fff"], [0.72, "#fff"], [0.98, "#000"]]) }));
     mediaPlane.renderOrder = 4;
     mediaPlane.visible = false;
     ball.add(mediaPlane);
-    warmPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshBasicMaterial({ map: radialTex([[0, "rgba(255,214,150,1)"], [0.35, "rgba(255,170,80,.55)"], [1, "rgba(255,140,40,0)"]]), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
-    warmPlane.rotation.y = Math.PI;
-    warmPlane.position.z = -0.3;
-    warmPlane.renderOrder = 4;
-    warmPlane.visible = false;
-    ball.add(warmPlane);
+    ram = makeRam();
+    ball.add(ram);
+    placeSides();
   }
+
+  function placeSides() {
+    const third = (Math.PI * 2) / 3;
+    const put = (p, a) => { p.userData.a = a; p.rotation.y = a; p.position.set(Math.sin(a) * 0.36, 0, Math.cos(a) * 0.36); };
+    put(textPlane, 0);
+    put(mediaPlane, -third);
+    put(ram, media ? third : Math.PI);
+  }
+  // насколько сторона повёрнута к зрителю: 0 — боком, 1 — лицом
+  const facing = (p) => smooth((Math.cos(spin + p.userData.a) * Math.cos(tilt) - 0.5) / 0.35);
 
   // ---------- вспышка пульсара и луч ----------
   let flash = null, beam = null;
   if (gl) {
-    flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, "rgba(255,255,255,1)"], [0.18, "rgba(200,220,255,.8)"], [0.5, "rgba(120,150,255,.25)"], [1, "rgba(80,100,255,0)"]]), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, "rgba(255,255,255,1)"], [0.18, "rgba(200,220,255,.8)"], [0.5, "rgba(120,150,255,.25)"], [1, "rgba(80,100,255,0)"]]), transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    glowBlend(flash.material);
     flash.renderOrder = 6;
     world.add(flash);
     const bg = new THREE.PlaneGeometry(1, 1);
     bg.translate(0, 0.5, 0);
     beam = new THREE.Mesh(bg, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, depthTest: false, 
       uniforms: { uGrow: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color("#cfe0ff") }, uWarm: { value: new THREE.Color("#ffd08a") } },
       vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `uniform float uGrow; uniform float uAlpha; uniform vec3 uColor; uniform vec3 uWarm; varying vec2 vUv;
@@ -244,6 +234,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
           gl_FragColor = vec4(mix(uColor, uWarm, vUv.y) * a, a);
         }`,
     }));
+    glowBlend(beam.material);
     beam.renderOrder = 6;
     beam.visible = false;
     world.add(beam);
@@ -349,6 +340,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       gsap.killTweensOf(f, "p,vis");
       if (fast) { f.p = 0; f.vis = 1; return; }
       if (reduced) { gsap.to(f, { vis: 0, duration: 0.6, ease: "sine.inOut", onComplete: () => { f.p = 0; f.vis = 1; } }); return; }
+      f.vis = 1;
       gsap.to(f, { p: 0, duration: rnd(1.0, 1.5), delay: rnd(0, 0.3), ease: "power2.in" });
     });
     const tw = (target, vars) => { gsap.killTweensOf(target, Object.keys(vars).join(",")); return fast ? gsap.set(target, vars) : gsap.to(target, { ...vars, duration: vars.duration || 0.9, ease: vars.ease || "sine.inOut" }); };
@@ -366,20 +358,18 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       gsap.delayedCall(fast ? 0 : t0, () => {
         if (level < 2) return;
         // сфера смыкается: осколки становятся гранями кристалла, швы между ними вспыхивают светом
-        tw(crystals, { vis: 0, duration: 0.6 });
-        useCrystal(true);
-        if (!fast) gsap.fromTo(seams.material.uniforms.uFlash, { value: 2.6 }, { value: 0, duration: 1.2, ease: "power2.out" });
+        tw([...frags, ...crystals], { vis: 0, duration: 0.6 });
+        if (!fast) gsap.fromTo(shell.material.uniforms.uFlash, { value: 2.6 }, { value: 0, duration: 1.2, ease: "power2.out" });
         tw(glass, { k: 1, duration: 1.1 });
-        tw(textPlane.material, { opacity: 0.16, duration: 1.4 });
+        tw(op, { text: 0.07, duration: 1.4 });
       });
       wait = t0 + 1.2;
     }
     if (to < 2 && from >= 2) {
       // обратно на шаг 2: стекло снова распадается на осколки, верхние улетают
-      useCrystal(false);
-      tw(crystals, { vis: 1, duration: 0.5 });
+      tw([...frags, ...crystals], { vis: 1, duration: 0.4 });
       tw(glass, { k: 0, duration: 0.5 });
-      tw(textPlane.material, { opacity: 0, duration: 0.4 });
+      tw(op, { text: 0, duration: 0.4 });
       if (fast) flyOut(restSet); else gsap.delayedCall(0.45, () => { if (level < 2) flyOut(restSet); });
       wait = reduced ? 1.1 : 1.9;
     }
@@ -393,20 +383,14 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       setText(false);
       tw(glass, { warm: 0, duration: 0.9 });
       tw(dust, { warm: 0, glow: 0, duration: 0.9 });
-      tw(textPlane.material, { opacity: 0.16, duration: 0.6 });
-      tw(mediaPlane.material, { opacity: 0, duration: 0.5 });
-      tw(warmPlane.material, { opacity: 0, duration: 0.5 });
+      tw(op, { text: 0.07, duration: 0.6 });
+      tw(op, { side: 0, duration: 0.5 });
       wait = 1.0;
     }
     return new Promise((res) => gsap.delayedCall(fast ? 0.05 : wait, res));
   }
 
   // зажечь: пульсар вспыхивает, луч бьёт в сферу, холодное стекло становится тёплым янтарным
-  function useCrystal(on) {
-    if (crystalOn === on) return;
-    crystalOn = on;
-    for (const f of frags) f.mesh.material = on ? crystalMat : f.dm;
-  }
   function ignite(fast) {
     setText(true);
     setMediaSide();
@@ -424,15 +408,15 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     const at = fast ? 0 : 0.45, d = fast ? 1.2 : 1.7;
     tl.to(glass, { warm: 1, duration: d, ease: "sine.inOut" }, at)
       .to(dust, { warm: 1, glow: 1, duration: d }, at)
-      .to(textPlane.material, { opacity: 1, duration: d * 0.8, ease: "power1.in" }, at + d * 0.3)
-      .to([mediaPlane.material, warmPlane.material], { opacity: 1, duration: d * 0.8 }, at + d * 0.3);
+      .to(op, { text: 1, duration: d * 0.8, ease: "power1.in" }, at + d * 0.3)
+      .to(op, { side: 1, duration: d * 0.8 }, at + d * 0.3);
     return (fast ? 1.2 : 2.4);
   }
 
   // ---------- текст внутри сферы ----------
   async function setText(warm) {
     if (!gl) return;
-    try { await Promise.all([document.fonts.load('500 120px "Cormorant Garamond"'), document.fonts.load('500 48px "Cormorant Garamond"')]); } catch (e) { /* шрифт по умолчанию */ }
+    try { await Promise.all([document.fonts.load('600 120px "Cormorant Garamond"', "Aя")]); } catch (e) { /* шрифт по умолчанию */ }
     if (warm) {
       if (!textBase) { textBase = document.createElement("canvas"); textBase.width = textBase.height = textCanvas.width; }
       textLights = drawText(textBase, nameIn.value.trim(), textIn.value.trim(), true);
@@ -448,8 +432,9 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   function setMediaSide() {
     if (!gl) return;
     if (mediaTex) { mediaTex.dispose(); mediaTex = null; }
-    mediaPlane.visible = warmPlane.visible = false;
-    if (!media) { warmPlane.visible = true; return; }
+    placeSides();
+    mediaPlane.visible = false;
+    if (!media) return;
     if (media.kind === "image") {
       const c = document.createElement("canvas");
       c.width = c.height = 1024;
@@ -477,7 +462,6 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     tmpQ.copy(f.q0).slerp(f.crystal ? f.hq : qI, e);
     f.mesh.quaternion.copy(tmpQ);
     f.mesh.scale.setScalar(f.s0 + (1 - f.s0) * e);
-    if (crystalOn && !f.crystal) { f.mesh.visible = true; return; }
     // осколок проявляется из темноты в начале пути
     const a = Math.min(1, e / 0.12) * f.vis;
     f.mesh.visible = a > 0.004;
@@ -507,48 +491,39 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     pos.needsUpdate = true;
     const du = dust.pts.material.uniforms;
     du.uTime.value = t;
-    du.uAlpha.value = Math.min(1, dust.p * 3) * (0.55 + 0.45 * dust.glow) * (1 - 0.35 * glass.k * (1 - dust.glow));
+    du.uAlpha.value = Math.min(1, dust.p * 3) * (0.55 + 0.45 * dust.glow) * (1 - 0.35 * glass.k * (1 - dust.glow)) * (1 - 0.6 * glass.warm);
     du.uWarm.value = dust.warm;
-    // стекло: холодное голубое → тёплое янтарное
-    // кристалл из граней: холодный голубой → тёплый янтарный
-    const gm = crystalMat;
-    gm.opacity = 0.25 + 0.75 * glass.k;
-    gm.color.copy(COLD).lerp(WARM, glass.warm);
-    if (gm.attenuationColor) gm.attenuationColor.copy(COLD_ATT).lerp(WARM_ATT, glass.warm);
-    gm.userData.rim.value.copy(RIM_COLD).lerp(RIM_WARM, glass.warm);
-    gm.userData.rimK.value = 0.7 + 1.0 * glass.warm;
     // огоньки на буквах мигают (обновление текстуры ~15 раз в секунду, только когда текст виден)
     if (textLights && textLights.length && textPlane.material.opacity > 0.03 && now - lightsT > 66) {
       lightsT = now;
       drawLights(textCanvas, textBase, textLights, t);
       textTex.needsUpdate = true;
     }
-    // светящиеся швы, орбитальные кольца, голографическая сетка
-    const lineCol = tmpC.copy(SEAM_COLD).lerp(SEAM_WARM, glass.warm);
-    for (const m of [seams.material, grid.material, ...rings.children.map((r) => r.material)]) {
-      m.uniforms.uK.value = glass.k;
-      m.uniforms.uTime.value = t;
-      m.uniforms.uColor.value.copy(lineCol);
+    // орбитальные кольца
+    tmpC.copy(SEAM_COLD).lerp(SEAM_WARM, glass.warm);
+    for (const r of rings.children) {
+      const u = r.material.uniforms;
+      u.uK.value = glass.k; u.uTime.value = t; u.uColor.value.copy(tmpC);
     }
-    seams.visible = grid.visible = rings.visible = glass.k > 0.002;
+    rings.visible = glass.k > 0.002;
     rings.scale.setScalar(0.86 + 0.14 * glass.k);
     rings.children[0].rotation.z = t * 0.11;
     rings.children[1].rotation.z = -t * 0.07;
-    innerGlow.visible = glass.warm > 0.002;
-    innerGlow.material.uniforms.uK.value = glass.warm * 0.5 * (0.93 + 0.07 * Math.sin(t * 2.1));
-    halo.material.opacity = Math.max(dust.p * 0.18, glass.k * 0.22) + glass.warm * 0.55;
+    // настоящее свечение даёт glow; ореол — для сборки и для телефона
+    halo.material.opacity = Math.max(dust.p * 0.18, glass.k * 0.22) * (lite ? 1 : 0.55) * (1 - glass.warm) + glass.warm * (lite ? 0.6 : 0);
     halo.material.color.copy(RIM_COLD).lerp(RIM_WARM, glass.warm);
     // запись открытки: полный оборот (сначала текст, потом воспоминание), в конце — яркая вспышка
     let rt = 0, fl = 0;
     if (rec && rec.t0) {
       rt = (now - rec.t0) / 1000;
       const p = Math.min(1, rt / CARD.turn);
-      spin = rec.spin0 + Math.PI * 2 * (0.5 - 0.5 * Math.cos(Math.PI * p));
+      // у каждой стороны задерживаемся, потом поворачиваем к следующей
+      const n = media ? 3 : 2, x = Math.min(p * n, n - 1e-6), u = x % 1;
+      spin = rec.spin0 + (Math.PI * 2 * (p >= 1 ? n : Math.floor(x) + 0.08 * u + 0.92 * smooth((u - 0.5) / 0.5))) / n;
       tilt = 0.07 * Math.sin(rt * 0.8);
       fl = rt < CARD.flash ? 0 : rt < CARD.flash + 0.45 ? smooth((rt - CARD.flash) / 0.45) : 1 - smooth((rt - CARD.flash - 0.45) / (CARD.len - CARD.flash - 0.45));
-      innerGlow.material.uniforms.uK.value += fl * 1.7;
-      halo.material.opacity += fl * 1.3;
-      seams.material.uniforms.uFlash.value = fl * 2.4;
+      if (lite) halo.material.opacity += fl * 0.9;
+      shell.material.uniforms.uFlash.value = fl * 1.6;
       rec.onProgress(Math.min(1, rt / CARD.len));
     }
     halo.scale.setScalar(3.6 * (1 + fl * 0.7));
@@ -569,6 +544,22 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       tilt += (0 - tilt) * Math.min(1, dt * 2.5);
     }
     ball.rotation.set(tilt, spin, 0);
+    // хрусталь, снег и стороны
+    const fT = facing(textPlane), fM = media ? facing(mediaPlane) : 0, fR = ram.material.uniforms.uMap.value ? facing(ram) : 0;
+    const calm = Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
+    const su = shell.material.uniforms;
+    su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = glass.warm; su.uCalm.value = calm; su.uBoost.value = fl * 1.5;
+    shell.visible = glass.k > 0.002;
+    textPlane.material.opacity = op.text * fT;
+    mediaPlane.material.opacity = op.side * fM;
+    ram.material.uniforms.uK.value = op.side * fR; ram.material.uniforms.uTime.value = t;
+    ram.visible = op.side * fR > 0.002;
+    snow.visible = glass.warm > 0.01 && glass.k > 0.01;
+    if (snow.visible) {
+      const nu = snow.material.uniforms;
+      nu.uK.value = glass.warm * glass.k; nu.uTime.value = t; nu.uCalm.value = Math.max(fT, fR, fM) * op.text;
+      snow.userData.step(dt, t, reduced || rec ? 0 : Math.max(-1.6, Math.min(1.6, vel - 0.16)));
+    }
     // до готовности сфера чуть покачивается
     world.position.y = level === 3 ? 0 : 0.025 * Math.sin(t * 0.9);
     if (dive.k > 0) {
@@ -576,18 +567,39 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       camera.position.z = S.d - (S.d - 0.35) * dive.k;
       camera.updateMatrixWorld();
     }
-    renderer.render(scene, camera);
+    snow.material.uniforms.uScale.value = snowScale(renderer.getPixelRatio() * S.H, camera);
+    if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
+    else { scene.background = backdrop; renderer.render(scene, camera); scene.background = null; }
+    if (!rec) tuneQuality(dt);
     if (rec) {
       // второй холст 1280×720: свой фон (та же петля обломков, кадрирование 16:9) и своё окружение
-      const bg = scene.background, env = scene.environment;
       if (!rec.t0 && rec.bg.isTexture) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
-      scene.background = rec.bg; scene.environment = rec.env;
-      rec.renderer.render(scene, rec.camera);
-      scene.background = bg; scene.environment = env;
+      const env = scene.environment;
+      scene.environment = null;                    // окружение нужно только осколкам, а их уже нет
+      snow.material.uniforms.uScale.value = snowScale(CARD.h, rec.camera);
+      halo.visible = false;                        // в открытке свечение настоящее и на телефоне
+      rec.glow.render(scene, rec.camera, rec.bg, 1 + fl * 1.6);
+      halo.visible = true;
+      scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
       if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); } }
       else if (rt >= CARD.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
+  }
+
+  const snowScale = (h, cam) => h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+  // не успеваем за экраном — делаем огонь проще, потом картинку чуть менее чёткой
+  let slowT = 0, slowN = 0, tuneLv = 0;
+  function tuneQuality(dt) {
+    if (!shell.visible || document.hidden) { slowT = slowN = 0; return; }
+    slowT += dt;
+    if (++slowN < 45) return;
+    const avg = slowT / slowN;
+    slowT = slowN = 0;
+    if (avg < 0.026 || tuneLv >= 3) return;
+    tuneLv++;
+    shell.material.uniforms.uSteps.value = lite ? [18, 14, 11, 9][tuneLv] : [28, 20, 15, 12][tuneLv];
+    if (tuneLv === 3 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); layout(); }
   }
 
   // ---------- видеооткрытка: canvas + MediaRecorder, 10 с, 1280×720 ----------
@@ -645,7 +657,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     const cv = document.createElement("canvas");
     cv.width = CARD.w; cv.height = CARD.h;
     let r2;
-    try { r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false }); } catch (e) { r2 = null; }
+    try { r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: false }); } catch (e) { r2 = null; }
     if (!r2) return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." }));
     r2.setPixelRatio(1);
     r2.setSize(CARD.w, CARD.h, false);
@@ -658,21 +670,21 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - (space ? 292 : CARD.h / 2), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
     cam.updateProjectionMatrix();
     const bg = cardBackground(img);
-    const env = makeEnv(r2);
+    const g2 = makeGlow(r2, lite ? 0 : 4);
     // видео холста + эмбиент петли обломков
     const tracks = [...cv.captureStream(30).getVideoTracks()];
     const a = audio && audio();
     if (a) tracks.push(...a.getAudioTracks());
     let mr;
     try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }); }
-    catch (e) { r2.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
+    catch (e) { g2.dispose(); r2.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
     const chunks = [];
     mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     let resolve, reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     mr.onstop = () => {
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
-      r2.dispose(); if (bg.dispose) bg.dispose(); env.dispose();
+      g2.dispose(); r2.dispose(); if (bg.dispose) bg.dispose();
       const cancelled = !rec || rec.cancelled;
       rec = null;
       if (cancelled) return reject(new Error("cancelled"));
@@ -686,7 +698,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     // оборот начинается с лицевой стороны (текст к зрителю)
     const spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2;
     spin = spin0; drag = null;
-    rec = { t0: 0, warm: 0, renderer: r2, camera: cam, bg, env, recorder: mr, onProgress, promise, spin0, cancelled: false };
+    rec = { t0: 0, warm: 0, renderer: r2, camera: cam, bg, glow: g2, recorder: mr, onProgress, promise, spin0, cancelled: false };
     onProgress(0);
     return promise;
   }
@@ -696,7 +708,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
     rec.stopping = true;
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
-    else { rec.renderer.dispose(); if (rec.bg.dispose) rec.bg.dispose(); rec.env.dispose(); rec = null; }
+    else { rec.glow.dispose(); rec.renderer.dispose(); if (rec.bg.dispose) rec.bg.dispose(); rec = null; }
   }
 
   // ---------- вращение мышью / пальцем ----------
@@ -946,14 +958,14 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     clearMedia();
     if (gl) {
       [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
-      gsap.killTweensOf([dust, glass, textPlane.material, mediaPlane.material, warmPlane.material, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
+      gsap.killTweensOf([dust, glass, op, shell.material.uniforms.uFlash, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
       dust.p = dust.glow = dust.warm = 0;
       glass.k = glass.warm = 0;
-      useCrystal(false);
-      textPlane.material.opacity = mediaPlane.material.opacity = warmPlane.material.opacity = 0;
+      op.text = op.side = 0;
+      shell.material.uniforms.uFlash.value = 0;
       flash.visible = beam.visible = false;
       if (mediaTex) { mediaTex.dispose(); mediaTex = null; }
-      mediaPlane.visible = warmPlane.visible = false;
+      mediaPlane.visible = false;
       spin = tilt = 0; vel = 0.12; drag = null;
     }
     level = 0;
@@ -965,7 +977,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       form.hidden = false;
       mine.hidden = true;
       resetDel();
-      if (gl) scene.background = bgTex;                  // снова живой фон петли обломков (на телефоне — DOM-видео)
+      if (gl) backdrop = bgTex;                  // снова живой фон петли обломков (на телефоне — DOM-видео)
     }
     homeBtn.disabled = false;
     if (gl && S.d) { camera.position.z = S.d; camera.updateMatrixWorld(); }
@@ -991,7 +1003,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       g.fillRect(0, 0, heroCanvas.width, heroCanvas.height);
     }
     heroTex.needsUpdate = true;
-    scene.background = heroTex;
+    backdrop = heroTex;
   }
   async function showSaved(data) {
     reset();
@@ -1025,8 +1037,8 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       // отложенные установки шага 2 срабатывают на следующем тике — после них ставим итоговое состояние
       gsap.delayedCall(0.03, () => {
         if (mode !== "view") return;
-        gsap.killTweensOf([textPlane.material, mediaPlane.material, warmPlane.material, glass]);
-        textPlane.material.opacity = mediaPlane.material.opacity = warmPlane.material.opacity = 1;
+        gsap.killTweensOf([op, glass]);
+        op.text = op.side = 1;
         glass.k = 1; glass.warm = 1;
       });
       last = 0; raf = requestAnimationFrame(frame);
@@ -1124,6 +1136,7 @@ function makeEnv(renderer) {
 function addRim(mat, color, strength, power) {
   mat.userData.rim = { value: color.clone() };
   mat.userData.rimK = { value: strength };
+  mat.customProgramCacheKey = () => `rim${power}`;      // без ключа осколки и кристаллы делили одну программу — ширина каймы была случайной
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRim = mat.userData.rim;
     sh.uniforms.uRimK = mat.userData.rimK;
@@ -1143,53 +1156,6 @@ function debrisMaterial(crystal) {
   });
   return addRim(m, crystal ? new THREE.Color("#a9c6ff") : RIM_COLD, crystal ? 2.4 : 2.0, crystal ? 1.6 : 6.0);
 }
-// кристалл из граней (вместо гладкого стекла): плоские грани, преломление, блики
-function crystalMaterial(lite) {
-  const m = lite
-    ? new THREE.MeshPhysicalMaterial({ color: COLD, roughness: 0.12, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.08, flatShading: true, transparent: true, opacity: 0.4, depthWrite: false, envMapIntensity: 1.6 })
-    : new THREE.MeshPhysicalMaterial({
-      color: COLD, roughness: 0.1, metalness: 0, transmission: 1, thickness: 0.3, ior: 1.5, flatShading: true,
-      attenuationColor: COLD_ATT, attenuationDistance: 1.4, clearcoat: 1, clearcoatRoughness: 0.05,
-      specularIntensity: 1, envMapIntensity: 1.6, transparent: true, opacity: 1, depthWrite: false,
-    });
-  return addRim(m, RIM_COLD, 0.7, 2.2);
-}
-// швы между гранями — тонкие линии света, по ним бегут мягкие волны
-function makeSeams(pieces) {
-  const seen = new Set(), pos = [];
-  const key = (a) => `${a.x.toFixed(3)},${a.y.toFixed(3)},${a.z.toFixed(3)}`;
-  for (const pc of pieces) for (const [u, w] of pc.rim) {
-    const k1 = key(u), k2 = key(w), k = k1 < k2 ? k1 + k2 : k2 + k1;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    pos.push(u.x * 1.006, u.y * 1.006, u.z * 1.006, w.x * 1.006, w.y * 1.006, w.z * 1.006);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: SEAM_COLD.clone() }, uK: { value: 0 }, uTime: { value: 0 }, uFlash: { value: 0 } },
-    vertexShader: `varying vec3 vP; varying float vEdge;
-      void main() {
-        vP = position;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vec3 n = normalize(normalMatrix * normalize(position));
-        vEdge = 1.0 - abs(dot(n, normalize(-mv.xyz)));
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uK; uniform float uTime; uniform float uFlash; varying vec3 vP; varying float vEdge;
-      void main() {
-        float w = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(dot(vP, vec3(2.3, 3.1, 1.7)) * 2.6 - uTime * 1.6), 3.0);
-        // в центре (где текст) швы тише, к краю сферы — ярче
-        float a = uK * (w * (0.3 + 0.7 * pow(vEdge, 0.9)) + uFlash);
-        gl_FragColor = vec4(uColor * a, a);
-      }`,
-  });
-  const l = new THREE.LineSegments(g, m);
-  l.renderOrder = 3;
-  l.visible = false;
-  return l;
-}
 // два орбитальных кольца: тонкое сплошное с бегущим огоньком и пунктирное
 function makeRings() {
   const grp = new THREE.Group();
@@ -1197,7 +1163,7 @@ function makeRings() {
     const pivot = new THREE.Group();
     pivot.rotation.set(rx, ry, 0);
     const m = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 6, 320), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, 
       uniforms: { uColor: { value: SEAM_COLD.clone() }, uK: { value: 0 }, uTime: { value: 0 }, uMode: { value: mode } },
       vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `uniform vec3 uColor; uniform float uK; uniform float uTime; uniform float uMode; varying vec2 vUv;
@@ -1213,7 +1179,8 @@ function makeRings() {
           gl_FragColor = vec4(uColor * a, a);
         }`,
     }));
-    m.renderOrder = 3;
+    glowBlend(m.material);
+    m.renderOrder = 4;
     pivot.add(m);
     return pivot;
   };
@@ -1224,32 +1191,6 @@ function makeRings() {
   grp.visible = false;
   return grp;
 }
-// голографическая сетка внутри: широты, долготы и медленная полоса сканирования; по центру прозрачна
-function makeGrid() {
-  const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uColor: { value: SEAM_COLD.clone() }, uK: { value: 0 }, uTime: { value: 0 } },
-    vertexShader: `varying vec3 vP; varying vec3 vN; varying vec3 vV;
-      void main() { vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uK; uniform float uTime; varying vec3 vP; varying vec3 vN; varying vec3 vV;
-      float line(float v, float n, float w) { float f = abs(fract(v * n) - 0.5) * 2.0; return smoothstep(1.0 - w, 1.0, f); }
-      void main() {
-        vec3 p = normalize(vP);
-        float lat = asin(clamp(p.y, -1.0, 1.0)) / 3.14159 + 0.5;
-        float lon = atan(p.z, p.x) / 6.28318 + 0.5;
-        float g = max(line(lat, 12.0, 0.06), line(lon, 24.0, 0.05));
-        float scan = exp(-pow((p.y - sin(uTime * 0.45) * 0.9) * 9.0, 2.0));
-        float edge = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.4);
-        float a = uK * (g * 0.32 + scan * 0.22) * edge;
-        gl_FragColor = vec4(uColor * a, a);
-      }`,
-  });
-  const s = new THREE.Mesh(new THREE.SphereGeometry(0.985, 96, 64), m);
-  s.renderOrder = 2;
-  s.visible = false;
-  return s;
-}
-
 // Осколки сферы: икосфера, грани которой поделены по ближайшему из n «семян» (сферический Вороной) —
 // у кусков ломаные острые края. У каждого куска наружная и внутренняя стенки и торцы по краю.
 function shellFragments(n, detail, th) {
@@ -1359,8 +1300,7 @@ function drawText(cv, name, msg, warm) {
   }
   // мягкая тёмная подложка: отделяет буквы от светлых граней, к краям сходит на нет
   const back = g.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, W * 0.5);
-  back.addColorStop(0, "rgba(24, 7, 8, .86)"); back.addColorStop(0.62, "rgba(24, 7, 8, .78)");
-  back.addColorStop(0.84, "rgba(24, 7, 8, .4)"); back.addColorStop(1, "rgba(24, 7, 8, 0)");
+  back.addColorStop(0, "rgba(20, 6, 8, .4)"); back.addColorStop(0.5, "rgba(20, 6, 8, .34)"); back.addColorStop(1, "rgba(24, 7, 8, 0)");
   g.fillStyle = back;
   g.fillRect(0, 0, W, W);
   // имя — леденец: красно-белые диагональные полоски, тёмная обводка, глянец сверху, тёплое свечение

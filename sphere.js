@@ -38,8 +38,8 @@ const LIMIT_VIDEO_S = 60;
 
 const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
 
-// store — хранилище сферы в браузере (IndexedDB, см. main.js): get / put / patch / del.
-// onSaved — сфера сохранена (на главном экране появляется «Ваша сфера»); onHome — «Вернуться домой»;
+// store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
+// onSaved — сфера сохранена (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
 // onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена.
 export function createBuilder({ video, reduced, audio, store, onSaved, onHome, onNew, onDeleted }) {
   // ---------- DOM ----------
@@ -55,6 +55,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   // «Ваша сфера»
   const mine = $("#bMine"), mineFor = $("#bMineFor"), mineCard = $("#bMineCard"), mineShare = $("#bMineShare");
   const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr");
+  let savedId = null, savedAt = 0;  // запись этой сферы в хранилище: при возврате на шаг и повторном зажигании обновляется она же
   let mode = "build";               // build — конструктор; view — сохранённая сфера на тёмном фоне главного экрана
 
   const lite = isNarrow();        // телефон: меньше осколков, стекло без преломления
@@ -692,7 +693,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       const ext = mime.includes("mp4") ? "mp4" : "webm";
       card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime, bg: kind };
       cards[kind] = card;
-      if (store) store.patch({ card }).catch(() => {});     // «скачать открытку снова» — без новой записи
+      if (store) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
       resolve(card);
     };
     // оборот начинается с лицевой стороны (текст к зрителю)
@@ -787,10 +788,12 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   async function persist() {
     if (!store) return;
     try {
+      if (!savedId) { savedAt = Date.now(); savedId = savedAt.toString(36) + Math.random().toString(36).slice(2, 7); }
       await store.put({
+        id: savedId,
         name: nameIn.value.trim(), text: textIn.value.trim(),
         mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null,
-        card: null, createdAt: Date.now(),
+        card: null, createdAt: savedAt,
       });
       if (onSaved) onSaved();
     } catch (e) { /* хранилище недоступно — сфера живёт до закрытия страницы */ }
@@ -906,7 +909,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       return;
     }
     resetDel();
-    try { if (store) await store.del(); } catch (e) { /* уже нет */ }
+    try { if (store) await store.del(savedId); } catch (e) { /* уже нет */ }
     if (onDeleted) onDeleted();
   });
   function resetDel() { clearTimeout(delT); mineDel.classList.remove("is-confirm"); mineDel.textContent = "Удалить сферу"; }
@@ -970,6 +973,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     }
     level = 0;
     step = 1;
+    savedId = null;
     gsap.killTweensOf(dive);
     dive.k = 0;
     if (mode === "view") {
@@ -1012,6 +1016,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     form.hidden = true;
     mine.hidden = false;
     resetDel();
+    savedId = data.id; savedAt = data.createdAt;
     mineFor.textContent = data.name ? `Для: ${data.name}` : "";
     mineShare.hidden = !(isNarrow() && navigator.canShare);
     nameIn.value = data.name || "";
@@ -1193,7 +1198,7 @@ function makeRings() {
 }
 // Осколки сферы: икосфера, грани которой поделены по ближайшему из n «семян» (сферический Вороной) —
 // у кусков ломаные острые края. У каждого куска наружная и внутренняя стенки и торцы по краю.
-function shellFragments(n, detail, th) {
+export function shellFragments(n, detail, th) {
   const ico = new THREE.IcosahedronGeometry(1, detail);
   const p = ico.getAttribute("position");
   const tris = [];
@@ -1257,7 +1262,21 @@ function layoutText(g, W, name, msg) {
   const R = W * 0.48;
   let ns = 230;
   g.font = `600 ${ns}px ${serif}`;
-  while (ns > 64 && g.measureText(name).width > W * 0.84) { ns -= 4; g.font = `600 ${ns}px ${serif}`; }
+  const fit = (rows, size) => {
+    g.font = `600 ${size}px ${serif}`;
+    while (size > 64 && Math.max(...rows.map((r) => g.measureText(r).width)) > W * 0.84) { size -= 4; g.font = `600 ${size}px ${serif}`; }
+    return size;
+  };
+  let names = [name];
+  ns = fit(names, ns);
+  if (ns < 130 && name.includes(" ")) {                  // длинное имя — в две строки, чтобы буквы остались крупными
+    const w = name.split(/\s+/);
+    for (let i = 1; i < w.length; i++) {
+      const two = [w.slice(0, i).join(" "), w.slice(i).join(" ")], s = fit(two, 170);
+      if (s > ns) { ns = s; names = two; }
+    }
+  }
+  const nh = () => ns * (1.05 + (names.length - 1) * 0.92);     // высота имени
   const wrap = (size) => {
     g.font = `600 ${size}px ${serif}`;
     const out = [];
@@ -1274,12 +1293,13 @@ function layoutText(g, W, name, msg) {
   let fs = 92, lines = [];
   for (; fs >= 30; fs -= 2) {
     lines = wrap(fs);
-    if (ns * 1.05 + 40 + lines.length * fs * 1.22 < R * 1.8) break;
+    if (nh() + 40 + lines.length * fs * 1.22 < R * 1.8) break;
     if (fs < ns * 0.42 && ns > 120) ns -= 6;          // длинный текст: имя тоже чуть меньше, чтобы слова остались крупными
   }
   const lh = fs * 1.22;
-  const total = ns * 1.05 + (lines.length ? 40 + lines.length * lh : 0);
-  return { serif, ns, fs, lh, lines, y0: W / 2 - total / 2 + ns * 0.82 };
+  const total = nh() + (lines.length ? 40 + lines.length * lh : 0);
+  const top = W / 2 - total / 2 + ns * 0.82;               // y0 — основание последней строки имени
+  return { serif, ns, fs, lh, lines, names: names.map((t, i) => [t, top + i * ns * 0.92]), y0: top + (names.length - 1) * ns * 0.92 };
 }
 function drawText(cv, name, msg, warm) {
   const g = cv.getContext("2d");
@@ -1292,7 +1312,7 @@ function drawText(cv, name, msg, warm) {
   if (!warm) {
     g.fillStyle = "rgba(205, 222, 255, 1)";
     g.font = `600 ${L.ns}px ${L.serif}`;
-    g.fillText(name, W / 2, L.y0);
+    for (const [t, y] of L.names) g.fillText(t, W / 2, y);
     g.font = `600 ${L.fs}px ${L.serif}`;
     let y = L.y0 + L.ns * 0.2 + 40;
     for (const line of L.lines) { y += L.lh; g.fillText(line.join(" "), W / 2, y - L.lh * 0.25); }
@@ -1316,17 +1336,19 @@ function drawText(cv, name, msg, warm) {
   sg.strokeStyle = "#e8243c"; sg.lineWidth = 15;
   for (let k = -48; k <= 96; k += 24) { sg.beginPath(); sg.moveTo(k, 48); sg.lineTo(k + 48, 0); sg.stroke(); }
   n.fillStyle = n.createPattern(stripe, "repeat");
-  n.fillText(name, W / 2, L.y0);
+  for (const [t, y] of L.names) n.fillText(t, W / 2, y);
   n.globalCompositeOperation = "source-atop";             // глянец по верхней половине букв
-  const gl = n.createLinearGradient(0, L.y0 - L.ns * 0.75, 0, L.y0);
-  gl.addColorStop(0, "rgba(255,255,255,.55)"); gl.addColorStop(0.45, "rgba(255,255,255,.08)"); gl.addColorStop(1, "rgba(120,0,20,.18)");
-  n.fillStyle = gl;
-  n.fillRect(0, L.y0 - L.ns, W, L.ns * 1.2);
+  for (const [, y] of L.names) {
+    const gl = n.createLinearGradient(0, y - L.ns * 0.75, 0, y);
+    gl.addColorStop(0, "rgba(255,255,255,.55)"); gl.addColorStop(0.45, "rgba(255,255,255,.08)"); gl.addColorStop(1, "rgba(120,0,20,.18)");
+    n.fillStyle = gl;
+    n.fillRect(0, y - L.ns * 0.72, W, L.ns * 0.92);
+  }
   n.globalCompositeOperation = "source-over";
   g.font = `600 ${L.ns}px ${L.serif}`;
   g.shadowColor = "rgba(255, 190, 90, .95)"; g.shadowBlur = 30;
-  g.lineJoin = "round"; g.strokeStyle = "#fff4e8"; g.lineWidth = 9;
-  g.strokeText(name, W / 2, L.y0);
+  g.lineJoin = "round"; g.strokeStyle = "#fff4e8"; g.lineWidth = Math.min(9, L.ns * 0.05);
+  for (const [t, y] of L.names) g.strokeText(t, W / 2, y);
   g.shadowBlur = 0;
   g.drawImage(nameLayer, 0, 0);
   // слова — разноцветные «конфетные» буквы с тёмной обводкой (читаются на тёплом стекле)

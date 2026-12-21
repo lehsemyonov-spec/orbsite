@@ -1426,9 +1426,10 @@
   }
   function openScene(btn) {
     const name = btn.dataset.scene;
-    const sc = scenes[name];
+    const shelf = name === "mine";                   // «Мои сферы» — экран стеллажа внутри сцены сферы
+    const sc = shelf ? scenes.create : scenes[name];
     if (!sc || state !== "final") return;            // нет сцены или сцена уже идёт — игнор
-    activeScene = name;
+    activeScene = shelf ? "create" : name;
     sceneOpener = btn;
     body.dataset.scene = name;
     setState("scene");
@@ -1440,7 +1441,7 @@
     // (иначе браузер каждый кадр пересчитывает фильтр погружения на скрытом ролике броска)
     stage.style.visibility = "hidden";
     hideFinalContent();
-    sc.start();
+    if (shelf) sc.openShelf(); else sc.start();
   }
   function closeScene() {
     if (state !== "scene-ready") return;
@@ -1461,45 +1462,50 @@
       },
     });
   }
-  // ---------- Сфера в браузере (IndexedDB): одна, последняя готовая ----------
-  // { name, text, mediaKind, mediaBlob, card: { blob, name, type } | null, createdAt }
+  // ---------- Сферы в браузере (IndexedDB) ----------
+  // { id, name, text, mediaKind, mediaBlob, card: { blob, name, type, bg } | null, createdAt }
   const sphereStore = (() => {
-    const DB = "rodnoe", ST = "sphere", KEY = "current";
+    const DB = "rodnoe", ST = "sphere", OLD = "current";     // OLD — ключ единственной сферы до появления стеллажа
     let dbp = null;
+    const run = (db, mode, fn) => new Promise((res, rej) => {
+      const t = db.transaction(ST, mode);
+      const req = fn(t.objectStore(ST));
+      t.oncomplete = () => res(req && req.result);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+    // прежняя сфера получает свой номер и остаётся на полке
+    const migrate = (db) => run(db, "readwrite", (st) => {
+      st.get(OLD).onsuccess = (e) => {
+        const v = e.target.result;
+        if (!v) return;
+        const createdAt = v.createdAt || 1;
+        st.put({ ...v, createdAt, id: "first" + createdAt.toString(36) }, "first" + createdAt.toString(36));
+        st.delete(OLD);
+      };
+    });
     const open = () => dbp || (dbp = new Promise((res, rej) => {
       if (!window.indexedDB) return rej(new Error("no indexedDB"));
       const r = indexedDB.open(DB, 1);
       r.onupgradeneeded = () => r.result.createObjectStore(ST);
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);
-    }).catch((e) => { dbp = null; throw e; }));
-    const tx = async (mode, fn) => {
-      const db = await open();
-      return new Promise((res, rej) => {
-        const t = db.transaction(ST, mode);
-        const req = fn(t.objectStore(ST));
-        t.oncomplete = () => res(req && req.result);
-        t.onerror = t.onabort = () => rej(t.error);
-      });
-    };
-    const get = () => tx("readonly", (st) => st.get(KEY));
+    }).then((db) => migrate(db).then(() => db)).catch((e) => { dbp = null; throw e; }));
+    const tx = async (mode, fn) => run(await open(), mode, fn);
     return {
-      get,
-      put: (v) => tx("readwrite", (st) => st.put(v, KEY)),
-      patch: async (f) => { const cur = await get(); if (cur) await tx("readwrite", (st) => st.put({ ...cur, ...f }, KEY)); },
-      del: () => tx("readwrite", (st) => st.delete(KEY)),
+      list: () => tx("readonly", (st) => st.getAll()),
+      count: () => tx("readonly", (st) => st.count()),
+      put: (v) => tx("readwrite", (st) => st.put(v, v.id)),
+      patch: (id, f) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { if (e.target.result) st.put({ ...e.target.result, ...f }, id); }; }),
+      del: (id) => tx("readwrite", (st) => st.delete(id)),
     };
   })();
-  function updateMineLinks(on) { document.querySelectorAll(".nav__mine").forEach((el) => { el.hidden = !on; }); }
-  sphereStore.get().then((d) => updateMineLinks(!!d)).catch(() => updateMineLinks(false));
+  function showMineLinks(on) { document.querySelectorAll(".nav__mine").forEach((el) => { el.hidden = !on; }); }
+  const updateMineLinks = () => sphereStore.count().then((n) => showMineLinks(n > 0)).catch(() => showMineLinks(false));
+  updateMineLinks();
 
-  // «Ваша сфера» с главного экрана
-  async function openMine(e) {
+  // «Мои сферы» с главного экрана
+  function openMine(e) {
     if (e) e.preventDefault();
-    if (state !== "hero") return;
-    let data = null;
-    try { data = await sphereStore.get(); } catch (err) { data = null; }
-    if (!data) { updateMineLinks(false); return; }
     if (state !== "hero") return;
     activeScene = "create";
     sceneOpener = null;
@@ -1509,8 +1515,7 @@
     updateSoundBtn();
     sceneEl.hidden = false;
     gsap.fromTo(sceneEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, ease: "power1.inOut", onComplete: () => { if (activeScene) stage.style.visibility = "hidden"; } });
-    try { await scenes.create.openSaved(data); } catch (err) { /* без 3D */ }
-    if (activeScene === "create" && state === "scene") setState("scene-ready");
+    scenes.create.openShelf();
   }
   // главный экран сразу (под белой вспышкой): без угасания финала
   function resetHeroNow() {
@@ -1622,10 +1627,10 @@
     function ensureBuilder(m) {
       if (!builder) builder = m.createBuilder({
         video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV), store: sphereStore,
-        onSaved: () => updateMineLinks(true),
+        onSaved: updateMineLinks,
         onHome: homeFromSphere,
         onNew: newFromMine,
-        onDeleted: () => { updateMineLinks(false); goHome(); },
+        onDeleted: () => { updateMineLinks(); openShelf(); },
       });
       return builder;
     }
@@ -1635,18 +1640,52 @@
         ensureBuilder(m).start();
       }).catch(() => { /* без 3D-модуля остаётся живой фон */ });
     }
-    // «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана. Петля обломков нужна как фон
+    // сохранённая сфера на тёмном фоне главного экрана. Петля обломков нужна как фон
     // и звук для открытки — она играет невидимо и беззвучно.
+    // «Мои сферы»: стеллаж; под ним уже ничего не играет
+    let shelfMod = null, shelf = null, fromShelf = false;
+    function openShelf() {
+      const my = ++run;
+      phase = "shelf";
+      fromShelf = true;
+      if (!shelfMod) shelfMod = import("./shelf.js").catch((e) => { shelfMod = null; throw e; });
+      Promise.all([shelfMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
+        if (run !== my || phase !== "shelf") return;
+        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newFromShelf });
+        shelf.show(list);
+        gsap.delayedCall(0.55, () => {                       // стеллаж закрыл экран — убираем то, что было под ним
+          if (run !== my || phase !== "shelf") return;
+          if (builder) builder.reset();
+          stopVideos();
+        });
+      }).catch(() => { if (run === my && phase === "shelf") goHome(); });
+      setState("scene-ready");
+    }
+    function stopVideos() {
+      [cityV, ufoV, flyV, debrisV].forEach((v) => { if (!v) return; v.pause(); gsap.killTweensOf(v); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.2); });
+    }
+    function newFromShelf() {
+      if (phase !== "shelf") return;
+      preloadNext();
+      const my = ++run;
+      loadBuilder().catch(() => {});
+      debrisV.currentTime = 0;
+      gsap.set(debrisV, { opacity: 1 });
+      tryPlay(debrisV);
+      sound.mediaVolume(debrisV, 1, 0.6);
+      phase = "debris";
+      shelf.fade();
+      startBuilder(my);
+    }
     function openSaved(data) {
-      preload();
       preloadNext();
       const my = ++run;
       phase = "mine";
-      [cityV, ufoV, flyV, debrisV].forEach((v) => gsap.set(v, { opacity: 0 }));
+      stopVideos();
       debrisV.currentTime = 0;
       tryPlay(debrisV);
       sound.mediaVolume(debrisV, 0);
-      return loadBuilder().then((m) => { if (run === my) return ensureBuilder(m).showSaved(data); });
+      return loadBuilder().then((m) => { if (run === my) return ensureBuilder(m).showSaved(data); }).catch(() => { if (run === my) openShelf(); });
     }
     // «Создать новую»: сразу в конструктор — на живом фоне петли обломков
     function newFromMine() {
@@ -1658,7 +1697,6 @@
       phase = "debris";
       startBuilder(my);
     }
-    const isMine = () => phase === "mine";
     const diveHome = (d) => builder.diveHome(d);
     const sphereScreen = () => builder.sphereScreen();
     // текст поверх города: по вертикали ровно посередине между верхом экрана и пульсаром
@@ -1719,12 +1757,15 @@
       } else if (phase === "debris" && builder) builder.skip();
     }
     // анимация, которую можно пропустить
-    const animating = () => activeScene === "create" && (state === "scene" || (phase === "debris" && !!builder && builder.busy));
+    const animating = () => activeScene === "create" && ((state === "scene" && phase !== "shelf" && phase !== "mine") || (phase === "debris" && !!builder && builder.busy));
     // «← Назад»: на шаг назад — шаг конструктора, с первого шага к городу, с города — в меню
     function back() {
       if (state !== "scene-ready") return false;
+      if (phase === "shelf") { if (sceneOpener) return false; goHome(); return true; }     // откуда пришли: меню или главный экран
+      if (phase === "mine") { openShelf(); return true; }
       if (phase === "debris") {
         if (builder && builder.step > 1) { builder.back(); return true; }
+        if (fromShelf) { openShelf(); return true; }
         const my = ++run;
         if (builder) builder.reset();
         [debrisV, flyV].forEach((v) => { v.pause(); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.2); try { v.currentTime = 0; } catch (e) { /* */ } });
@@ -1898,6 +1939,8 @@
       if (tvSound) { tvSound.stop(0.05); tvSound = null; }
       cityLive = false;
       phase = "city";
+      fromShelf = false;
+      if (shelf) shelf.hide();
       if (builder) builder.reset();
       gsap.killTweensOf([createCopy, ...createCopy.children]);
       gsap.set(createCopy, { autoAlpha: 0 });
@@ -1916,7 +1959,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openSaved, isMine, diveHome, sphereScreen };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, diveHome, sphereScreen };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
@@ -1942,7 +1985,6 @@
   document.querySelectorAll("[data-scene]").forEach((el) => el.addEventListener("click", () => openScene(el)));
   sceneBack.addEventListener("click", () => {
     const sc = scenes[activeScene];
-    if (sc && sc.isMine && sc.isMine()) return goHome();   // «Ваша сфера» открыта с главного экрана
     if (sc && sc.back && sc.back()) return;            // шаг назад внутри сцены
     closeScene();
   });

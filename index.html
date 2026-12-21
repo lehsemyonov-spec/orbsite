@@ -47,11 +47,11 @@
           <span class="nav__dot" aria-hidden="true">·</span>
           <a href="#" class="link">О нас</a>
           <span class="nav__dot nav__mine" aria-hidden="true" hidden>·</span>
-          <a href="#" class="link nav__mine" id="navMine" hidden>Ваша сфера</a>
+          <a href="#" class="link nav__mine" id="navMine" hidden>Мои сферы</a>
         </nav>
         <div class="nav__right">
-          <!-- на телефоне ссылки скрыты — «Ваша сфера» отдельной кнопкой -->
-          <button class="btn btn--ghost btn--sm nav__mine nav__mine--m" id="navMineM" type="button" hidden>Ваша сфера</button>
+          <!-- на телефоне ссылки скрыты — «Мои сферы» отдельной кнопкой -->
+          <button class="btn btn--ghost btn--sm nav__mine nav__mine--m" id="navMineM" type="button" hidden>Мои сферы</button>
           <button class="btn btn--ghost btn--sm" type="button">Войти</button>
         </div>
       </header>
@@ -102,6 +102,27 @@
         <p class="scene__steps">Три шага до подарка:<span class="scene__steps-br"> </span>имя · слова · воспоминание</p>
         <button class="btn btn--primary" type="button" id="createGo">Собрать сферу</button>
       </div>
+      <!-- «Мои сферы»: стеллаж (shelf.js) -->
+      <div class="shelf" id="shelf" hidden>
+        <picture>
+          <source media="(max-width: 760px), (max-aspect-ratio: 4/5)" srcset="assets/shelf-tall.webp">
+          <img class="shelf__bg" src="assets/shelf-wide.webp" alt="" aria-hidden="true" decoding="async" loading="lazy">
+        </picture>
+        <canvas class="shelf__gl" id="shelfGl" aria-hidden="true"></canvas>
+        <div id="shelfSpots"></div>
+        <div class="shelf__head">
+          <h2 class="shelf__title">Мои сферы</h2>
+          <p class="shelf__note" id="shelfNote"></p>
+        </div>
+        <div class="shelf__foot">
+          <div class="shelf__pager" id="shelfPager" hidden>
+            <button class="btn btn--ghost btn--sm" type="button" id="shelfPrev" aria-label="Предыдущая полка">←</button>
+            <span id="shelfPage"></span>
+            <button class="btn btn--ghost btn--sm" type="button" id="shelfNext" aria-label="Следующая полка">→</button>
+          </div>
+          <button class="btn btn--ghost btn--sm" type="button" id="shelfNew">Создать сферу</button>
+        </div>
+      </div>
       <!-- «Создать сферу»: конструктор поверх петли обломков (3D — sphere.js) -->
       <div class="builder" id="builder" hidden>
         <canvas class="builder__gl" id="builderGl" aria-hidden="true"></canvas>
@@ -147,7 +168,7 @@
           </div>
           <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
         </form>
-        <!-- «Ваша сфера»: сохранённая сфера (с главного экрана) -->
+        <!-- «Ваша сфера»: сохранённая сфера (со стеллажа) -->
         <div class="builder__panel builder__mine" id="bMine" hidden>
           <h2 class="builder__title">Ваша сфера</h2>
           <p class="builder__mine-for" id="bMineFor"></p>

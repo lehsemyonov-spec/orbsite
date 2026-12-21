@@ -135,6 +135,12 @@
             <button class="btn btn--primary btn--sm" type="submit" id="bNext" disabled>Далее</button>
           </div>
           <div class="builder__done" id="bDone" hidden>
+            <fieldset class="card-bg">
+              <legend>Фон открытки</legend>
+              <label><input type="radio" name="cardBg" value="none" data-card-bg checked><span><i class="card-bg__none"></i>Без фона</span></label>
+              <label><input type="radio" name="cardBg" value="space" data-card-bg><span><i class="card-bg__space"></i>Космос</span></label>
+              <label><input type="radio" name="cardBg" value="window" data-card-bg><span><i class="card-bg__window"></i>Окно</span></label>
+            </fieldset>
             <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
             <button class="btn btn--ghost btn--sm builder__wide" type="button" id="bHome">Вернуться домой</button>
@@ -146,6 +152,12 @@
           <h2 class="builder__title">Ваша сфера</h2>
           <p class="builder__mine-for" id="bMineFor"></p>
           <div class="builder__done">
+            <fieldset class="card-bg">
+              <legend>Фон открытки</legend>
+              <label><input type="radio" name="mineBg" value="none" data-card-bg checked><span><i class="card-bg__none"></i>Без фона</span></label>
+              <label><input type="radio" name="mineBg" value="space" data-card-bg><span><i class="card-bg__space"></i>Космос</span></label>
+              <label><input type="radio" name="mineBg" value="window" data-card-bg><span><i class="card-bg__window"></i>Окно</span></label>
+            </fieldset>
             <button class="btn btn--primary btn--sm" type="button" id="bMineCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bMineShare" hidden>Отправить</button>
           </div>

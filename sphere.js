@@ -580,7 +580,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     if (rec) {
       // второй холст 1280×720: свой фон (та же петля обломков, кадрирование 16:9) и своё окружение
       const bg = scene.background, env = scene.environment;
-      if (!rec.t0) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
+      if (!rec.t0 && rec.bg.isTexture) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
       scene.background = rec.bg; scene.environment = rec.env;
       rec.renderer.render(scene, rec.camera);
       scene.background = bg; scene.environment = env;
@@ -591,7 +591,44 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   }
 
   // ---------- видеооткрытка: canvas + MediaRecorder, 10 с, 1280×720 ----------
-  let rec = null, card = null;          // card — готовый файл { blob, name, type }
+  let rec = null, card = null;          // card — готовый файл { blob, name, type, bg } для выбранного фона
+  // фон открытки: none — чёрный (по умолчанию), space — петля обломков, window — зимнее окно
+  let cardBg = "none", cards = {}, windowImg = null;
+  const bgInputs = [...root.querySelectorAll("[data-card-bg]")];
+  function setCardBg(kind) {
+    cardBg = kind;
+    card = cards[kind] || null;                 // уже записанная с этим фоном отдаётся без новой записи
+    bgInputs.forEach((i) => { i.checked = i.value === kind; });
+    [shareBtn, mineShare].forEach((b) => b.classList.toggle("is-ready", !!card));
+    if (kind === "window") loadWindowImg().catch(() => {});
+  }
+  bgInputs.forEach((i) => i.addEventListener("change", () => { if (i.checked && !rec) setCardBg(i.value); }));
+  function loadWindowImg() {
+    if (!windowImg) {
+      const im = new Image();
+      im.src = "assets/final-bg.webp";
+      windowImg = im.decode().then(() => im).catch((e) => { windowImg = null; throw e; });
+    }
+    return windowImg;
+  }
+  function cardBackground(img) {
+    if (cardBg === "none") return new THREE.Color("#000000");
+    if (cardBg === "window") {
+      const c = document.createElement("canvas");
+      c.width = CARD.w; c.height = CARD.h;
+      const g = c.getContext("2d");
+      drawCover(g, img, CARD.w, CARD.h);
+      g.fillStyle = "rgba(4, 5, 12, .35)";      // чуть темнее — сфера остаётся главной
+      g.fillRect(0, 0, CARD.w, CARD.h);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const t = new THREE.VideoTexture(video);
+    t.colorSpace = THREE.SRGBColorSpace;
+    coverTexture(t, video, CARD.w / CARD.h);
+    return t;
+  }
   function recorderType() {
     if (!window.MediaRecorder) return null;
     // MP4 с H.264 (открывается везде, включая QuickTime и мессенджеры); иначе WebM;
@@ -600,7 +637,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
     return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
   }
-  function makePostcard(onProgress) {
+  function makePostcard(onProgress, img) {
     if (card) return Promise.resolve(card);
     if (rec) return rec.promise;
     const type = recorderType();
@@ -615,13 +652,12 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     r2.outputColorSpace = THREE.SRGBColorSpace;
     r2.toneMapping = THREE.NoToneMapping;
     const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100);
-    const rr = 225, t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const space = cardBg === "space", kind = cardBg;
+    const rr = space ? 225 : 255, t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     cam.position.set(0, 0, Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2)));
-    cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - 292, CARD.w, CARD.h);   // сфера по центру, над пульсаром
+    cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - (space ? 292 : CARD.h / 2), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const bg = new THREE.VideoTexture(video);
-    bg.colorSpace = THREE.SRGBColorSpace;
-    coverTexture(bg, video, CARD.w / CARD.h);
+    const bg = cardBackground(img);
     const env = makeEnv(r2);
     // видео холста + эмбиент петли обломков
     const tracks = [...cv.captureStream(30).getVideoTracks()];
@@ -636,13 +672,14 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     mr.onstop = () => {
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
-      r2.dispose(); bg.dispose(); env.dispose();
+      r2.dispose(); if (bg.dispose) bg.dispose(); env.dispose();
       const cancelled = !rec || rec.cancelled;
       rec = null;
       if (cancelled) return reject(new Error("cancelled"));
       const mime = (mr.mimeType || type).split(";")[0];
       const ext = mime.includes("mp4") ? "mp4" : "webm";
-      card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime };
+      card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime, bg: kind };
+      cards[kind] = card;
       if (store) store.patch({ card }).catch(() => {});     // «скачать открытку снова» — без новой записи
       resolve(card);
     };
@@ -659,7 +696,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
     rec.stopping = true;
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
-    else { rec.renderer.dispose(); rec.bg.dispose(); rec.env.dispose(); rec = null; }
+    else { rec.renderer.dispose(); if (rec.bg.dispose) rec.bg.dispose(); rec.env.dispose(); rec = null; }
   }
 
   // ---------- вращение мышью / пальцем ----------
@@ -694,6 +731,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     });
     const ready = n === 4;
     nav.hidden = ready;
+    form.classList.toggle("is-ready", ready);      // сфера готова: заголовок шага, поле загрузки и превью не нужны
     done.hidden = !ready;
     backBtn.hidden = n < 2 || ready;
     skipBtn.hidden = n !== 3;
@@ -721,7 +759,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
 
   async function go(dir, skipMedia) {
     if (busy || !running || rec) return;
-    if (dir < 0) card = null;                    // ушли с готовой сферы — открытку соберём заново
+    if (dir < 0) { cards = {}; card = null; }                    // ушли с готовой сферы — открытку соберём заново
     if (dir > 0 && !skipMedia && !valid()) return;
     const next = step + dir;
     if (next < 1 || next > 4) return;
@@ -780,11 +818,22 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     cb.classList.toggle("is-recording", recNow);
     sb.textContent = "Отправить";
     cb.disabled = sb.disabled = recNow;
+    bgInputs.forEach((i) => { i.disabled = recNow; });
     homeBtn.disabled = mineNew.disabled = mineDel.disabled = recNow;
   }
   async function ensureCard() {
     showError("");
-    try { return await makePostcard((p) => setCardLabels(p)); }
+    if (card) return card;
+    setCardLabels(0);
+    try {
+      let img = null;
+      if (cardBg === "window") {
+        try { img = await loadWindowImg(); }
+        catch (e) { throw Object.assign(new Error("bg"), { userText: "Фон не загрузился. Попробуй ещё раз или выбери другой." }); }
+        if (!running) return null;
+      }
+      return await makePostcard((p) => setCardLabels(p), img);
+    }
     catch (e) { if (e && e.userText) showError(e.userText); return null; }
     finally { if (running) setCardLabels(); }
   }
@@ -884,7 +933,8 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   }
   function reset() {
     stopRec(true);
-    card = null;
+    cards = {};
+    setCardBg("none");
     running = false;
     mediaJob++;
     cancelAnimationFrame(raf);
@@ -954,7 +1004,11 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     mineShare.hidden = !(isNarrow() && navigator.canShare);
     nameIn.value = data.name || "";
     textIn.value = data.text || "";
-    card = data.card || null;
+    if (data.card) {
+      const kind = data.card.bg || "space";     // до выбора фона открытки писались на фоне космоса
+      cards[kind] = data.card;
+      setCardBg(kind);
+    }
     if (data.mediaBlob) {
       try { media = data.mediaKind === "video" ? await loadVideo(data.mediaBlob) : await loadImage(data.mediaBlob); }
       catch (e) { media = null; }
@@ -1255,7 +1309,7 @@ function shellPiece(tris, th) {
 // Холодный (сфера ещё не зажжена) — едва различимый голубой.
 // Тёплый — новогодний: имя «леденцом» (красно-белые полоски с глянцем), слова — буквами цвета
 // новогодних конфет; на буквах мигают огоньки гирлянды (их список возвращается и рисуется в кадре).
-const CANDY = ["#ff4f5e", "#5fe08f", "#ffd36b", "#fff2dc", "#ff8fb8"];
+const CANDY = ["#ff7d85", "#8df5b0", "#ffe08a", "#fffaf0", "#ffb3d1"];
 const BULBS = ["#ff4040", "#ffd23c", "#4dff88", "#4fb8ff", "#ff6fd8", "#fff6c8"];
 function layoutText(g, W, name, msg) {
   const serif = '"Cormorant Garamond", "Times New Roman", serif';
@@ -1303,6 +1357,12 @@ function drawText(cv, name, msg, warm) {
     for (const line of L.lines) { y += L.lh; g.fillText(line.join(" "), W / 2, y - L.lh * 0.25); }
     return [];
   }
+  // мягкая тёмная подложка: отделяет буквы от светлых граней, к краям сходит на нет
+  const back = g.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, W * 0.5);
+  back.addColorStop(0, "rgba(24, 7, 8, .86)"); back.addColorStop(0.62, "rgba(24, 7, 8, .78)");
+  back.addColorStop(0.84, "rgba(24, 7, 8, .4)"); back.addColorStop(1, "rgba(24, 7, 8, 0)");
+  g.fillStyle = back;
+  g.fillRect(0, 0, W, W);
   // имя — леденец: красно-белые диагональные полоски, тёмная обводка, глянец сверху, тёплое свечение
   const nameLayer = document.createElement("canvas");
   nameLayer.width = nameLayer.height = W;
@@ -1325,7 +1385,7 @@ function drawText(cv, name, msg, warm) {
   n.globalCompositeOperation = "source-over";
   g.font = `600 ${L.ns}px ${L.serif}`;
   g.shadowColor = "rgba(255, 190, 90, .95)"; g.shadowBlur = 30;
-  g.lineJoin = "round"; g.strokeStyle = "rgba(90, 8, 22, .9)"; g.lineWidth = 9;
+  g.lineJoin = "round"; g.strokeStyle = "#fff4e8"; g.lineWidth = 9;
   g.strokeText(name, W / 2, L.y0);
   g.shadowBlur = 0;
   g.drawImage(nameLayer, 0, 0);
@@ -1348,6 +1408,8 @@ function drawText(cv, name, msg, warm) {
       m.strokeText(word, x, yy);
       m.fillStyle = CANDY[wi++ % CANDY.length];
       m.fillText(word, x, yy);
+      m.strokeStyle = m.fillStyle; m.lineWidth = 1.8;      // буквы плотнее: тонкие штрихи не теряются
+      m.strokeText(word, x, yy);
       x += ww + spaceW;
     }
   }

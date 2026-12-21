@@ -6,6 +6,8 @@
   throw.mp4 -> assets/throw-edit.{mp4,webm} монтаж броска с плавной кривой скорости
   + assets/hero.webp (постер) и assets/grip-frame-3.75s.png
   assets/ufo-attack.mp4, assets/city-loop.mp4 -> .webm рядом (сцена «Создать сферу», со звуком)
+  fly-to-pulsar.mp4 -> assets/fly-to-pulsar.{mp4,webm}: тон подогнан к стыкам (город → полёт → обломки)
+  assets/debris-loop.mp4 -> .webm рядом
 
 Запуск из корня проекта:  python3 tools/build-media.py
 Нужен только ffmpeg (без внешних Python-пакетов).
@@ -120,6 +122,46 @@ def build_rise(tmp):
          os.path.join(OUT, "grip-frame-3.75s.png")])
 
 
+# ---------- тон fly-to-pulsar ----------
+def rgb_means(path, frame):
+    """Средние R, G, B кадра: frame — номер кадра или -1 (последний). Только ffmpeg + чистый Python."""
+    if frame >= 0:
+        cmd = ["ffmpeg", "-v", "error", "-i", path, "-vf", "select=eq(n\\,%d)" % frame, "-frames:v", "1"]
+    else:              # последний кадр: декодируем хвост и берём последний из выданных
+        cmd = ["ffmpeg", "-v", "error", "-sseof", "-0.2", "-i", path]
+    data = subprocess.run(cmd + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    data = data[-W * H * 3:]
+    n = len(data) // 3
+    return [sum(data[c::3]) / n for c in range(3)]
+
+
+def build_fly_tone():
+    """fly-to-pulsar встаёт на стыки «последний кадр города → его первый кадр» и «его последний кадр →
+    первый кадр петли обломков». Исходник чуть темнее обоих соседей (в начале ~R+4, G+1,4, B+5,6 уровня,
+    в конце ~+1,8) — на стыке заметен скачок яркости. Сдвигаем цвет кадров на измеренную разницу,
+    плавно меняя её от начала к концу ролика. Длительность, кадры и звук не меняются."""
+    src = os.path.join(SRC, "fly-to-pulsar.mp4")
+    n = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_frames", "-show_entries",
+                            "stream=nb_read_frames", "-of", "csv=p=0", src],
+                           capture_output=True, text=True, check=True).stdout.strip())
+    city0 = rgb_means(os.path.join(OUT, "city-loop.mp4"), 0)
+    deb0 = rgb_means(os.path.join(OUT, "debris-loop.mp4"), 0)
+    fly0, flyN = rgb_means(src, 0), rgb_means(src, -1)
+    d0 = [a - b for a, b in zip(city0, fly0)]
+    d1 = [a - b for a, b in zip(deb0, flyN)]
+    print("сдвиг RGB: начало %s, конец %s" % ([round(x, 2) for x in d0], [round(x, 2) for x in d1]), file=sys.stderr)
+    # RGB → YUV (BT.601, как при декодировании): сдвиги каналов в сдвиги яркости и цветности
+    yuv = lambda r, g, b: (0.257 * r + 0.504 * g + 0.098 * b, -0.148 * r - 0.291 * g + 0.439 * b,
+                           0.439 * r - 0.368 * g - 0.071 * b)
+    y0, y1 = yuv(*d0), yuv(*d1)
+    t_last = (n - 1) / FPS
+    # geq отбрасывает дробную часть — +0,5 даёт честное округление (сдвиги цветности меньше единицы)
+    expr = lambda p, a, b: "clip(%s(X,Y)+%.4f+%.4f*T+0.5,0,255)" % (p, a, (b - a) / t_last)
+    vf = "geq=lum='%s':cb='%s':cr='%s'" % (expr("lum", y0[0], y1[0]), expr("cb", y0[1], y1[1]), expr("cr", y0[2], y1[2]))
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-crf", "14",
+         "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", os.path.join(OUT, "fly-to-pulsar.mp4")])
+
+
 # Ролики сцены «Создать сферу» (уже смонтированы, лежат в assets/): имя, подрезать звук до длины видео.
 # Петлям подрезка обязательна; fly-to-pulsar тоже — его звук на 47 мс длиннее видео, а следующий ролик
 # включается на его последнем кадре.
@@ -202,7 +244,10 @@ def build_throw(tmp):
 if __name__ == "__main__":
     tmp = os.path.join(ROOT, ".media-tmp")
     os.makedirs(tmp, exist_ok=True)
-    what = sys.argv[1:] or ["rise", "throw", "scenes"]
+    what = sys.argv[1:] or ["rise", "throw", "fly", "scenes"]
+    if "fly" in what:                # тон fly-to-pulsar + его WebM
+        build_fly_tone()
+        build_scene_webm(["fly-to-pulsar"])
     if "scenes" in what:
         build_scene_webm()
     for name, _ in SCENE_CLIPS:      # один ролик сцены: python3 tools/build-media.py debris-loop

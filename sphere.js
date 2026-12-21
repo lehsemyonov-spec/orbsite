@@ -167,7 +167,7 @@ export function createBuilder({ video, reduced, audio }) {
   // ---------- стекло, свечение, текст, воспоминание ----------
   const glass = { k: 0, warm: 0 };
   let innerGlow = null, halo = null, textPlane = null, mediaPlane = null, warmPlane = null;
-  let textCanvas = null, textTex = null, mediaTex = null;
+  let textCanvas = null, textTex = null, mediaTex = null, textBase = null, textLights = null, lightsT = 0;
   if (gl) {
     rings = makeRings();
     ball.add(rings);
@@ -196,8 +196,8 @@ export function createBuilder({ video, reduced, audio }) {
     textTex = new THREE.CanvasTexture(textCanvas);
     textTex.colorSpace = THREE.SRGBColorSpace;
     textTex.anisotropy = 4;
-    textPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
-    textPlane.position.z = 0.3;
+    textPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.86), new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    textPlane.position.z = 0.36;
     textPlane.renderOrder = 4;
     ball.add(textPlane);
     mediaPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 1.42), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, alphaMap: radialTex([[0, "#fff"], [0.72, "#fff"], [0.98, "#000"]]) }));
@@ -264,7 +264,7 @@ export function createBuilder({ video, reduced, audio }) {
       S.cx = S.W / 2;
       S.cy = (top + bottom) / 2;
     } else {
-      S.r = Math.max(90, Math.min(S.H * 0.19, 220, (S.py - 90) / 2.8));
+      S.r = Math.max(90, Math.min(S.H * 0.22, 250, (S.py - 90) / 2.7));
       S.cy = S.py - S.r * 1.55;
       S.cx = Math.max(S.W / 2, pr.right + 28 + S.r * 1.45);
       if (S.cx + S.r * 1.2 > S.W) S.cx = S.W / 2;
@@ -415,7 +415,14 @@ export function createBuilder({ video, reduced, audio }) {
   async function setText(warm) {
     if (!gl) return;
     try { await Promise.all([document.fonts.load('500 120px "Cormorant Garamond"'), document.fonts.load('500 48px "Cormorant Garamond"')]); } catch (e) { /* шрифт по умолчанию */ }
-    drawText(textCanvas, nameIn.value.trim(), textIn.value.trim(), warm);
+    if (warm) {
+      if (!textBase) { textBase = document.createElement("canvas"); textBase.width = textBase.height = textCanvas.width; }
+      textLights = drawText(textBase, nameIn.value.trim(), textIn.value.trim(), true);
+      drawLights(textCanvas, textBase, textLights, performance.now() / 1000);
+    } else {
+      textLights = null;
+      drawText(textCanvas, nameIn.value.trim(), textIn.value.trim(), false);
+    }
     textTex.needsUpdate = true;
   }
 
@@ -492,6 +499,12 @@ export function createBuilder({ video, reduced, audio }) {
     if (gm.attenuationColor) gm.attenuationColor.copy(COLD_ATT).lerp(WARM_ATT, glass.warm);
     gm.userData.rim.value.copy(RIM_COLD).lerp(RIM_WARM, glass.warm);
     gm.userData.rimK.value = 0.7 + 1.0 * glass.warm;
+    // огоньки на буквах мигают (обновление текстуры ~15 раз в секунду, только когда текст виден)
+    if (textLights && textLights.length && textPlane.material.opacity > 0.03 && now - lightsT > 66) {
+      lightsT = now;
+      drawLights(textCanvas, textBase, textLights, t);
+      textTex.needsUpdate = true;
+    }
     // светящиеся швы, орбитальные кольца, голографическая сетка
     const lineCol = tmpC.copy(SEAM_COLD).lerp(SEAM_WARM, glass.warm);
     for (const m of [seams.material, grid.material, ...rings.children.map((r) => r.material)]) {
@@ -736,7 +749,17 @@ export function createBuilder({ video, reduced, audio }) {
     catch (e) { if (e && e.userText) showError(e.userText); return null; }
     finally { if (running) setCardLabels(); }
   }
-  function download(c) {
+  async function download(c) {
+    // в артефакте claude.ai страница сама не скачивает файлы — сохраняем через платформу (с подтверждением)
+    let dl = null;
+    try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
+    if (dl) {
+      try { await dl.save({ filename: c.name, data: c.blob }); return; }
+      catch (e) {
+        if (e && (e.code === "declined" || e.code === "rate_limited")) return;
+        if (e && e.code === "host_unavailable") { showError("Здесь файл не сохранить — открой страницу в браузере или на компьютере."); return; }
+      }
+    }
     const url = URL.createObjectURL(c.blob);
     const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
     document.body.appendChild(a);
@@ -760,7 +783,8 @@ export function createBuilder({ video, reduced, audio }) {
     shareBtn.classList.remove("is-ready");
     const file = new File([card.blob], card.name, { type: card.type });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: card.name }); } catch (e) { /* отменили */ }
+      try { await navigator.share({ files: [file], title: card.name }); }
+      catch (e) { if (!e || e.name !== "AbortError") download(card); }    // не отменили, а запретили — сохраняем
     } else download(card);
   });
   function clearMedia() {
@@ -1070,72 +1094,156 @@ function shellPiece(tris, th) {
   return { geo, home: c, rim };
 }
 
-// Текст внутри сферы: имя крупно, ниже слова. Холодный — едва различимый голубой;
-// тёплый — яркие золотые буквы с лёгким свечением. Всё укладывается в круг.
-function drawText(cv, name, msg, warm) {
-  const g = cv.getContext("2d");
-  const W = cv.width, R = W * 0.46;
-  g.clearRect(0, 0, W, W);
-  if (!name && !msg) return;
+// Текст внутри сферы: имя крупно, ниже слова. Всё укладывается в круг.
+// Холодный (сфера ещё не зажжена) — едва различимый голубой.
+// Тёплый — новогодний: имя «леденцом» (красно-белые полоски с глянцем), слова — буквами цвета
+// новогодних конфет; на буквах мигают огоньки гирлянды (их список возвращается и рисуется в кадре).
+const CANDY = ["#ff4f5e", "#5fe08f", "#ffd36b", "#fff2dc", "#ff8fb8"];
+const BULBS = ["#ff4040", "#ffd23c", "#4dff88", "#4fb8ff", "#ff6fd8", "#fff6c8"];
+function layoutText(g, W, name, msg) {
   const serif = '"Cormorant Garamond", "Times New Roman", serif';
-  let ns = 128;
-  g.font = `500 ${ns}px ${serif}`;
-  while (ns > 56 && g.measureText(name).width > W * 0.78) { ns -= 4; g.font = `500 ${ns}px ${serif}`; }
-  // слова: подбираем кегль, чтобы всё влезло в круг
-  let fs = 60, lines = [];
+  const R = W * 0.48;
+  let ns = 230;
+  g.font = `600 ${ns}px ${serif}`;
+  while (ns > 64 && g.measureText(name).width > W * 0.84) { ns -= 4; g.font = `600 ${ns}px ${serif}`; }
   const wrap = (size) => {
-    g.font = `500 ${size}px ${serif}`;
+    g.font = `600 ${size}px ${serif}`;
     const out = [];
     for (const para of msg.split(/\n+/)) {
-      let line = "";
+      let line = [];
       for (const word of para.split(/\s+/).filter(Boolean)) {
-        const t = line ? line + " " + word : word;
-        if (g.measureText(t).width > W * 0.74 && line) { out.push(line); line = word; } else line = t;
+        const t = [...line, word].join(" ");
+        if (g.measureText(t).width > W * 0.8 && line.length) { out.push(line); line = [word]; } else line.push(word);
       }
-      if (line) out.push(line);
+      if (line.length) out.push(line);
     }
     return out;
   };
-  for (; fs >= 26; fs -= 2) {
+  let fs = 92, lines = [];
+  for (; fs >= 30; fs -= 2) {
     lines = wrap(fs);
-    const total = ns * 1.05 + 34 + lines.length * fs * 1.25;
-    if (total < R * 1.75) break;
+    if (ns * 1.05 + 40 + lines.length * fs * 1.22 < R * 1.8) break;
+    if (fs < ns * 0.42 && ns > 120) ns -= 6;          // длинный текст: имя тоже чуть меньше, чтобы слова остались крупными
   }
-  const lh = fs * 1.25;
-  const total = ns * 1.05 + (lines.length ? 34 + lines.length * lh : 0);
-  let y = W / 2 - total / 2 + ns * 0.82;
+  const lh = fs * 1.22;
+  const total = ns * 1.05 + (lines.length ? 40 + lines.length * lh : 0);
+  return { serif, ns, fs, lh, lines, y0: W / 2 - total / 2 + ns * 0.82 };
+}
+function drawText(cv, name, msg, warm) {
+  const g = cv.getContext("2d");
+  const W = cv.width;
+  g.clearRect(0, 0, W, W);
+  if (!name && !msg) return [];
+  const L = layoutText(g, W, name, msg);
   g.textAlign = "center";
   g.textBaseline = "alphabetic";
-  const paint = (text, size, yy, glow) => {
-    g.font = `500 ${size}px ${serif}`;
-    if (warm) {
-      g.shadowColor = "rgba(70, 24, 0, .85)";          // тёмная тёплая подложка — буквы читаются на свечении
-      g.shadowBlur = glow * 0.9;
-      g.fillStyle = "rgba(70, 24, 0, .55)";
-      g.fillText(text, W / 2, yy);
-      const gr = g.createLinearGradient(0, yy - size, 0, yy + size * 0.2);
-      gr.addColorStop(0, "#FFF0C2"); gr.addColorStop(0.55, "#FFD27A"); gr.addColorStop(1, "#F2A541");
-      g.fillStyle = gr;
-      g.shadowColor = "rgba(255, 176, 70, .95)";
-      g.shadowBlur = glow;
-      g.fillText(text, W / 2, yy);
-      g.shadowBlur = glow * 0.35;
-      g.fillText(text, W / 2, yy);
-    } else {
-      g.fillStyle = "rgba(205, 222, 255, 1)";
-      g.shadowBlur = 0;
-      g.fillText(text, W / 2, yy);
+  if (!warm) {
+    g.fillStyle = "rgba(205, 222, 255, 1)";
+    g.font = `600 ${L.ns}px ${L.serif}`;
+    g.fillText(name, W / 2, L.y0);
+    g.font = `600 ${L.fs}px ${L.serif}`;
+    let y = L.y0 + L.ns * 0.2 + 40;
+    for (const line of L.lines) { y += L.lh; g.fillText(line.join(" "), W / 2, y - L.lh * 0.25); }
+    return [];
+  }
+  // имя — леденец: красно-белые диагональные полоски, тёмная обводка, глянец сверху, тёплое свечение
+  const nameLayer = document.createElement("canvas");
+  nameLayer.width = nameLayer.height = W;
+  const n = nameLayer.getContext("2d");
+  n.textAlign = "center"; n.textBaseline = "alphabetic";
+  n.font = `600 ${L.ns}px ${L.serif}`;
+  const stripe = document.createElement("canvas");
+  stripe.width = stripe.height = 48;
+  const sg = stripe.getContext("2d");
+  sg.fillStyle = "#fff4e8"; sg.fillRect(0, 0, 48, 48);
+  sg.strokeStyle = "#e8243c"; sg.lineWidth = 15;
+  for (let k = -48; k <= 96; k += 24) { sg.beginPath(); sg.moveTo(k, 48); sg.lineTo(k + 48, 0); sg.stroke(); }
+  n.fillStyle = n.createPattern(stripe, "repeat");
+  n.fillText(name, W / 2, L.y0);
+  n.globalCompositeOperation = "source-atop";             // глянец по верхней половине букв
+  const gl = n.createLinearGradient(0, L.y0 - L.ns * 0.75, 0, L.y0);
+  gl.addColorStop(0, "rgba(255,255,255,.55)"); gl.addColorStop(0.45, "rgba(255,255,255,.08)"); gl.addColorStop(1, "rgba(120,0,20,.18)");
+  n.fillStyle = gl;
+  n.fillRect(0, L.y0 - L.ns, W, L.ns * 1.2);
+  n.globalCompositeOperation = "source-over";
+  g.font = `600 ${L.ns}px ${L.serif}`;
+  g.shadowColor = "rgba(255, 190, 90, .95)"; g.shadowBlur = 30;
+  g.lineJoin = "round"; g.strokeStyle = "rgba(90, 8, 22, .9)"; g.lineWidth = 9;
+  g.strokeText(name, W / 2, L.y0);
+  g.shadowBlur = 0;
+  g.drawImage(nameLayer, 0, 0);
+  // слова — разноцветные «конфетные» буквы с тёмной обводкой (читаются на тёплом стекле)
+  g.font = `600 ${L.fs}px ${L.serif}`;
+  const spaceW = g.measureText(" ").width;
+  let y = L.y0 + L.ns * 0.2 + 40, wi = 0;
+  const msgLayer = document.createElement("canvas");
+  msgLayer.width = msgLayer.height = W;
+  const m = msgLayer.getContext("2d");
+  m.font = g.font; m.textBaseline = "alphabetic"; m.textAlign = "left";
+  for (const line of L.lines) {
+    y += L.lh;
+    const yy = y - L.lh * 0.25;
+    const lw = g.measureText(line.join(" ")).width;
+    let x = W / 2 - lw / 2;
+    for (const word of line) {
+      const ww = m.measureText(word).width;
+      m.lineJoin = "round"; m.strokeStyle = "rgba(70, 12, 10, .85)"; m.lineWidth = 7;
+      m.strokeText(word, x, yy);
+      m.fillStyle = CANDY[wi++ % CANDY.length];
+      m.fillText(word, x, yy);
+      x += ww + spaceW;
+    }
+  }
+  g.shadowColor = "rgba(255, 170, 70, .55)"; g.shadowBlur = 14;
+  g.drawImage(msgLayer, 0, 0);
+  g.shadowBlur = 0;
+  // огоньки гирлянды: точки внутри букв (имя — гуще, слова — реже)
+  const lights = [];
+  const pick = (layer, step, count) => {
+    const d = layer.getContext("2d").getImageData(0, 0, W, W).data, pts = [];
+    for (let yy = step / 2; yy < W; yy += step) for (let xx = step / 2; xx < W; xx += step) {
+      const i = (((yy | 0) * W) + (xx | 0)) * 4 + 3;
+      if (d[i] > 220) pts.push([xx, yy]);
+    }
+    for (let k = pts.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pts[k], pts[j]] = [pts[j], pts[k]]; }
+    for (const [x, yy] of pts.slice(0, count)) {
+      lights.push({ x, y: yy, c: Math.floor(Math.random() * BULBS.length), r: rnd(10, 15), ph: rnd(0, 6.28), sp: rnd(1.6, 4.2) });
     }
   };
-  paint(name, ns, y, 34);
-  y += ns * 0.2 + 34;
-  if (lines.length) {
-    g.shadowBlur = 0;
-    g.strokeStyle = warm ? "rgba(255, 200, 110, .7)" : "rgba(205, 222, 255, .6)";
-    g.lineWidth = 2;
-    g.beginPath(); g.moveTo(W / 2 - 60, y - lh * 0.55); g.lineTo(W / 2 + 60, y - lh * 0.55); g.stroke();
-    for (const l of lines) { y += lh; paint(l, fs, y - lh * 0.25, 16); }
+  pick(nameLayer, 16, 22);
+  pick(msgLayer, 14, Math.min(40, 8 + msg.length / 7));
+  return lights;
+}
+// спрайты огоньков (по одному на цвет): яркая середина и мягкий ореол
+let bulbSprites = null;
+function bulbs() {
+  if (bulbSprites) return bulbSprites;
+  bulbSprites = BULBS.map((col) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "#ffffff"); gr.addColorStop(0.14, "#ffffff"); gr.addColorStop(0.3, col); gr.addColorStop(0.55, col + "77"); gr.addColorStop(1, col + "00");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return c;
+  });
+  return bulbSprites;
+}
+// кадр текста с мигающими огоньками: основа + огоньки
+function drawLights(cv, base, lights, t) {
+  const g = cv.getContext("2d");
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.drawImage(base, 0, 0);
+  const sp = bulbs();
+  g.globalCompositeOperation = "lighter";
+  for (const L of lights) {
+    const a = 0.12 + 0.88 * Math.pow(0.5 + 0.5 * Math.sin(t * L.sp + L.ph), 2);
+    const s = L.r * 3.4;
+    g.globalAlpha = a;
+    g.drawImage(sp[L.c], L.x - s / 2, L.y - s / 2, s, s);
   }
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = "source-over";
 }
 
 // ---------- файлы ----------

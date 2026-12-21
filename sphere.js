@@ -1,0 +1,892 @@
+// «Родное» — конструктор сферы (сцена «Создать сферу», шаги 1–3 и готовая сфера).
+// Форма слева (на телефоне — снизу), над пульсаром — 3D-сфера на Three.js. Камера неподвижна.
+//  шаг 1 «Кому эта сфера?»      → «Далее»: огоньки с поля поднимаются, из темноты по краям и от обломков
+//                                  слева и справа тянутся осколки и кристаллы — рваная полусфера над пульсаром;
+//  шаг 2 «Что ты хочешь сказать?» → «Далее»: остальные осколки долетают, сфера смыкается — целая, холодная
+//                                  голубоватая стеклянная, текст внутри едва различим;
+//  шаг 3 «Добавь воспоминание»  → «Зажечь сферу» / «Пропустить»: пульсар вспыхивает, луч бьёт в сферу,
+//                                  она становится тёплой янтарной и загорается изнутри — готовая сфера.
+// «Назад» на шагах 2 и 3 возвращает сферу в состояние того шага; введённое сохраняется.
+// Ничего никуда не отправляется: имя, текст и файл живут только в памяти страницы.
+import * as THREE from "./vendor/three.module.min.js";
+
+const gsap = window.gsap;
+const $ = (s) => document.querySelector(s);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const V3 = THREE.Vector3;
+
+// --- кадр петли обломков (доли кадра 1344×768) ---
+const PULSAR = { x: 0.505, y: 0.79 };
+// обломки и кристаллы на горизонте в ролике — отсюда «тянутся» осколки
+const DEBRIS_SPOTS = [{ x: 0.366, y: 0.74 }, { x: 0.40, y: 0.74 }, { x: 0.634, y: 0.73 }, { x: 0.677, y: 0.71 }, { x: 0.70, y: 0.735 }];
+
+const COLD = new THREE.Color("#a8c4ff");
+const COLD_ATT = new THREE.Color("#7ea2ff");
+const WARM = new THREE.Color("#ffb453");
+const WARM_ATT = new THREE.Color("#ff9636");
+const RIM_COLD = new THREE.Color("#6f97ff");
+const RIM_WARM = new THREE.Color("#ffbf6a");
+
+const TH = 0.055;                 // толщина стенки осколка (радиус сферы — 1)
+const LIMIT_PHOTO = 15 * 1024 * 1024;
+const LIMIT_VIDEO_S = 60;
+
+const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
+
+export function createBuilder({ video, reduced }) {
+  // ---------- DOM ----------
+  const root = $("#builder");
+  const canvas = $("#builderGl");
+  const form = $("#builderForm");
+  const steps = [...form.querySelectorAll(".builder__step")];
+  const dots = [...form.querySelectorAll("[data-dot]")];
+  const nameIn = $("#bName"), textIn = $("#bText"), countEl = $("#bCount");
+  const fileIn = $("#bFile"), preview = $("#bPreview"), errEl = $("#bError");
+  const backBtn = $("#bBack"), skipBtn = $("#bSkip"), nextBtn = $("#bNext");
+  const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare");
+
+  const lite = isNarrow();        // телефон: меньше осколков, стекло без преломления
+  let step = 1, media = null, mediaJob = 0, running = false;
+
+  // ---------- Three.js ----------
+  let renderer = null;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, alpha: lite, powerPreference: "high-performance" });
+  } catch (e) { renderer = null; }
+  const gl = !!renderer;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+  const world = new THREE.Group();        // сфера и всё, что к ней летит
+  const ball = new THREE.Group();         // вращается в готовом состоянии
+  world.add(ball);
+  scene.add(world);
+  let bgTex = null;
+  const S = { W: 1, H: 1, cx: 0, cy: 0, r: 100, px: 0, py: 0 };    // экран: центр и радиус сферы, пульсар
+
+  if (gl) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? 1.5 : 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    if (!lite) {
+      // фон — та же петля обломков, что и под холстом: стекло преломляет настоящий кадр
+      bgTex = new THREE.VideoTexture(video);
+      bgTex.colorSpace = THREE.SRGBColorSpace;
+      scene.background = bgTex;
+    }
+    scene.environment = makeEnv(renderer);
+    scene.add(new THREE.AmbientLight("#141c44", 0.35));
+    const fromPulsar = new THREE.DirectionalLight("#86a8ff", 0.45);   // снизу-спереди, как свет пульсара
+    fromPulsar.position.set(0, -1.4, 1);
+    const back = new THREE.DirectionalLight("#3d5fe0", 0.8);         // контровой — подсветка контуров
+    back.position.set(0.3, 0.6, -1);
+    scene.add(fromPulsar, back);
+  }
+
+  // ---------- осколки сферы ----------
+  const frags = [];
+  const crystals = [];
+  let bowlSet = [], restSet = [];
+  if (gl) {
+    const pieces = shellFragments(lite ? 34 : 72, lite ? 2 : 3, TH);
+    for (const pc of pieces) {
+      const m = new THREE.Mesh(pc.geo, debrisMaterial());
+      m.renderOrder = 1;
+      ball.add(m);
+      const f = { mesh: m, home: pc.home, p: 0, vis: 1, start: new V3(), ctrl: new V3(), q0: randomQuat(), s0: rnd(0.35, 0.7), rs: randoms() };
+      frags.push(f);
+    }
+    // рваная полусфера: нижняя «чаша» с неровным краем
+    const edge = (f) => f.home.y + 0.28 * Math.sin(f.home.x * 7.1 + f.home.z * 4.3) * Math.cos(f.home.z * 5.7);
+    bowlSet = frags.filter((f) => edge(f) < 0.12);
+    restSet = frags.filter((f) => !bowlSet.includes(f));
+    // кристаллы: прилетают от обломков в кадре и ложатся на чашу
+    const cg = new THREE.OctahedronGeometry(0.11, 0);
+    cg.scale(0.75, 1.9, 0.75);
+    for (let i = 0; i < (lite ? 4 : 9); i++) {
+      const m = new THREE.Mesh(cg, debrisMaterial(true));
+      m.renderOrder = 1;
+      ball.add(m);
+      const host = bowlSet[Math.floor(Math.random() * bowlSet.length)];
+      const home = host.home.clone().normalize().multiplyScalar(1.03);
+      crystals.push({ mesh: m, home, p: 0, vis: 1, start: new V3(), ctrl: new V3(), q0: randomQuat(), s0: 0.5, crystal: true, hq: randomQuat(), rs: randoms() });
+    }
+  }
+  const bowl = () => [...bowlSet, ...crystals];
+
+  // ---------- звёздная пыль: огоньки с поля на горизонте ----------
+  const DUST = lite ? 150 : 420;
+  const dust = { p: 0, glow: 0, warm: 0, start: new Float32Array(DUST * 3), end: new Float32Array(DUST * 3), delay: new Float32Array(DUST), rs: [], pts: null };
+  for (let i = 0; i < DUST; i++) {
+    const v = new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(Math.cbrt(Math.random()) * 0.88);
+    dust.end.set([v.x, v.y, v.z], i * 3);
+    dust.rs.push({ x: rnd(0.04, 0.96), y: rnd(0.01, 0.16), z: rnd(-3, 1.2) });
+  }
+  if (gl) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(DUST * 3), 3));
+    const seed = new Float32Array(DUST);
+    for (let i = 0; i < DUST; i++) { seed[i] = Math.random(); dust.delay[i] = Math.random() * 0.45; }
+    g.setAttribute("aSeed", new THREE.BufferAttribute(seed, 1));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uAlpha: { value: 0 }, uWarm: { value: 0 }, uScale: { value: 1 } },
+      vertexShader: `
+        attribute float aSeed; uniform float uTime; uniform float uScale; varying float vTw;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vTw = 0.55 + 0.45 * sin(uTime * (1.5 + aSeed * 3.0) + aSeed * 40.0);
+          gl_PointSize = uScale * (1.6 + aSeed * 2.6) * (6.0 / -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform float uAlpha; uniform float uWarm; varying float vTw;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          float a = smoothstep(1.0, 0.0, d); a *= a;
+          vec3 c = mix(vec3(0.62, 0.74, 1.0), vec3(1.0, 0.78, 0.42), uWarm);
+          gl_FragColor = vec4(c * a * vTw * uAlpha, a * vTw * uAlpha);
+        }`,
+    });
+    dust.pts = new THREE.Points(g, mat);
+    dust.pts.frustumCulled = false;
+    dust.pts.renderOrder = 5;
+    world.add(dust.pts);
+  }
+
+  // ---------- стекло, свечение, текст, воспоминание ----------
+  const glass = { k: 0, warm: 0 };
+  let glassMesh = null, innerGlow = null, halo = null, textPlane = null, mediaPlane = null, warmPlane = null;
+  let textCanvas = null, textTex = null, mediaTex = null;
+  if (gl) {
+    glassMesh = new THREE.Mesh(new THREE.SphereGeometry(1.004, lite ? 64 : 112, lite ? 40 : 72), glassMaterial(lite));
+    glassMesh.renderOrder = 3;
+    glassMesh.visible = false;
+    ball.add(glassMesh);
+    innerGlow = new THREE.Mesh(new THREE.SphereGeometry(0.97, 48, 32), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uColor: { value: WARM.clone() }, uK: { value: 0 } },
+      vertexShader: `varying vec3 vN; varying vec3 vV;
+        void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uK; varying vec3 vN; varying vec3 vV;
+        void main() { float c = max(dot(normalize(vN), normalize(vV)), 0.0); float a = pow(c, 1.6) * uK;
+          gl_FragColor = vec4(uColor * a, a); }`,
+    }));
+    innerGlow.renderOrder = 2;
+    innerGlow.visible = false;
+    ball.add(innerGlow);
+    halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, "rgba(255,255,255,.9)"], [0.35, "rgba(255,255,255,.35)"], [1, "rgba(255,255,255,0)"]]), color: RIM_COLD.clone(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.scale.setScalar(3.6);
+    halo.position.z = -1.2;
+    halo.renderOrder = 0;
+    world.add(halo);
+    // сторона 1 — имя и слова; сторона 2 — фото или видео (или мягкое тёплое свечение)
+    textCanvas = document.createElement("canvas");
+    textCanvas.width = textCanvas.height = 1024;
+    textTex = new THREE.CanvasTexture(textCanvas);
+    textTex.colorSpace = THREE.SRGBColorSpace;
+    textTex.anisotropy = 4;
+    textPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+    textPlane.position.z = 0.3;
+    textPlane.renderOrder = 4;
+    ball.add(textPlane);
+    mediaPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 1.42), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, toneMapped: false, alphaMap: radialTex([[0, "#fff"], [0.72, "#fff"], [0.98, "#000"]]) }));
+    mediaPlane.rotation.y = Math.PI;
+    mediaPlane.position.z = -0.3;
+    mediaPlane.renderOrder = 4;
+    mediaPlane.visible = false;
+    ball.add(mediaPlane);
+    warmPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshBasicMaterial({ map: radialTex([[0, "rgba(255,214,150,1)"], [0.35, "rgba(255,170,80,.55)"], [1, "rgba(255,140,40,0)"]]), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    warmPlane.rotation.y = Math.PI;
+    warmPlane.position.z = -0.3;
+    warmPlane.renderOrder = 4;
+    warmPlane.visible = false;
+    ball.add(warmPlane);
+  }
+
+  // ---------- вспышка пульсара и луч ----------
+  let flash = null, beam = null;
+  if (gl) {
+    flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, "rgba(255,255,255,1)"], [0.18, "rgba(200,220,255,.8)"], [0.5, "rgba(120,150,255,.25)"], [1, "rgba(80,100,255,0)"]]), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    flash.renderOrder = 6;
+    world.add(flash);
+    const bg = new THREE.PlaneGeometry(1, 1);
+    bg.translate(0, 0.5, 0);
+    beam = new THREE.Mesh(bg, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+      uniforms: { uGrow: { value: 0 }, uAlpha: { value: 0 }, uColor: { value: new THREE.Color("#cfe0ff") }, uWarm: { value: new THREE.Color("#ffd08a") } },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform float uGrow; uniform float uAlpha; uniform vec3 uColor; uniform vec3 uWarm; varying vec2 vUv;
+        void main() {
+          float x = abs(vUv.x - 0.5) * 2.0;
+          float core = exp(-x * x * 40.0), soft = exp(-x * x * 5.0) * 0.45;
+          float head = smoothstep(uGrow + 0.02, uGrow - 0.12, vUv.y);
+          float a = (core + soft) * head * uAlpha;
+          gl_FragColor = vec4(mix(uColor, uWarm, vUv.y) * a, a);
+        }`,
+    }));
+    beam.renderOrder = 6;
+    beam.visible = false;
+    world.add(beam);
+  }
+
+  // ---------- геометрия экрана ----------
+  function frameToScreen(fx, fy) {
+    const vw = video.videoWidth || 1344, vh = video.videoHeight || 768;
+    const k = Math.max(S.W / vw, S.H / vh);
+    return { x: (S.W - vw * k) * 0.5 + fx * vw * k, y: (S.H - vh * k) * 0.5 + fy * vh * k };
+  }
+  const ray = new V3();
+  function screenToWorld(x, y, z) {
+    ray.set((x / S.W) * 2 - 1, -(y / S.H) * 2 + 1, 0.5).unproject(camera).sub(camera.position).normalize();
+    const t = (z - camera.position.z) / ray.z;
+    return camera.position.clone().addScaledVector(ray, t);
+  }
+  function layout() {
+    S.W = window.innerWidth; S.H = window.innerHeight;
+    const pul = frameToScreen(PULSAR.x, PULSAR.y);
+    S.px = pul.x; S.py = pul.y;
+    const pr = form.getBoundingClientRect();
+    if (isNarrow()) {
+      // зона над формой (форма снизу, не выше 58 % экрана) — не зависит от высоты текущего шага
+      const top = 70, bottom = Math.max(top + 160, S.H * 0.42 - 10);
+      S.r = Math.max(70, Math.min(S.W * 0.33, (bottom - top) * 0.4));
+      S.cx = S.W / 2;
+      S.cy = (top + bottom) / 2;
+    } else {
+      S.r = Math.max(90, Math.min(S.H * 0.21, 240, (S.py - 90) / 2.6));
+      S.cy = S.py - S.r * 1.55;
+      S.cx = Math.max(S.W / 2, pr.right + 28 + S.r * 1.35);
+      if (S.cx + S.r * 1.2 > S.W) S.cx = S.W / 2;
+    }
+    if (!gl) return;
+    renderer.setSize(S.W, S.H, false);
+    if (bgTex) coverTexture(bgTex, video, S.W / S.H);
+    const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const d = Math.sqrt(1 + Math.pow(S.H / (2 * S.r * t), 2));
+    camera.position.set(0, 0, d);
+    camera.aspect = S.W / S.H;
+    camera.setViewOffset(S.W, S.H, S.W / 2 - S.cx, S.H / 2 - S.cy, S.W, S.H);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    placeStarts();
+    // вспышка и луч — от пульсара на горизонте
+    const P = screenToWorld(S.px, S.py, 0);
+    flash.position.copy(P);
+    const to = new V3(0, -0.2, 0).sub(P);
+    beam.position.copy(P);
+    beam.scale.set(0.34, to.length(), 1);
+    beam.rotation.z = Math.atan2(to.y, to.x) - Math.PI / 2;
+    dust.pts.material.uniforms.uScale.value = Math.min(2, S.r / 120) * Math.min(renderer.getPixelRatio(), 2);
+  }
+  // откуда летит каждый осколок: из темноты по краям экрана или от обломков в кадре
+  // (случайные параметры заданы один раз — при смене размера окна траектории не «прыгают»)
+  function placeStarts() {
+    const spots = DEBRIS_SPOTS.map((s) => frameToScreen(s.x, s.y));
+    [...frags, ...crystals].forEach((f, i) => {
+      const r = f.rs;
+      let x, y;
+      if (f.crystal || i % 5 < 2) {
+        const sp = spots[i % spots.length];
+        x = sp.x + r.a * 14; y = sp.y + r.b * 8;
+      } else {
+        x = S.W * (i % 2 ? 1.02 + r.c * 0.1 : -0.02 - r.c * 0.1); y = S.H * (0.12 + r.d * 0.68);
+      }
+      f.start.copy(screenToWorld(x, y, r.z));
+      f.ctrl.copy(f.start).add(f.home).multiplyScalar(0.5).add(new V3(r.a * 0.6, 0.5 + r.c * 0.9, r.b * 0.8));
+    });
+    // огоньки: с поля у горизонта (под пульсаром) — в сферу
+    for (let i = 0; i < DUST; i++) {
+      const r = dust.rs[i];
+      const s = screenToWorld(r.x * S.W, S.py + r.y * S.H, r.z);
+      dust.start.set([s.x, s.y, s.z], i * 3);
+    }
+  }
+
+  // ---------- уровни сферы: 0 — пусто, 1 — рваная полусфера, 2 — целая холодная, 3 — зажжённая ----------
+  let level = 0;
+  function setLevel(to, instant) {
+    if (!gl) { level = to; return Promise.resolve(); }
+    const from = level;
+    level = to;
+    // reduced motion: осколки не летают — проявляются и гаснут на своих местах
+    const fast = instant;
+    const flyIn = (list, delay0) => list.forEach((f) => {
+      gsap.killTweensOf(f, "p,vis");
+      if (fast) { f.p = 1; f.vis = 1; return; }
+      if (reduced) { f.p = 1; gsap.fromTo(f, { vis: 0 }, { vis: 1, duration: 0.9, ease: "sine.inOut" }); return; }
+      gsap.to(f, { p: 1, duration: rnd(1.5, 2.3), delay: delay0 + rnd(0, 0.55), ease: "power3.inOut" });
+    });
+    const flyOut = (list) => list.forEach((f) => {
+      gsap.killTweensOf(f, "p,vis");
+      if (fast) { f.p = 0; f.vis = 1; return; }
+      if (reduced) { gsap.to(f, { vis: 0, duration: 0.6, ease: "sine.inOut", onComplete: () => { f.p = 0; f.vis = 1; } }); return; }
+      gsap.to(f, { p: 0, duration: rnd(1.0, 1.5), delay: rnd(0, 0.3), ease: "power2.in" });
+    });
+    const tw = (target, vars) => { gsap.killTweensOf(target, Object.keys(vars).join(",")); return fast ? gsap.set(target, vars) : gsap.to(target, { ...vars, duration: vars.duration || 0.9, ease: vars.ease || "sine.inOut" }); };
+    let wait = 0;
+    if (to >= 1 && from < 1) {
+      flyIn(bowl(), 0);
+      tw(dust, { p: 1, duration: reduced ? 1.2 : 2.6, ease: "power2.inOut" });
+      wait = reduced ? 1.0 : 2.9;
+    }
+    if (to >= 2 && from < 2) {
+      setText(false);
+      flyIn(restSet, 0);
+      // сфера смыкается: осколки срастаются в целое стекло, внутри едва различим текст
+      const t0 = fast ? 0 : reduced ? 0.9 : 2.6;
+      gsap.delayedCall(fast ? 0 : t0, () => {
+        if (level < 2) return;
+        tw([...frags, ...crystals], { vis: 0, duration: 0.9 });
+        tw(glass, { k: 1, duration: 1.1 });
+        tw(textPlane.material, { opacity: 0.16, duration: 1.4 });
+      });
+      wait = t0 + 1.2;
+    }
+    if (to < 2 && from >= 2) {
+      // обратно на шаг 2: стекло снова распадается на осколки, верхние улетают
+      tw([...frags, ...crystals], { vis: 1, duration: 0.5 });
+      tw(glass, { k: 0, duration: 0.5 });
+      tw(textPlane.material, { opacity: 0, duration: 0.4 });
+      if (fast) flyOut(restSet); else gsap.delayedCall(0.45, () => { if (level < 2) flyOut(restSet); });
+      wait = reduced ? 1.1 : 1.9;
+    }
+    if (to < 1 && from >= 1) {
+      flyOut(bowl());
+      tw(dust, { p: 0, duration: reduced ? 0.6 : 1.4, ease: "power2.in" });
+      wait = reduced ? 0.7 : 1.7;
+    }
+    if (to === 3) wait = ignite(fast || reduced);
+    return new Promise((res) => gsap.delayedCall(fast ? 0.05 : wait, res));
+  }
+
+  // зажечь: пульсар вспыхивает, луч бьёт в сферу, холодное стекло становится тёплым янтарным
+  function ignite(fast) {
+    setText(true);
+    setMediaSide();
+    const tl = gsap.timeline();
+    if (!fast) {
+      flash.visible = beam.visible = true;
+      tl.fromTo(flash.material, { opacity: 0 }, { opacity: 1, duration: 0.18, ease: "power2.out" }, 0)
+        .fromTo(flash.scale, { x: 0.3, y: 0.3 }, { x: 2.6, y: 2.6, duration: 0.5, ease: "power2.out" }, 0)
+        .to(flash.material, { opacity: 0, duration: 0.9, ease: "power1.in" }, 0.35)
+        .fromTo(beam.material.uniforms.uAlpha, { value: 0 }, { value: 1.2, duration: 0.12 }, 0.12)
+        .fromTo(beam.material.uniforms.uGrow, { value: 0 }, { value: 1.05, duration: 0.38, ease: "power2.in" }, 0.12)
+        .to(beam.material.uniforms.uAlpha, { value: 0, duration: 0.9, ease: "power1.in" }, 0.9)
+        .add(() => { flash.visible = beam.visible = false; }, 1.9);
+    }
+    const at = fast ? 0 : 0.45, d = fast ? 1.2 : 1.7;
+    tl.to(glass, { warm: 1, duration: d, ease: "sine.inOut" }, at)
+      .to(dust, { warm: 1, glow: 1, duration: d }, at)
+      .to(textPlane.material, { opacity: 1, duration: d * 0.8, ease: "power1.in" }, at + d * 0.3)
+      .to([mediaPlane.material, warmPlane.material], { opacity: 1, duration: d * 0.8 }, at + d * 0.3);
+    return (fast ? 1.2 : 2.4);
+  }
+
+  // ---------- текст внутри сферы ----------
+  async function setText(warm) {
+    if (!gl) return;
+    try { await Promise.all([document.fonts.load('500 120px "Cormorant Garamond"'), document.fonts.load('500 48px "Cormorant Garamond"')]); } catch (e) { /* шрифт по умолчанию */ }
+    drawText(textCanvas, nameIn.value.trim(), textIn.value.trim(), warm);
+    textTex.needsUpdate = true;
+  }
+
+  // ---------- воспоминание: фото или видео ----------
+  function setMediaSide() {
+    if (!gl) return;
+    if (mediaTex) { mediaTex.dispose(); mediaTex = null; }
+    mediaPlane.visible = warmPlane.visible = false;
+    if (!media) { warmPlane.visible = true; return; }
+    if (media.kind === "image") {
+      const c = document.createElement("canvas");
+      c.width = c.height = 1024;
+      drawCover(c.getContext("2d"), media.bitmap, 1024, 1024);
+      mediaTex = new THREE.CanvasTexture(c);
+    } else {
+      mediaTex = new THREE.VideoTexture(media.el);
+      coverTexture(mediaTex, media.el, 1);
+      tryPlay(media.el);
+    }
+    mediaTex.colorSpace = THREE.SRGBColorSpace;
+    mediaPlane.material.map = mediaTex;
+    mediaPlane.material.needsUpdate = true;
+    mediaPlane.visible = true;
+  }
+
+  // ---------- кадр ----------
+  let raf = 0, last = 0, spin = 0, tilt = 0, vel = 0.12, drag = null, readyT = 0;
+  const tmpQ = new THREE.Quaternion(), qI = new THREE.Quaternion(), tmpV = new V3();
+  function placeFrag(f) {
+    const e = f.p;
+    const u = 1 - e;
+    tmpV.copy(f.start).multiplyScalar(u * u).addScaledVector(f.ctrl, 2 * u * e).addScaledVector(f.home, e * e);
+    f.mesh.position.copy(tmpV);
+    tmpQ.copy(f.q0).slerp(f.crystal ? f.hq : qI, e);
+    f.mesh.quaternion.copy(tmpQ);
+    f.mesh.scale.setScalar(f.s0 + (1 - f.s0) * e);
+    // осколок проявляется из темноты в начале пути и гаснет, когда сфера стала цельным стеклом
+    const a = Math.min(1, e / 0.12) * f.vis;
+    f.mesh.visible = a > 0.004;
+    f.mesh.material.opacity = a;
+    f.mesh.material.transparent = a < 0.999;
+    f.mesh.material.depthWrite = a > 0.999;
+  }
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - (last || now)) / 1000);
+    last = now;
+    const t = now / 1000;
+    for (const f of frags) placeFrag(f);
+    for (const f of crystals) placeFrag(f);
+    // огоньки
+    const pos = dust.pts.geometry.attributes.position;
+    for (let i = 0; i < DUST; i++) {
+      const e0 = reduced ? 1 : Math.min(1, Math.max(0, (dust.p - dust.delay[i]) / (1 - 0.45)));   // reduced motion: без подъёма
+      const e = e0 * e0 * (3 - 2 * e0);
+      const lift = Math.sin(e * Math.PI) * 0.9;
+      const k = i * 3;
+      const wob = 0.025 * Math.sin(t * 0.7 + i);
+      pos.array[k] = dust.start[k] + (dust.end[k] - dust.start[k]) * e + wob;
+      pos.array[k + 1] = dust.start[k + 1] + (dust.end[k + 1] - dust.start[k + 1]) * e + lift;
+      pos.array[k + 2] = dust.start[k + 2] + (dust.end[k + 2] - dust.start[k + 2]) * e;
+    }
+    pos.needsUpdate = true;
+    const du = dust.pts.material.uniforms;
+    du.uTime.value = t;
+    du.uAlpha.value = Math.min(1, dust.p * 3) * (0.55 + 0.45 * dust.glow) * (1 - 0.35 * glass.k * (1 - dust.glow));
+    du.uWarm.value = dust.warm;
+    // стекло: холодное голубое → тёплое янтарное
+    glassMesh.visible = glass.k > 0.002;
+    const gm = glassMesh.material;
+    gm.opacity = glass.k * (lite ? 0.34 + 0.18 * glass.warm : 1);
+    gm.color.copy(COLD).lerp(WARM, glass.warm);
+    if (gm.attenuationColor) gm.attenuationColor.copy(COLD_ATT).lerp(WARM_ATT, glass.warm);
+    gm.userData.rim.value.copy(RIM_COLD).lerp(RIM_WARM, glass.warm);
+    gm.userData.rimK.value = 0.55 + 1.1 * glass.warm;
+    innerGlow.visible = glass.warm > 0.002;
+    innerGlow.material.uniforms.uK.value = glass.warm * 0.5 * (0.93 + 0.07 * Math.sin(t * 2.1));
+    halo.material.opacity = Math.max(dust.p * 0.18, glass.k * 0.22) + glass.warm * 0.55;
+    halo.material.color.copy(RIM_COLD).lerp(RIM_WARM, glass.warm);
+    // готовая сфера медленно вращается; её можно крутить мышью или пальцем
+    if (level === 3 && glass.warm > 0.98) {
+      readyT += dt;
+      if (!drag) {
+        vel += (0.16 - vel) * Math.min(1, dt * 2.2);     // после броска быстро успокаивается к медленному вращению
+        spin += vel * dt;
+        tilt += (0 - tilt) * Math.min(1, dt * 1.5);
+      }
+    }
+    ball.rotation.set(tilt, spin, 0);
+    // до готовности сфера чуть покачивается
+    world.position.y = level === 3 ? 0 : 0.025 * Math.sin(t * 0.9);
+    renderer.render(scene, camera);
+  }
+
+  // ---------- вращение мышью / пальцем ----------
+  canvas.addEventListener("pointerdown", (e) => {
+    if (level !== 3) return;
+    if (Math.hypot(e.clientX - S.cx, e.clientY - S.cy) > S.r * 1.35) return;
+    drag = { x: e.clientX, y: e.clientY, t: performance.now() };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y, now = performance.now();
+    const k = 2.4 / Math.max(80, S.r * 2);
+    spin += dx * k;
+    tilt = Math.max(-0.7, Math.min(0.7, tilt + dy * k));
+    vel = (dx * k) / Math.max(0.008, (now - drag.t) / 1000);
+    drag = { x: e.clientX, y: e.clientY, t: now };
+  });
+  const endDrag = () => { if (drag) { drag = null; vel = Math.max(-1.2, Math.min(1.2, vel)); } };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  // ---------- форма ----------
+  const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media);
+  function showStep(n, focus = true) {
+    step = n;
+    steps.forEach((el) => { el.hidden = +el.dataset.step !== Math.min(n, 3); });
+    dots.forEach((d) => {
+      const k = +d.dataset.dot;
+      d.classList.toggle("is-done", k < n);
+      d.classList.toggle("is-current", k === n);
+    });
+    const ready = n === 4;
+    nav.hidden = ready;
+    done.hidden = !ready;
+    backBtn.hidden = n < 2 || ready;
+    skipBtn.hidden = n !== 3;
+    nextBtn.textContent = n === 3 ? "Зажечь сферу" : "Далее";
+    fileIn.disabled = ready;
+    if (ready) {
+      // открытка — следующий этап (запись видео); на телефоне с Web Share — «Отправить»
+      cardBtn.disabled = true;
+      shareBtn.hidden = !(isNarrow() && navigator.share);
+      shareBtn.disabled = true;
+    }
+    updateNext();
+    if (focus && !ready) {
+      const el = n === 1 ? nameIn : n === 2 ? textIn : fileIn;
+      setTimeout(() => el.focus({ preventScroll: true }), 50);
+    }
+  }
+  let busy = false;
+  function updateNext() { nextBtn.disabled = busy || !valid(); backBtn.disabled = skipBtn.disabled = busy; }
+  nameIn.addEventListener("input", updateNext);
+  textIn.addEventListener("input", () => { countEl.textContent = `${textIn.value.length} / 300`; updateNext(); });
+  form.addEventListener("submit", (e) => { e.preventDefault(); go(+1); });
+  backBtn.addEventListener("click", () => go(-1));
+  skipBtn.addEventListener("click", () => { clearMedia(); go(+1, true); });
+
+  async function go(dir, skip) {
+    if (busy || !running) return;
+    if (dir > 0 && !skip && !valid()) return;
+    const next = step + dir;
+    if (next < 1 || next > 4) return;
+    busy = true;
+    updateNext();
+    showStep(next);
+    await setLevel(next - 1);
+    busy = false;
+    if (running) updateNext();
+  }
+
+  // файл: тип, размер, длительность, превью
+  fileIn.addEventListener("change", async () => {
+    const file = fileIn.files && fileIn.files[0];
+    fileIn.value = "";
+    if (!file) return;
+    const job = ++mediaJob;
+    showError("");
+    const kind = fileKind(file);
+    if (!kind) return showError("Нужен JPG, PNG, WebP или HEIC либо видео MP4, MOV или WebM.");
+    if (kind === "image" && file.size > LIMIT_PHOTO) return showError("Фото больше 15 МБ.");
+    try {
+      const m = kind === "image" ? await loadImage(file) : await loadVideo(file);
+      if (job !== mediaJob) { releaseMedia(m); return; }
+      clearMedia();
+      media = m;
+      preview.replaceChildren(m.kind === "image" ? Object.assign(new Image(), { src: m.url, alt: "" }) : m.el);
+      if (m.kind === "video") tryPlay(m.el);
+      preview.hidden = false;
+    } catch (err) {
+      if (job === mediaJob) showError(err && err.userText ? err.userText : "Не получилось открыть файл.");
+    }
+    updateNext();
+  });
+  function showError(t) { errEl.textContent = t; errEl.hidden = !t; }
+  function clearMedia() {
+    if (media) releaseMedia(media);
+    media = null;
+    preview.replaceChildren();
+    preview.hidden = true;
+    showError("");
+  }
+
+  // ---------- жизненный цикл ----------
+  function start() {
+    if (running) return;
+    running = true;
+    root.hidden = false;
+    gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.7, ease: "power1.inOut" });
+    showStep(1);
+    layout();
+    if (gl) { last = 0; raf = requestAnimationFrame(frame); }
+  }
+  function reset() {
+    running = false;
+    mediaJob++;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    gsap.killTweensOf(root);
+    root.hidden = true;
+    busy = false;
+    nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
+    clearMedia();
+    if (gl) {
+      [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
+      gsap.killTweensOf([dust, glass, textPlane.material, mediaPlane.material, warmPlane.material, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
+      dust.p = dust.glow = dust.warm = 0;
+      glass.k = glass.warm = 0;
+      textPlane.material.opacity = mediaPlane.material.opacity = warmPlane.material.opacity = 0;
+      flash.visible = beam.visible = false;
+      if (mediaTex) { mediaTex.dispose(); mediaTex = null; }
+      mediaPlane.visible = warmPlane.visible = false;
+      spin = tilt = 0; vel = 0.12; drag = null;
+    }
+    level = 0;
+    step = 1;
+  }
+  window.addEventListener("resize", () => { if (running) layout(); });
+  return { start, reset };
+}
+
+// ================= вспомогательное =================
+function tryPlay(v) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+
+const randoms = () => ({ a: rnd(-1, 1), b: rnd(-1, 1), c: Math.random(), d: Math.random(), z: rnd(-2.2, 0.8) });
+function randomQuat() {
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(0, 6.28), rnd(0, 6.28), rnd(0, 6.28)));
+}
+
+// object-fit: cover для текстуры (фокус по центру): aspect — соотношение сторон области
+function coverTexture(tex, el, aspect) {
+  const vw = el.videoWidth || el.naturalWidth || 1344, vh = el.videoHeight || el.naturalHeight || 768;
+  const va = vw / vh;
+  tex.repeat.set(1, 1); tex.offset.set(0, 0);
+  if (aspect > va) { tex.repeat.y = va / aspect; tex.offset.y = (1 - tex.repeat.y) / 2; }
+  else { tex.repeat.x = aspect / va; tex.offset.x = (1 - tex.repeat.x) / 2; }
+  tex.matrixAutoUpdate = true;
+}
+function drawCover(g, img, w, h) {
+  const iw = img.width, ih = img.height, k = Math.max(w / iw, h / ih);
+  g.drawImage(img, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
+}
+
+function radialTex(stops) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d");
+  const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  for (const [o, col] of stops) gr.addColorStop(o, col);
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// окружение для бликов на стекле: тёмно-синий купол, светлая полоса горизонта и пара мягких «софтбоксов»
+function makeEnv(renderer) {
+  const s = new THREE.Scene();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: `varying vec3 vP; void main() { vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec3 vP; void main() {
+      float y = vP.y;
+      vec3 c = mix(vec3(0.02, 0.03, 0.12), vec3(0.05, 0.07, 0.25), smoothstep(-1.0, 0.6, y));
+      c += vec3(0.35, 0.45, 1.2) * exp(-pow((y + 0.12) * 9.0, 2.0));
+      gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  s.add(dome);
+  const box = (x, y, z, w, h, col) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
+  };
+  // блик ложится у края сферы (сверху слева), а не на текст в центре
+  box(-6, 6, 1.2, 2.4, 1.2, new THREE.Color(1.6, 1.8, 2.4));
+  box(5, 2, -3, 2, 3, new THREE.Color(0.6, 0.8, 2));
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = pm.fromScene(s, 0.03).texture;
+  pm.dispose();
+  return env;
+}
+
+// подсветка контуров (френель): тёмные осколки-силуэты с голубой каймой от пульсара
+function addRim(mat, color, strength, power) {
+  mat.userData.rim = { value: color.clone() };
+  mat.userData.rimK = { value: strength };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRim = mat.userData.rim;
+    sh.uniforms.uRimK = mat.userData.rimK;
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uRim;\nuniform float uRimK;")
+      .replace("#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        float rimF = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+        totalEmissiveRadiance += uRim * uRimK * pow(rimF, ${power.toFixed(1)});`);
+  };
+  return mat;
+}
+function debrisMaterial(crystal) {
+  const m = new THREE.MeshStandardMaterial({
+    color: crystal ? "#0b1430" : "#04060d", roughness: crystal ? 0.25 : 0.6, metalness: crystal ? 0.4 : 0.1,
+    flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0, envMapIntensity: crystal ? 0.5 : 0.15,
+  });
+  return addRim(m, crystal ? new THREE.Color("#a9c6ff") : RIM_COLD, crystal ? 2.4 : 2.0, crystal ? 1.6 : 6.0);
+}
+function glassMaterial(lite) {
+  const m = lite
+    ? new THREE.MeshPhysicalMaterial({ color: COLD, roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0, depthWrite: false, envMapIntensity: 1.4 })
+    : new THREE.MeshPhysicalMaterial({
+      color: COLD, roughness: 0.04, metalness: 0, transmission: 1, thickness: 0.55, ior: 1.32,
+      attenuationColor: COLD_ATT, attenuationDistance: 2.6, clearcoat: 1, clearcoatRoughness: 0.03,
+      specularIntensity: 1, envMapIntensity: 1.3, transparent: true, opacity: 0, depthWrite: false,
+    });
+  return addRim(m, RIM_COLD, 0.55, 2.6);
+}
+
+// Осколки сферы: икосфера, грани которой поделены по ближайшему из n «семян» (сферический Вороной) —
+// у кусков ломаные острые края. У каждого куска наружная и внутренняя стенки и торцы по краю.
+function shellFragments(n, detail, th) {
+  const ico = new THREE.IcosahedronGeometry(1, detail);
+  const p = ico.getAttribute("position");
+  const tris = [];
+  for (let i = 0; i < p.count; i += 3) {
+    tris.push([0, 1, 2].map((k) => new V3().fromBufferAttribute(p, i + k).normalize()));
+  }
+  const seeds = [];
+  for (let i = 0; i < n; i++) {
+    const y = 1 - ((i + 0.5) / n) * 2, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+    seeds.push(new V3(Math.cos(a) * r, y, Math.sin(a) * r).add(new V3(rnd(-0.13, 0.13), rnd(-0.13, 0.13), rnd(-0.13, 0.13))).normalize());
+  }
+  const groups = seeds.map(() => []);
+  for (const t of tris) {
+    const c = t[0].clone().add(t[1]).add(t[2]).normalize();
+    let best = 0, bd = -2;
+    for (let i = 0; i < seeds.length; i++) { const d = seeds[i].dot(c); if (d > bd) { bd = d; best = i; } }
+    groups[best].push(t);
+  }
+  ico.dispose();
+  return groups.filter((g) => g.length).map((g) => shellPiece(g, th));
+}
+function shellPiece(tris, th) {
+  const k = 1 - th, v = [], edges = new Map();
+  const push = (a) => v.push(a.x, a.y, a.z);
+  const key = (a) => `${a.x.toFixed(4)},${a.y.toFixed(4)},${a.z.toFixed(4)}`;
+  const c = new V3();
+  for (const [a, b, d] of tris) {
+    push(a); push(b); push(d);
+    push(d.clone().multiplyScalar(k)); push(b.clone().multiplyScalar(k)); push(a.clone().multiplyScalar(k));
+    for (const [u, w] of [[a, b], [b, d], [d, a]]) {
+      const k1 = key(u), k2 = key(w), ek = k1 < k2 ? k1 + "|" + k2 : k2 + "|" + k1;
+      const e = edges.get(ek);
+      if (e) e.n++; else edges.set(ek, { u, w, n: 1 });
+    }
+    c.add(a).add(b).add(d);
+  }
+  for (const { u, w, n } of edges.values()) {
+    if (n !== 1) continue;
+    const ui = u.clone().multiplyScalar(k), wi = w.clone().multiplyScalar(k);
+    push(u); push(ui); push(w); push(w); push(ui); push(wi);
+  }
+  c.divideScalar(tris.length * 3);
+  const arr = new Float32Array(v);
+  for (let i = 0; i < arr.length; i += 3) { arr[i] -= c.x; arr[i + 1] -= c.y; arr[i + 2] -= c.z; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+  geo.computeVertexNormals();
+  return { geo, home: c };
+}
+
+// Текст внутри сферы: имя крупно, ниже слова. Холодный — едва различимый голубой;
+// тёплый — яркие золотые буквы с лёгким свечением. Всё укладывается в круг.
+function drawText(cv, name, msg, warm) {
+  const g = cv.getContext("2d");
+  const W = cv.width, R = W * 0.46;
+  g.clearRect(0, 0, W, W);
+  if (!name && !msg) return;
+  const serif = '"Cormorant Garamond", "Times New Roman", serif';
+  let ns = 128;
+  g.font = `500 ${ns}px ${serif}`;
+  while (ns > 56 && g.measureText(name).width > W * 0.78) { ns -= 4; g.font = `500 ${ns}px ${serif}`; }
+  // слова: подбираем кегль, чтобы всё влезло в круг
+  let fs = 60, lines = [];
+  const wrap = (size) => {
+    g.font = `500 ${size}px ${serif}`;
+    const out = [];
+    for (const para of msg.split(/\n+/)) {
+      let line = "";
+      for (const word of para.split(/\s+/).filter(Boolean)) {
+        const t = line ? line + " " + word : word;
+        if (g.measureText(t).width > W * 0.74 && line) { out.push(line); line = word; } else line = t;
+      }
+      if (line) out.push(line);
+    }
+    return out;
+  };
+  for (; fs >= 26; fs -= 2) {
+    lines = wrap(fs);
+    const total = ns * 1.05 + 34 + lines.length * fs * 1.25;
+    if (total < R * 1.75) break;
+  }
+  const lh = fs * 1.25;
+  const total = ns * 1.05 + (lines.length ? 34 + lines.length * lh : 0);
+  let y = W / 2 - total / 2 + ns * 0.82;
+  g.textAlign = "center";
+  g.textBaseline = "alphabetic";
+  const paint = (text, size, yy, glow) => {
+    g.font = `500 ${size}px ${serif}`;
+    if (warm) {
+      g.shadowColor = "rgba(70, 24, 0, .85)";          // тёмная тёплая подложка — буквы читаются на свечении
+      g.shadowBlur = glow * 0.9;
+      g.fillStyle = "rgba(70, 24, 0, .55)";
+      g.fillText(text, W / 2, yy);
+      const gr = g.createLinearGradient(0, yy - size, 0, yy + size * 0.2);
+      gr.addColorStop(0, "#FFF0C2"); gr.addColorStop(0.55, "#FFD27A"); gr.addColorStop(1, "#F2A541");
+      g.fillStyle = gr;
+      g.shadowColor = "rgba(255, 176, 70, .95)";
+      g.shadowBlur = glow;
+      g.fillText(text, W / 2, yy);
+      g.shadowBlur = glow * 0.35;
+      g.fillText(text, W / 2, yy);
+    } else {
+      g.fillStyle = "rgba(205, 222, 255, 1)";
+      g.shadowBlur = 0;
+      g.fillText(text, W / 2, yy);
+    }
+  };
+  paint(name, ns, y, 34);
+  y += ns * 0.2 + 34;
+  if (lines.length) {
+    g.shadowBlur = 0;
+    g.strokeStyle = warm ? "rgba(255, 200, 110, .7)" : "rgba(205, 222, 255, .6)";
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(W / 2 - 60, y - lh * 0.55); g.lineTo(W / 2 + 60, y - lh * 0.55); g.stroke();
+    for (const l of lines) { y += lh; paint(l, fs, y - lh * 0.25, 16); }
+  }
+}
+
+// ---------- файлы ----------
+function fileKind(f) {
+  const t = (f.type || "").toLowerCase(), n = (f.name || "").toLowerCase();
+  if (/^image\/(jpeg|png|webp|heic|heif)$/.test(t) || /\.(jpe?g|png|webp|heic|heif)$/.test(n)) return "image";
+  if (/^video\/(mp4|quicktime|webm)$/.test(t) || /\.(mp4|mov|webm)$/.test(n)) return "video";
+  return null;
+}
+const isHeic = (f) => /heic|heif/.test((f.type || "").toLowerCase()) || /\.(heic|heif)$/i.test(f.name || "");
+async function loadImage(file) {
+  let blob = file, bitmap = null;
+  try { bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { bitmap = null; }
+  if (!bitmap && isHeic(file)) {
+    // HEIC умеет открывать только Safari; в остальных браузерах — конвертер (грузится лишь при надобности)
+    await loadScript("vendor/heic2any.min.js");
+    const out = await window.heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
+    blob = Array.isArray(out) ? out[0] : out;
+    bitmap = await createImageBitmap(blob);
+  }
+  if (!bitmap) throw new Error("decode");
+  return { kind: "image", bitmap, url: URL.createObjectURL(blob) };
+}
+function loadVideo(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement("video");
+    el.muted = true; el.loop = true; el.playsInline = true; el.setAttribute("playsinline", "");
+    el.preload = "auto";
+    const fail = (text) => { clearTimeout(to); URL.revokeObjectURL(url); el.removeAttribute("src"); el.load(); rej(Object.assign(new Error(text || "video"), { userText: text })); };
+    const to = setTimeout(() => fail(), 12000);
+    el.addEventListener("error", () => fail(), { once: true });
+    el.addEventListener("loadedmetadata", () => {
+      if (!isFinite(el.duration) || el.duration > LIMIT_VIDEO_S + 0.5) return fail("Видео длиннее 60 секунд.");
+      el.addEventListener("loadeddata", () => { clearTimeout(to); res({ kind: "video", el, url }); }, { once: true });
+      if (el.readyState >= 2) { clearTimeout(to); res({ kind: "video", el, url }); }
+    }, { once: true });
+    el.src = url;
+  });
+}
+function releaseMedia(m) {
+  if (!m) return;
+  if (m.kind === "video") { m.el.pause(); m.el.removeAttribute("src"); m.el.load(); }
+  if (m.bitmap && m.bitmap.close) m.bitmap.close();
+  if (m.url) URL.revokeObjectURL(m.url);
+}
+const scripts = {};
+function loadScript(src) {
+  if (!scripts[src]) scripts[src] = new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = res; s.onerror = () => { delete scripts[src]; rej(new Error("script")); };
+    document.head.appendChild(s);
+  });
+  return scripts[src];
+}

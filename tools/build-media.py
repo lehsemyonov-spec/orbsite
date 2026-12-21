@@ -174,10 +174,12 @@ def build_fly_tone():
 
 # ---------- петля обломков ----------
 # Исходник — прежняя короткая петля debris-loop (108 кадров). Её кадры 0–7 смешаны для старого стыка
-# (двоение) — берём только чистые 8–107, замедляем в DEBRIS_SLOW раз с интерполяцией движения
+# (двоение) — берём только чистые 8–107, убираем «застывшие» кадры (генератор местами почти повторял
+# кадр — после замедления это была заметная остановка), замедляем в DEBRIS_SLOW раз с интерполяцией
 # и собираем «вперёд-назад» без повтора крайних кадров; в браузере — просто loop.
 DEBRIS_CLEAN = (8, 108)      # [с, по) — чистые кадры исходника
-DEBRIS_SLOW = 5              # 4× и 5× проверены: при 5× промежуточные кадры без размытия и двоения
+DEBRIS_SLOW = 3              # во сколько раз замедляем
+DEBRIS_HOLD = 0.3            # кадр «застывший», если отличается от предыдущего меньше, чем 0,3 медианы
 AUDIO_XF = 0.3               # с: кроссфейд конца звука в начало
 FLY_BLEND = 6                # кадров хвоста fly-to-pulsar, сводимых к первому кадру петли
 
@@ -210,14 +212,30 @@ def pcm_wav(a, path, rate=48000):
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate); w.writeframes(a.tobytes())
 
 
+def held_frames(path, s0, s1):
+    """Номера кадров [s0, s1), почти не отличающихся от предыдущего (по уменьшенной копии 168×96)."""
+    w, h = 168, 96
+    data = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf",
+                           "trim=start_frame=%d:end_frame=%d,scale=%d:%d" % (s0, s1, w, h),
+                           "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                          capture_output=True, check=True).stdout
+    fr = [data[i * w * h:(i + 1) * w * h] for i in range(len(data) // (w * h))]
+    diff = [sum(abs(a - b) for a, b in zip(fr[i], fr[i - 1])) / (w * h) for i in range(1, len(fr))]
+    med = sorted(diff)[len(diff) // 2]
+    return [s0 + i for i in range(1, len(fr)) if diff[i - 1] < med * DEBRIS_HOLD]
+
+
 def build_debris(tmp):
     src = os.path.join(SRC, "debris-source.mp4")
     s0, s1 = DEBRIS_CLEAN
+    held = held_frames(src, s0, s1)
+    print("debris-loop: убраны застывшие кадры %s" % held, file=sys.stderr)
+    keep = "+".join("eq(n,%d)" % (i - s0) for i in held) or "0"    # n — номер после trim (с нуля)
     fwd = os.path.join(tmp, "debris-fwd.mkv")
     run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf",
-         "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,setpts=%d*PTS,"
-         "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none" % (s0, s1, DEBRIS_SLOW, FPS),
-         "-an", "-c:v", "ffv1", fwd])
+         "trim=start_frame=%d:end_frame=%d,select='not(%s)',setpts=N/%d/TB,setpts=%d*PTS,"
+         "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"
+         % (s0, s1, keep, FPS, DEBRIS_SLOW, FPS), "-an", "-c:v", "ffv1", fwd])
     n = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_frames", "-show_entries",
                             "stream=nb_read_frames", "-of", "csv=p=0", fwd],
                            capture_output=True, text=True, check=True).stdout.strip())
@@ -240,10 +258,10 @@ def build_debris(tmp):
     wav_webm = os.path.join(tmp, "debris-webm.wav")
     pcm_wav(seamless(unit, int(dur / 0.02) * 960, xf), wav_webm, rate)
     run(["ffmpeg", "-v", "error", "-y", "-i", pp, "-i", wav_mp4, "-map", "0:v", "-map", "1:a",
-         "-c:v", "libx264", "-preset", "slow", "-crf", "19", "-pix_fmt", "yuv420p", "-g", "48",
+         "-c:v", "libx264", "-preset", "slow", "-crf", "21", "-pix_fmt", "yuv420p", "-g", "48",
          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", os.path.join(OUT, "debris-loop.mp4")])
     run(["ffmpeg", "-v", "error", "-y", "-i", pp, "-i", wav_webm, "-map", "0:v", "-map", "1:a",
-         "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "31", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2",
+         "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "33", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2",
          "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "libopus", "-b:a", "128k", os.path.join(OUT, "debris-loop.webm")])
 
 

@@ -486,6 +486,89 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   color: var(--honey);
   text-wrap: balance;
 }
+/* ============ Конструктор сферы (поверх петли обломков) ============ */
+.builder { position: absolute; inset: 0; z-index: 1; }
+.builder[hidden] { display: none; }
+.builder__gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.builder__panel {
+  position: absolute;
+  left: var(--pad); top: 50%;
+  transform: translateY(-46%);
+  width: min(400px, 34vw);
+  padding: 26px 28px 20px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(14, 20, 52, .56), rgba(6, 9, 26, .5));
+  border: 1px solid rgba(170, 195, 255, .16);
+  box-shadow: 0 24px 60px rgba(2, 4, 16, .45), inset 0 1px 0 rgba(255, 255, 255, .06);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  backdrop-filter: blur(16px) saturate(1.15);
+}
+.builder__steps {
+  display: flex; gap: 10px; align-items: center;
+  list-style: none; margin: 0 0 18px; padding: 0;
+  font-size: 13px; font-weight: 600; letter-spacing: .08em;
+  color: rgba(251, 243, 232, .35);
+}
+.builder__steps [data-dot] { transition: color .3s ease; }
+.builder__steps [data-dot].is-done { color: var(--honey); }
+.builder__steps [data-dot].is-current { color: var(--amber); }
+.builder__step { border: 0; margin: 0; padding: 0; min-width: 0; }
+.builder__step[hidden] { display: none; }
+.builder__title {
+  padding: 0; margin: 0 0 16px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(28px, 2.4vw, 36px);
+  line-height: 1.1;
+}
+.builder__input {
+  display: block; width: 100%;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(170, 195, 255, .22);
+  background: rgba(4, 7, 22, .45);
+  color: var(--text);
+  font: 500 17px/1.45 var(--sans);
+  outline: none;
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+.builder__input:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(242, 165, 65, .18); }
+.builder__text { resize: none; min-height: 150px; }
+.builder__count { display: block; margin-top: 6px; text-align: right; font-size: 12px; color: var(--text-2); }
+.builder__drop {
+  position: relative;
+  display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center;
+  padding: 22px 16px;
+  border-radius: 14px;
+  border: 1px dashed rgba(170, 195, 255, .32);
+  background: rgba(4, 7, 22, .35);
+  text-align: center; cursor: pointer;
+  transition: border-color .25s ease, background-color .25s ease;
+}
+.builder__drop:hover, .builder__drop:focus-within { border-color: var(--amber); background: rgba(242, 165, 65, .06); }
+.builder__file { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.builder__drop-main { font-weight: 600; font-size: 16px; }
+.builder__drop-hint { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.builder__preview {
+  margin-top: 12px;
+  border-radius: 14px; overflow: hidden;
+  background: rgba(4, 7, 22, .45);
+  max-height: 200px;
+  display: flex; justify-content: center;
+}
+.builder__preview[hidden] { display: none; }
+.builder__preview img, .builder__preview video { display: block; max-width: 100%; max-height: 200px; object-fit: contain; }
+.builder__error { margin: 10px 0 0; font-size: 13px; color: #FFB4A0; }
+.builder__error[hidden] { display: none; }
+.builder__nav, .builder__done { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 18px; }
+.builder__nav[hidden], .builder__nav [hidden], .builder__done [hidden], .builder__done[hidden] { display: none; }
+.builder__nav #bBack { margin-right: auto; }
+.builder__done { justify-content: stretch; }
+.builder__done .btn { flex: 1 1 auto; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: .42; cursor: default; box-shadow: none; }
+.btn--primary:disabled:hover { background: var(--amber); }
+.builder__privacy { margin: 14px 0 0; font-size: 12px; line-height: 1.45; color: rgba(251, 243, 232, .5); }
+
 .scene__back { position: absolute; top: calc(var(--pad) * .6); left: var(--pad); z-index: 2; }
 .scene__sound { position: absolute; top: calc(var(--pad) * .6); right: var(--pad); z-index: 2; gap: 8px; }
 .scene__back, .scene__sound {
@@ -521,6 +604,23 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .scene__text { font-size: 15px; line-height: 1.55; margin-bottom: 14px; }
   .scene__steps { font-size: 11px; letter-spacing: .12em; margin-bottom: 22px; }
   .scene__copy .btn { --h: 52px; width: 100%; max-width: 320px; }
+  /* конструктор: сфера сверху, форма снизу */
+  .builder__panel {
+    left: 10px; right: 10px; top: auto;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    transform: none;
+    width: auto;
+    max-height: 58vh; overflow-y: auto;
+    padding: 18px 18px 14px;
+    border-radius: 20px;
+  }
+  .builder__steps { margin-bottom: 10px; }
+  .builder__title { font-size: 28px; margin-bottom: 12px; }
+  .builder__text { min-height: 112px; }
+  .builder__preview, .builder__preview img, .builder__preview video { max-height: 140px; }
+  .builder__nav, .builder__done { margin-top: 12px; }
+  .builder__nav .btn, .builder__done .btn { --h: 46px; }
+  .builder__privacy { margin-top: 10px; font-size: 11px; }
   :root { --focus: 74% 40%; --pad: 20px; }
 
   .shade {

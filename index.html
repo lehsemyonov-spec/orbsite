@@ -95,6 +95,45 @@
         <p class="scene__steps">Три шага до подарка: имя · слова · воспоминание</p>
         <button class="btn btn--primary" type="button" id="createGo">Собрать сферу</button>
       </div>
+      <!-- «Создать сферу»: конструктор поверх петли обломков (3D — sphere.js) -->
+      <div class="builder" id="builder" hidden>
+        <canvas class="builder__gl" id="builderGl" aria-hidden="true"></canvas>
+        <form class="builder__panel" id="builderForm" novalidate autocomplete="off">
+          <ol class="builder__steps" aria-label="Шаги">
+            <li data-dot="1">1</li><li aria-hidden="true">·</li><li data-dot="2">2</li><li aria-hidden="true">·</li><li data-dot="3">3</li>
+          </ol>
+          <fieldset class="builder__step" data-step="1">
+            <legend class="builder__title">Кому эта сфера?</legend>
+            <input class="builder__input" id="bName" name="name" type="text" maxlength="40" required aria-label="Имя">
+          </fieldset>
+          <fieldset class="builder__step" data-step="2" hidden>
+            <legend class="builder__title">Что ты хочешь сказать?</legend>
+            <textarea class="builder__input builder__text" id="bText" name="text" maxlength="300" rows="6" required aria-label="Текст поздравления" aria-describedby="bCount"></textarea>
+            <span class="builder__count" id="bCount" aria-live="polite">0 / 300</span>
+          </fieldset>
+          <fieldset class="builder__step" data-step="3" hidden>
+            <legend class="builder__title">Добавь воспоминание</legend>
+            <label class="builder__drop" id="bDrop">
+              <input class="builder__file" id="bFile" type="file"
+                     accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,video/mp4,video/quicktime,video/webm,.mov">
+              <span class="builder__drop-main">Фото или видео</span>
+              <span class="builder__drop-hint">Фото: JPG, PNG, WebP, HEIC — до 15 МБ<br>Видео: MP4, MOV, WebM — до 60 с</span>
+            </label>
+            <div class="builder__preview" id="bPreview" hidden></div>
+            <p class="builder__error" id="bError" role="alert" hidden></p>
+          </fieldset>
+          <div class="builder__nav" id="bNav">
+            <button class="btn btn--ghost btn--sm" type="button" id="bBack" hidden>Назад</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="bSkip" hidden>Пропустить</button>
+            <button class="btn btn--primary btn--sm" type="submit" id="bNext" disabled>Далее</button>
+          </div>
+          <div class="builder__done" id="bDone" hidden>
+            <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
+          </div>
+          <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
+        </form>
+      </div>
       <button class="btn btn--ghost btn--sm scene__back" id="sceneBack" type="button">← Назад</button>
       <button class="btn btn--ghost btn--sm scene__sound" id="soundToggle" type="button" aria-pressed="true">
         <svg class="sound__icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">

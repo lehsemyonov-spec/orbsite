@@ -1446,6 +1446,7 @@
   scenes.create = (() => {
     let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, cityLive = false, prepared = null;
     let flyV = null, debrisV = null, phase = "city";
+    let builderMod = null, builder = null;      // конструктор сферы (sphere.js, Three.js) — грузится во время полёта
     const WHITE_FROM = 6.0;   // с: с этого момента кадр ролика ровный белый до конца (0,7 с)
     function preload() {
       if (ufoV) return;
@@ -1462,6 +1463,18 @@
       debrisV = sceneVideo("scene__video--debris", "debris-loop", true);
       sound.mediaVolume(flyV, 0);
       sound.mediaVolume(debrisV, 0);
+    }
+    function loadBuilder() {
+      if (!builderMod) builderMod = import("./sphere.js").catch((e) => { builderMod = null; throw e; });
+      return builderMod;
+    }
+    // конструктор сферы поверх петли обломков
+    function startBuilder(my) {
+      loadBuilder().then((m) => {
+        if (run !== my || phase !== "debris") return;
+        if (!builder) builder = m.createBuilder({ video: debrisV, reduced: reduceMQ.matches });
+        builder.start();
+      }).catch(() => { /* без 3D-модуля остаётся живой фон */ });
     }
     // текст поверх города
     function showCopy() {
@@ -1569,6 +1582,7 @@
       setState("scene");                          // «Назад» прячется, повторные клики игнорируются
       gsap.to(createCopy, { autoAlpha: 0, duration: 0.4, ease: "power1.inOut", onComplete: () => { if (run === my) createCopy.hidden = true; } });
       preloadNext();
+      loadBuilder().catch(() => {});
       [flyV, debrisV].forEach((v) => { gsap.set(v, { opacity: 0 }); if (v.currentTime) v.currentTime = 0; });
       cityV.loop = false;
       atVideoEnd(cityV, CITY_DUR, my, () => {
@@ -1577,6 +1591,7 @@
           handOff(flyV, debrisV, 0.3);
           phase = "debris";
           setState("scene-ready");
+          startBuilder(my);
         });
       });
     }
@@ -1626,6 +1641,7 @@
       if (tvSound) { tvSound.stop(0.05); tvSound = null; }
       cityLive = false;
       phase = "city";
+      if (builder) builder.reset();
       gsap.killTweensOf([createCopy, ...createCopy.children]);
       gsap.set(createCopy, { autoAlpha: 0 });
       createCopy.hidden = true;
@@ -1673,6 +1689,7 @@
   updateSoundBtn();
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if (e.target && e.target.closest && e.target.closest("input, textarea")) return;   // печатают в форме — не закрываем
     if (state === "scene-ready") closeScene();
     else goBack();
   });

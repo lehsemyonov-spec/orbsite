@@ -1441,15 +1441,11 @@
   // Длительности — по кадрам видео (24 к/с): следующий ролик включается ровно там, где был бы следующий кадр.
   const CITY_DUR = 78 / 24;           // 3,25 с
   const FLY_DUR = 121 / 24;           // 5,04 с (звук в MP4 на 47 мс длиннее — ориентируемся на видео)
-  const PULSAR = { x: 0.505, y: 0.79 };   // пульсар в кадре debris-loop (доли кадра)
-  const BREATH_T = 0.35;              // с: «дыхание» пульсара в начале каждого нового круга петли
   const createCopy = $("#createCopy");
   const createGo = $("#createGo");
-  const pulsarEl = $("#pulsar");
-  const [pulsarBloom, pulsarStreak, pulsarCore] = pulsarEl.children;
   scenes.create = (() => {
     let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, cityLive = false, prepared = null;
-    let flyV = null, debrisV = null, phase = "city", breathRaf = 0;
+    let flyV = null, debrisV = null, phase = "city";
     const WHITE_FROM = 6.0;   // с: с этого момента кадр ролика ровный белый до конца (0,7 с)
     function preload() {
       if (ufoV) return;
@@ -1580,8 +1576,6 @@
         atVideoEnd(flyV, FLY_DUR, my, () => {
           handOff(flyV, debrisV, 0.3);
           phase = "debris";
-          placePulsar();
-          startBreath();
           setState("scene-ready");
         });
       });
@@ -1618,39 +1612,6 @@
       if ("requestVideoFrameCallback" in to) to.requestVideoFrameCallback(hide); else setTimeout(hide, 80);
     }
 
-    // ---- «Дыхание» пульсара: на первые BREATH_T с каждого повтора петли, строго по currentTime видео ----
-    function placePulsar() {
-      if (!debrisV) return;
-      const W = window.innerWidth, H = window.innerHeight;
-      const vw = debrisV.videoWidth || 1344, vh = debrisV.videoHeight || 768, k = Math.max(W / vw, H / vh);
-      const [fx0, fy0] = focusOf(debrisV);
-      pulsarEl.style.setProperty("--px", ((W - vw * k) * fx0 + PULSAR.x * vw * k).toFixed(1) + "px");
-      pulsarEl.style.setProperty("--py", ((H - vh * k) * fy0 + PULSAR.y * vh * k).toFixed(1) + "px");
-      pulsarEl.style.setProperty("--u", Math.max(0.55, Math.min(1.5, (vh * k) / 900)).toFixed(3));
-    }
-    // форма вдоха: быстро разгорается (30 %) и мягко, по косинусу, возвращается
-    const breath = (p) => (p < 0.3 ? Math.sin((p / 0.3) * Math.PI / 2) : 0.5 * (1 + Math.cos(Math.PI * (p - 0.3) / 0.7)));
-    function setBreath(e) {
-      pulsarCore.style.opacity = (e * 0.9).toFixed(3);
-      pulsarCore.style.transform = `scale(${(0.75 + 0.5 * e).toFixed(3)})`;
-      pulsarStreak.style.opacity = (e * 0.8).toFixed(3);
-      pulsarStreak.style.transform = `scaleX(${(0.35 + 0.75 * e).toFixed(3)})`;
-      pulsarBloom.style.opacity = (e * 0.6).toFixed(3);
-    }
-    function startBreath() {
-      cancelAnimationFrame(breathRaf);
-      let lastT = 0, loops = 0, lastE = -1;
-      const tick = () => {
-        breathRaf = requestAnimationFrame(tick);
-        const t = debrisV.currentTime;
-        if (t < lastT - 1) loops++;               // петля началась заново
-        lastT = t;
-        const e = loops > 0 && t < BREATH_T ? breath(t / BREATH_T) : 0;
-        if (e !== lastE) { lastE = e; setBreath(e); }
-      };
-      breathRaf = requestAnimationFrame(tick);
-    }
-    function stopBreath() { cancelAnimationFrame(breathRaf); breathRaf = 0; setBreath(0); }
     function fadeOut(d) {
       if (!ufoV) return;
       [ufoV, cityV, flyV, debrisV].forEach((v) => v && sound.mediaVolume(v, 0, d));
@@ -1665,7 +1626,6 @@
       if (tvSound) { tvSound.stop(0.05); tvSound = null; }
       cityLive = false;
       phase = "city";
-      stopBreath();
       gsap.killTweensOf([createCopy, ...createCopy.children]);
       gsap.set(createCopy, { autoAlpha: 0 });
       createCopy.hidden = true;
@@ -1683,7 +1643,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, placePulsar };
+    return { preload, start, fadeOut, reset, toPulsar };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
@@ -1721,7 +1681,6 @@
   let decorT = 0;
   window.addEventListener("resize", () => {
     placeHits();
-    scenes.create.placePulsar();
     if (net) { sizeFx(); render(); }
     if (!finalEl.hidden && !reduceMQ.matches) sizeSnow();
     clearTimeout(decorT);

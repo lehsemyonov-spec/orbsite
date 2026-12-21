@@ -6,15 +6,18 @@
   throw.mp4 -> assets/throw-edit.{mp4,webm} монтаж броска с плавной кривой скорости
   + assets/hero.webp (постер) и assets/grip-frame-3.75s.png
   assets/ufo-attack.mp4, assets/city-loop.mp4 -> .webm рядом (сцена «Создать сферу», со звуком)
-  fly-to-pulsar.mp4 -> assets/fly-to-pulsar.{mp4,webm}: тон подогнан к стыкам (город → полёт → обломки)
-  assets/debris-loop.mp4 -> .webm рядом
+  debris-source.mp4 -> assets/debris-loop.{mp4,webm}: медленная петля «вперёд-назад» (5×, интерполяция)
+  fly-to-pulsar.mp4 -> assets/fly-to-pulsar.{mp4,webm}: тон подогнан к стыкам, хвост сведён к петле обломков
 
 Запуск из корня проекта:  python3 tools/build-media.py
 Нужен только ffmpeg (без внешних Python-пакетов).
 """
+import array
+import math
 import os
 import subprocess
 import sys
+import wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "src")
@@ -158,14 +161,96 @@ def build_fly_tone():
     # geq отбрасывает дробную часть — +0,5 даёт честное округление (сдвиги цветности меньше единицы)
     expr = lambda p, a, b: "clip(%s(X,Y)+%.4f+%.4f*T+0.5,0,255)" % (p, a, (b - a) / t_last)
     vf = "geq=lum='%s':cb='%s':cr='%s'" % (expr("lum", y0[0], y1[0]), expr("cb", y0[1], y1[1]), expr("cr", y0[2], y1[2]))
-    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-crf", "14",
+    # последние FLY_BLEND кадров плавно сводятся к первому кадру петли обломков (покадровое смешивание):
+    # кадр n-k получает долю (FLY_BLEND+1-k)/(FLY_BLEND+1) — прилетели → живой фон без скачка
+    first = n - FLY_BLEND
+    blend = "A+(B-A)*clip((N-%d)/%d,0,1)" % (first - 1, FLY_BLEND + 1)
+    fc = ("[0:v]%s[t];[1:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/%d/TB[d];"
+          "[t][d]blend=all_expr='%s':shortest=1[v]" % (vf, FPS, blend))
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-i", os.path.join(OUT, "debris-loop.mp4"),
+         "-filter_complex", fc, "-map", "[v]", "-map", "0:a", "-c:v", "libx264", "-preset", "slow", "-crf", "14",
          "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", os.path.join(OUT, "fly-to-pulsar.mp4")])
 
 
+# ---------- петля обломков ----------
+# Исходник — прежняя короткая петля debris-loop (108 кадров). Её кадры 0–7 смешаны для старого стыка
+# (двоение) — берём только чистые 8–107, замедляем в DEBRIS_SLOW раз с интерполяцией движения
+# и собираем «вперёд-назад» без повтора крайних кадров; в браузере — просто loop.
+DEBRIS_CLEAN = (8, 108)      # [с, по) — чистые кадры исходника
+DEBRIS_SLOW = 5              # 4× и 5× проверены: при 5× промежуточные кадры без размытия и двоения
+AUDIO_XF = 0.3               # с: кроссфейд конца звука в начало
+FLY_BLEND = 6                # кадров хвоста fly-to-pulsar, сводимых к первому кадру петли
+
+
+def pcm_read(path, start, rate=48000):
+    data = subprocess.run(["ffmpeg", "-v", "error", "-ss", "%.4f" % start, "-i", path, "-vn", "-f", "s16le",
+                           "-ac", "2", "-ar", str(rate), "-"], capture_output=True, check=True).stdout
+    a = array.array("h"); a.frombytes(data)
+    return a
+
+
+def seamless(a, n_out, xf):
+    """Петля длиной n_out (сэмплов на канал) из стерео-PCM a: a повторяется, а хвост сверх n_out
+    вкладывается в начало равномощным кроссфейдом — конец файла бесшовно переходит в начало."""
+    tile = array.array("h")
+    while len(tile) < (n_out + xf) * 2:
+        tile.extend(a)
+    out = tile[:n_out * 2]
+    for i in range(xf):
+        t = (i + 0.5) / xf
+        gi, go = math.sin(t * math.pi / 2), math.cos(t * math.pi / 2)
+        for c in range(2):
+            v = out[i * 2 + c] * gi + tile[(n_out + i) * 2 + c] * go
+            out[i * 2 + c] = max(-32768, min(32767, int(round(v))))
+    return out
+
+
+def pcm_wav(a, path, rate=48000):
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate); w.writeframes(a.tobytes())
+
+
+def build_debris(tmp):
+    src = os.path.join(SRC, "debris-source.mp4")
+    s0, s1 = DEBRIS_CLEAN
+    fwd = os.path.join(tmp, "debris-fwd.mkv")
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf",
+         "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,setpts=%d*PTS,"
+         "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none" % (s0, s1, DEBRIS_SLOW, FPS),
+         "-an", "-c:v", "ffv1", fwd])
+    n = int(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-count_frames", "-show_entries",
+                            "stream=nb_read_frames", "-of", "csv=p=0", fwd],
+                           capture_output=True, text=True, check=True).stdout.strip())
+    # прямой ход 0..n-1 + обратный n-2..1: крайние кадры не повторяются ни в точке разворота, ни на стыке цикла
+    pp = os.path.join(tmp, "debris-pingpong.mkv")
+    run(["ffmpeg", "-v", "error", "-y", "-i", fwd, "-filter_complex",
+         "[0:v]split[a][b];[b]trim=start_frame=1:end_frame=%d,reverse[r];[a][r]concat=n=2:v=1,setpts=N/%d/TB[v]"
+         % (n - 1, FPS), "-map", "[v]", "-c:v", "ffv1", pp])
+    frames = 2 * n - 2
+    dur = frames / FPS
+    print("debris-loop: %d кадров прямого хода, цикл %d кадров = %.3f с" % (n, frames, dur), file=sys.stderr)
+    # звук исходника обычной скорости (только чистый участок), бесшовная петля на всю длину видео
+    rate = 48000
+    a = pcm_read(src, s0 / FPS, rate)
+    xf = int(AUDIO_XF * rate)
+    unit = seamless(a, len(a) // 2 - xf, xf)
+    wav_mp4 = os.path.join(tmp, "debris-mp4.wav")
+    pcm_wav(seamless(unit, int(round(dur * rate)), xf), wav_mp4, rate)
+    # WebM: Opus кодирует кадрами по 20 мс — звук ровно кратный 20 мс, бесшовный на своей длине
+    wav_webm = os.path.join(tmp, "debris-webm.wav")
+    pcm_wav(seamless(unit, int(dur / 0.02) * 960, xf), wav_webm, rate)
+    run(["ffmpeg", "-v", "error", "-y", "-i", pp, "-i", wav_mp4, "-map", "0:v", "-map", "1:a",
+         "-c:v", "libx264", "-preset", "slow", "-crf", "19", "-pix_fmt", "yuv420p", "-g", "48",
+         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", os.path.join(OUT, "debris-loop.mp4")])
+    run(["ffmpeg", "-v", "error", "-y", "-i", pp, "-i", wav_webm, "-map", "0:v", "-map", "1:a",
+         "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "31", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2",
+         "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "libopus", "-b:a", "128k", os.path.join(OUT, "debris-loop.webm")])
+
+
 # Ролики сцены «Создать сферу» (уже смонтированы, лежат в assets/): имя, подрезать звук до длины видео.
-# Петлям подрезка обязательна; fly-to-pulsar тоже — его звук на 47 мс длиннее видео, а следующий ролик
+# (debris-loop собирается отдельно — build_debris.) Петлям подрезка обязательна; fly-to-pulsar тоже — его звук на 47 мс длиннее видео, а следующий ролик
 # включается на его последнем кадре.
-SCENE_CLIPS = (("ufo-attack", False), ("city-loop", True), ("fly-to-pulsar", True), ("debris-loop", True))
+SCENE_CLIPS = (("ufo-attack", False), ("city-loop", True), ("fly-to-pulsar", True))
 
 
 def build_scene_webm(only=None):
@@ -244,7 +329,11 @@ def build_throw(tmp):
 if __name__ == "__main__":
     tmp = os.path.join(ROOT, ".media-tmp")
     os.makedirs(tmp, exist_ok=True)
-    what = sys.argv[1:] or ["rise", "throw", "fly", "scenes"]
+    what = sys.argv[1:] or ["rise", "throw", "debris", "fly", "scenes"]
+    if "debris" in what:             # петля обломков; хвост fly-to-pulsar сводится к её первому кадру
+        build_debris(tmp)
+        if "fly" not in what:
+            what.append("fly")
     if "fly" in what:                # тон fly-to-pulsar + его WebM
         build_fly_tone()
         build_scene_webm(["fly-to-pulsar"])

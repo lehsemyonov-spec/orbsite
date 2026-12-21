@@ -10,6 +10,7 @@
 // Ничего никуда не отправляется: имя, текст и файл живут только в памяти страницы.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend, makeShell, makeSnow, makeRam, makeGlow } from "./crystal.js";
+import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -853,22 +854,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     finally { if (running) setCardLabels(); }
   }
   async function download(c) {
-    // в артефакте claude.ai страница сама не скачивает файлы — сохраняем через платформу (с подтверждением)
-    let dl = null;
-    try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) { dl = null; }
-    if (dl) {
-      try { await dl.save({ filename: c.name, data: c.blob }); return; }
-      catch (e) {
-        if (e && (e.code === "declined" || e.code === "rate_limited")) return;
-        if (e && e.code === "host_unavailable") { showError("Здесь файл не сохранить — открой страницу в браузере или на компьютере."); return; }
-      }
-    }
-    const url = URL.createObjectURL(c.blob);
-    const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    try { await saveFile(c); } catch (e) { showError(e.userText || "Не получилось сохранить файл."); }
   }
   cardBtn.addEventListener("click", async () => {
     if (step !== 4 || rec) return;
@@ -1069,6 +1055,8 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   }
   return {
     start, reset, skip, showSaved, diveHome, sphereScreen,
+    // открытка показанной сферы для письма: сохранённая или новая запись
+    record: (onProgress) => makePostcard(onProgress, null),
     get mode() { return mode; },
     back: () => go(-1),
     get step() { return step; },

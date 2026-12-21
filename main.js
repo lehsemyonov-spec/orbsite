@@ -1389,7 +1389,6 @@
   //  start   — вызывается прямо в обработчике клика (звук и автозапуск разрешены жестом);
   //  в конце сцена ставит setState("scene-ready") — появляется «← Назад»;
   //  fadeOut — плавно гасит звук при выходе; reset — всё останавливает и сбрасывает к началу.
-  // Новая сцена: scenes.gift = { ... } — пункт меню с data-scene="gift" подхватит её сам.
   const sceneEl = $("#scene");
   const sceneStage = $("#sceneStage");
   const sceneBack = $("#sceneBack");
@@ -1426,10 +1425,11 @@
   }
   function openScene(btn) {
     const name = btn.dataset.scene;
-    const shelf = name === "mine";                   // «Мои сферы» — экран стеллажа внутри сцены сферы
-    const sc = shelf ? scenes.create : scenes[name];
+    // «Мои сферы» (стеллаж) и «Подарить сферу» (конверт) — экраны внутри сцены сферы
+    const inner = { mine: "openShelf", gift: "openGift" }[name];
+    const sc = inner ? scenes.create : scenes[name];
     if (!sc || state !== "final") return;            // нет сцены или сцена уже идёт — игнор
-    activeScene = shelf ? "create" : name;
+    activeScene = inner ? "create" : name;
     sceneOpener = btn;
     body.dataset.scene = name;
     setState("scene");
@@ -1441,7 +1441,7 @@
     // (иначе браузер каждый кадр пересчитывает фильтр погружения на скрытом ролике броска)
     stage.style.visibility = "hidden";
     hideFinalContent();
-    if (shelf) sc.openShelf(); else sc.start();
+    if (inner) sc[inner](); else sc.start();
   }
   function closeScene() {
     if (state !== "scene-ready") return;
@@ -1643,15 +1643,15 @@
     // сохранённая сфера на тёмном фоне главного экрана. Петля обломков нужна как фон
     // и звук для открытки — она играет невидимо и беззвучно.
     // «Мои сферы»: стеллаж; под ним уже ничего не играет
-    let shelfMod = null, shelf = null, fromShelf = false;
+    let shelfMod = null, shelf = null, origin = null;            // origin — экран, куда вернёт «Назад» из конструктора
     function openShelf() {
       const my = ++run;
       phase = "shelf";
-      fromShelf = true;
+      origin = openShelf;
       if (!shelfMod) shelfMod = import("./shelf.js").catch((e) => { shelfMod = null; throw e; });
       Promise.all([shelfMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "shelf") return;
-        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newFromShelf });
+        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere });
         shelf.show(list);
         gsap.delayedCall(0.55, () => {                       // стеллаж закрыл экран — убираем то, что было под ним
           if (run !== my || phase !== "shelf") return;
@@ -1664,8 +1664,49 @@
     function stopVideos() {
       [cityV, ufoV, flyV, debrisV].forEach((v) => { if (!v) return; v.pause(); gsap.killTweensOf(v); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.2); });
     }
-    function newFromShelf() {
-      if (phase !== "shelf") return;
+    // «Подарить сферу»: письмо; открытка при нужде записывается здесь же, под листом
+    let giftMod = null, gift = null;
+    function openGift() {
+      const my = ++run;
+      phase = "gift";
+      origin = openGift;
+      if (!giftMod) giftMod = import("./gift.js").catch((e) => { giftMod = null; throw e; });
+      Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
+        if (run !== my || phase !== "gift") return;
+        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, prepare: giftCard, onNew: newSphere });
+        gift.show(list);
+        gsap.delayedCall(0.55, () => {
+          if (run !== my || phase !== "gift") return;
+          if (builder) builder.reset();
+          stopVideos();
+        });
+      }).catch(() => { if (run === my && phase === "gift") closeScene(); });
+      setState("scene-ready");
+    }
+    async function giftCard(data, onProgress) {
+      const my = ++run, gone = () => { if (run !== my) throw new Error("cancelled"); };
+      preloadNext();
+      debrisV.currentTime = 0;
+      tryPlay(debrisV);
+      sound.mediaVolume(debrisV, 0);
+      const m = await loadBuilder();
+      gone();
+      const b = ensureBuilder(m), el = $("#builder");
+      el.inert = true;                                      // сфера готовится под письмом
+      try {
+        await b.showSaved(data);
+        await document.fonts.ready;
+        await new Promise((r) => setTimeout(r, 500));       // текст, фото и огонь на месте
+        gone();
+        return await b.record(onProgress);
+      } finally {
+        el.inert = false;
+        if (run === my) { b.reset(); debrisV.pause(); }
+      }
+    }
+    function newSphere() {
+      if (phase !== "shelf" && phase !== "gift") return;
+      const from = phase === "gift" ? gift : shelf;
       preloadNext();
       const my = ++run;
       loadBuilder().catch(() => {});
@@ -1673,8 +1714,9 @@
       gsap.set(debrisV, { opacity: 1 });
       tryPlay(debrisV);
       sound.mediaVolume(debrisV, 1, 0.6);
+      if (builder) builder.reset();
       phase = "debris";
-      shelf.fade();
+      from.fade();
       startBuilder(my);
     }
     function openSaved(data) {
@@ -1757,15 +1799,16 @@
       } else if (phase === "debris" && builder) builder.skip();
     }
     // анимация, которую можно пропустить
-    const animating = () => activeScene === "create" && ((state === "scene" && phase !== "shelf" && phase !== "mine") || (phase === "debris" && !!builder && builder.busy));
+    const animating = () => activeScene === "create" && ((state === "scene" && !["shelf", "gift", "mine"].includes(phase)) || (phase === "debris" && !!builder && builder.busy));
     // «← Назад»: на шаг назад — шаг конструктора, с первого шага к городу, с города — в меню
     function back() {
       if (state !== "scene-ready") return false;
       if (phase === "shelf") { if (sceneOpener) return false; goHome(); return true; }     // откуда пришли: меню или главный экран
+      if (phase === "gift") return !!gift && gift.closeDone();       // «письмо готово» → письмо → меню
       if (phase === "mine") { openShelf(); return true; }
       if (phase === "debris") {
         if (builder && builder.step > 1) { builder.back(); return true; }
-        if (fromShelf) { openShelf(); return true; }
+        if (origin) { origin(); return true; }
         const my = ++run;
         if (builder) builder.reset();
         [debrisV, flyV].forEach((v) => { v.pause(); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.2); try { v.currentTime = 0; } catch (e) { /* */ } });
@@ -1939,8 +1982,9 @@
       if (tvSound) { tvSound.stop(0.05); tvSound = null; }
       cityLive = false;
       phase = "city";
-      fromShelf = false;
+      origin = null;
       if (shelf) shelf.hide();
+      if (gift) gift.hide();
       if (builder) builder.reset();
       gsap.killTweensOf([createCopy, ...createCopy.children]);
       gsap.set(createCopy, { autoAlpha: 0 });
@@ -1959,7 +2003,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, diveHome, sphereScreen };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, diveHome, sphereScreen };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)

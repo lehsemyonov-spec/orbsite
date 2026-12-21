@@ -439,6 +439,8 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .scene__video { object-fit: cover; object-position: var(--scene-focus, 50% 50%); opacity: 0; }
 .scene__video--ufo  { --scene-focus: var(--final-focus); }
 .scene__video--city { --scene-focus: 50% 50%; }
+/* полёт к пульсару и петля обломков: фокус на пульсаре (по центру кадра по горизонтали) */
+.scene__video--fly, .scene__video--debris { --scene-focus: 50% 50%; }
 .scene__noise { opacity: 0; image-rendering: pixelated; pointer-events: none; }
 /* кинескоп поверх шума: тонкие строки развёртки и мягкая виньетка (гаснет вместе с шумом) */
 .scene__crt {
@@ -448,6 +450,66 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
     radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, .55) 100%),
     repeating-linear-gradient(to bottom, rgba(0, 0, 0, .26) 0 1px, rgba(0, 0, 0, 0) 1px 3px);
 }
+/* Текст поверх города: сверху по центру, в тёмном небе над пульсаром */
+.scene__copy {
+  position: absolute; z-index: 1;
+  left: 50%; top: clamp(84px, 12vh, 132px);
+  transform: translateX(-50%);
+  width: min(660px, calc(100% - var(--pad) * 2));
+  text-align: center;
+  text-shadow: 0 1px 18px rgba(4, 6, 24, .75), 0 0 2px rgba(4, 6, 24, .6);
+}
+.scene__copy[hidden] { display: none; }
+.scene__title {
+  margin: 0 0 18px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(38px, 4.4vw, 62px);
+  line-height: 1.08;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+.scene__text {
+  margin: 0 auto 18px;
+  max-width: 560px;
+  font-size: clamp(16px, 1.2vw, 18px);
+  line-height: 1.6;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.scene__steps {
+  margin: 0 0 30px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--honey);
+  text-wrap: balance;
+}
+/* Пульсар: слои поверх видео, светлеют через screen; координаты (--px, --py) и размер (--u) ставит код */
+.pulsar { position: absolute; inset: 14px; pointer-events: none; overflow: hidden; }
+.pulsar > i { position: absolute; display: block; mix-blend-mode: screen; opacity: 0; will-change: opacity, transform; }
+.pulsar__bloom {
+  inset: 0;
+  background: radial-gradient(ellipse 60% 55% at var(--px) var(--py), rgba(120, 150, 255, .34) 0%, rgba(90, 110, 240, .14) 40%, rgba(60, 70, 200, 0) 75%);
+}
+.pulsar__streak {
+  left: 0; right: 0; top: var(--py);
+  height: calc(var(--u) * 46px);
+  margin-top: calc(var(--u) * -23px);
+  transform-origin: var(--px) 50%;
+  background:
+    radial-gradient(ellipse 50% 7% at var(--px) 50%, rgba(240, 246, 255, .95) 0%, rgba(200, 220, 255, .45) 45%, rgba(160, 190, 255, 0) 100%),
+    radial-gradient(ellipse 38% 50% at var(--px) 50%, rgba(150, 180, 255, .5) 0%, rgba(110, 130, 255, .16) 45%, rgba(90, 110, 255, 0) 100%);
+}
+.pulsar__core {
+  left: var(--px); top: var(--py);
+  width: calc(var(--u) * 150px); height: calc(var(--u) * 150px);
+  margin: calc(var(--u) * -75px) 0 0 calc(var(--u) * -75px);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(250, 252, 255, 1) 0%, rgba(205, 222, 255, .8) 9%, rgba(140, 170, 255, .34) 26%, rgba(100, 120, 255, .1) 48%, rgba(80, 100, 255, 0) 70%);
+}
+
 .scene__back { position: absolute; top: calc(var(--pad) * .6); left: var(--pad); z-index: 2; }
 .scene__sound { position: absolute; top: calc(var(--pad) * .6); right: var(--pad); z-index: 2; gap: 8px; }
 .scene__back, .scene__sound {
@@ -478,6 +540,11 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
      пульсар города — по центру */
   .scene__video--city { --scene-focus: 50% 50%; }
   .sound__label { display: none; }
+  .scene__copy { top: 84px; }
+  .scene__title { font-size: clamp(32px, 9vw, 40px); margin-bottom: 14px; }
+  .scene__text { font-size: 15px; line-height: 1.55; margin-bottom: 14px; }
+  .scene__steps { font-size: 11px; letter-spacing: .12em; margin-bottom: 22px; }
+  .scene__copy .btn { --h: 52px; width: 100%; max-width: 320px; }
   :root { --focus: 74% 40%; --pad: 20px; }
 
   .shade {

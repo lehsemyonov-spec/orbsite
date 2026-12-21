@@ -120,10 +120,18 @@ def build_rise(tmp):
          os.path.join(OUT, "grip-frame-3.75s.png")])
 
 
-def build_scene_webm():
-    """Сцена «Создать сферу»: ufo-attack.mp4 и city-loop.mp4 уже смонтированы и лежат в assets/.
-    Делаем к ним WebM (VP9 + Opus) рядом — без изменения длительности и монтажа (звук сохраняется)."""
-    for name, loop in (("ufo-attack", False), ("city-loop", True)):
+# Ролики сцены «Создать сферу» (уже смонтированы, лежат в assets/): имя, подрезать звук до длины видео.
+# Петлям подрезка обязательна; fly-to-pulsar тоже — его звук на 47 мс длиннее видео, а следующий ролик
+# включается на его последнем кадре.
+SCENE_CLIPS = (("ufo-attack", False), ("city-loop", True), ("fly-to-pulsar", True), ("debris-loop", True))
+
+
+def build_scene_webm(only=None):
+    """Делаем к роликам сцены WebM (VP9 + Opus) рядом — без изменения длительности и монтажа (звук сохраняется).
+    only — список имён (по умолчанию все)."""
+    for name, loop in SCENE_CLIPS:
+        if only and name not in only:
+            continue
         src = os.path.join(OUT, name + ".mp4")
         af = []
         if loop:
@@ -197,6 +205,9 @@ if __name__ == "__main__":
     what = sys.argv[1:] or ["rise", "throw", "scenes"]
     if "scenes" in what:
         build_scene_webm()
+    for name, _ in SCENE_CLIPS:      # один ролик сцены: python3 tools/build-media.py debris-loop
+        if name in what:
+            build_scene_webm([name])
     if "rise" in what:
         build_rise(tmp)
     if "loop" in what:  # бесшовная петля — больше не используется сайтом

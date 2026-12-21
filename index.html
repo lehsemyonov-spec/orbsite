@@ -87,6 +87,17 @@
       <div class="scene__stage" id="sceneStage">
         <canvas class="scene__noise" id="noise" aria-hidden="true"></canvas>
         <div class="scene__crt" id="crt" aria-hidden="true"></div>
+        <!-- «Дыхание» пульсара на повторах петли debris-loop: вспышка, полоса-блик по горизонту, bloom -->
+        <div class="pulsar" id="pulsar" aria-hidden="true">
+          <i class="pulsar__bloom"></i><i class="pulsar__streak"></i><i class="pulsar__core"></i>
+        </div>
+      </div>
+      <!-- «Создать сферу»: текст поверх города -->
+      <div class="scene__copy" id="createCopy" hidden>
+        <h2 class="scene__title">Подари своим близким особый подарок</h2>
+        <p class="scene__text">Не вещь, которая потеряется в&nbsp;шкафу, а&nbsp;сферу с&nbsp;тёплыми словами, лицами и&nbsp;моментами, которые дороги вам обоим. Её&nbsp;можно открыть в&nbsp;любой день и&nbsp;снова почувствовать: тебя помнят.</p>
+        <p class="scene__steps">Три шага до подарка: имя · слова · воспоминание</p>
+        <button class="btn btn--primary" type="button" id="createGo">Собрать сферу</button>
       </div>
       <button class="btn btn--ghost btn--sm scene__back" id="sceneBack" type="button">← Назад</button>
       <button class="btn btn--ghost btn--sm scene__sound" id="soundToggle" type="button" aria-pressed="true">

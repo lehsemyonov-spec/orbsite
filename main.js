@@ -1437,8 +1437,19 @@
   const NOISE_FADE = 2.2;   // с: шум постепенно редеет, бледнеет и проявляет город
   const UFO_X = 0.37;       // где по ширине кадра НЛО и его ствол (доля кадра)
   const GUN = { x: 0.42, y: 0.56 };   // куда пришёл выстрел: у ствола НЛО (доли кадра ролика)
+  // Продолжение: на городе текст и «Собрать сферу» → город доигрывает круг → fly-to-pulsar → debris-loop (петля).
+  // Длительности — по кадрам видео (24 к/с): следующий ролик включается ровно там, где был бы следующий кадр.
+  const CITY_DUR = 78 / 24;           // 3,25 с
+  const FLY_DUR = 121 / 24;           // 5,04 с (звук в MP4 на 47 мс длиннее — ориентируемся на видео)
+  const PULSAR = { x: 0.505, y: 0.79 };   // пульсар в кадре debris-loop (доли кадра)
+  const BREATH_T = 0.35;              // с: «дыхание» пульсара в начале каждого нового круга петли
+  const createCopy = $("#createCopy");
+  const createGo = $("#createGo");
+  const pulsarEl = $("#pulsar");
+  const [pulsarBloom, pulsarStreak, pulsarCore] = pulsarEl.children;
   scenes.create = (() => {
     let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, cityLive = false, prepared = null;
+    let flyV = null, debrisV = null, phase = "city", breathRaf = 0;
     const WHITE_FROM = 6.0;   // с: с этого момента кадр ролика ровный белый до конца (0,7 с)
     function preload() {
       if (ufoV) return;
@@ -1448,11 +1459,27 @@
       ufoV.addEventListener("timeupdate", onUfoTime);
       setTimeout(warmTv, 400);                    // таблицы шума — заранее, пока открыто меню
     }
+    // полёт к пульсару и петля обломков: грузятся, пока показан город
+    function preloadNext() {
+      if (flyV) return;
+      flyV = sceneVideo("scene__video--fly", "fly-to-pulsar", false);
+      debrisV = sceneVideo("scene__video--debris", "debris-loop", true);
+      sound.mediaVolume(flyV, 0);
+      sound.mediaVolume(debrisV, 0);
+    }
+    // текст поверх города
+    function showCopy() {
+      createCopy.hidden = false;
+      gsap.set(createCopy, { autoAlpha: 1 });
+      gsap.fromTo(createCopy.children, { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: 0.7, ease: "power2.out", stagger: 0.09 });
+    }
     function start() {
       preload();
       const my = ++run;
       cityLive = false;
       prepared = null;
+      phase = "city";
+      cityV.loop = true;
       [ufoV, cityV].forEach((v) => { gsap.killTweensOf(v); gsap.set(v, { opacity: 0 }); v.style.objectPosition = ""; v.currentTime = 0; });
       gsap.set(noiseLayers, { opacity: 0 });
       sound.mediaVolume(ufoV, 1);
@@ -1461,10 +1488,11 @@
         // без осколков и тряски: мягкий переход сразу к городу
         cityLive = true;
         tryPlay(cityV);
+        preloadNext();
         sound.mediaVolume(cityV, 1, 1.2);
         tl = gsap.timeline()
           .to(cityV, { opacity: 1, duration: 1, ease: "power1.inOut" }, 0.2)
-          .add(() => { if (run === my) setState("scene-ready"); }, 1.2);
+          .add(() => { if (run === my) { setState("scene-ready"); showCopy(); } }, 1.2);
         return;
       }
       // город «разблокируем» жестом: play → pause (без звука и невидимо), позже он стартует под шумом
@@ -1522,7 +1550,7 @@
         // кинескоп (строки и виньетка) проявляется, когда осколки улетели — в полёте он не виден
         .to(crt, { opacity: 1, duration: 0.3, ease: "power1.out" }, CRACK_T + CRACK_HOLD + BURST_T)
         // город уже играет под шумом (тихо), чтобы к проявлению кадры шли без рывка
-        .add(() => { cityLive = true; cityV.currentTime = 0; tryPlay(cityV); gsap.set(cityV, { opacity: 1 }); }, NOISE_HOLD - 0.5)
+        .add(() => { cityLive = true; cityV.currentTime = 0; tryPlay(cityV); gsap.set(cityV, { opacity: 1 }); preloadNext(); }, NOISE_HOLD - 0.5)
         .add(() => { if (tvSound) tvSound.fade(0, NOISE_FADE, true); sound.mediaVolume(cityV, 1, NOISE_FADE * 0.8); }, NOISE_HOLD)
         // сигнал ловится сам (сценарий в drawTv); в конце, пока полосы сливаются, шум и кинескоп бледнеют
         .fromTo(noiseLayers, { opacity: 1 }, { opacity: 0, duration: NOISE_FADE * 0.3, ease: "sine.in" }, NOISE_HOLD + NOISE_FADE * 0.72)
@@ -1532,13 +1560,100 @@
           gsap.set(noiseLayers, { opacity: 0 });
           if (tvSound) { tvSound.stop(0.05); tvSound = null; }
           setState("scene-ready");
+          showCopy();
           sceneBack.focus({ preventScroll: true });
         }, NOISE_HOLD + NOISE_FADE);
     }
+
+    // «Собрать сферу»: текст уходит, город доигрывает свой круг, на его первом кадре — полёт к пульсару
+    function toPulsar() {
+      if (state !== "scene-ready" || activeScene !== "create" || phase !== "city") return;
+      const my = run;
+      phase = "fly";
+      setState("scene");                          // «Назад» прячется, повторные клики игнорируются
+      gsap.to(createCopy, { autoAlpha: 0, duration: 0.4, ease: "power1.inOut", onComplete: () => { if (run === my) createCopy.hidden = true; } });
+      preloadNext();
+      [flyV, debrisV].forEach((v) => { gsap.set(v, { opacity: 0 }); if (v.currentTime) v.currentTime = 0; });
+      cityV.loop = false;
+      atVideoEnd(cityV, CITY_DUR, my, () => {
+        handOff(cityV, flyV, 0.06);
+        atVideoEnd(flyV, FLY_DUR, my, () => {
+          handOff(flyV, debrisV, 0.3);
+          phase = "debris";
+          placePulsar();
+          startBreath();
+          setState("scene-ready");
+        });
+      });
+    }
+    // cb — ровно в момент, когда закончился бы последний кадр ролика (по времени кадра, не по таймеру сцены)
+    function atVideoEnd(v, dur, my, cb) {
+      let done = false;
+      const fire = () => { if (done || run !== my) return; done = true; v.removeEventListener("ended", fire); cb(); };
+      v.addEventListener("ended", fire);          // запасной путь
+      const last = dur - 1.5 / 24;
+      if ("requestVideoFrameCallback" in v) {
+        const tick = (_now, meta) => {
+          if (done || run !== my) return;
+          if (meta.mediaTime >= last) setTimeout(fire, Math.max(0, (dur - meta.mediaTime) * 1000 / (v.playbackRate || 1) - 8));
+          else v.requestVideoFrameCallback(tick);
+        };
+        v.requestVideoFrameCallback(tick);
+      } else {
+        const tick = () => {
+          if (done || run !== my) return;
+          if (v.currentTime >= dur - 0.5 / 24) fire(); else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }
+    }
+    // следующий ролик (стоит на своём первом кадре, он же — следующий кадр предыдущего) встаёт сверху и играет;
+    // звук передаётся плавно за xf секунд
+    function handOff(from, to, xf) {
+      gsap.set(to, { opacity: 1 });
+      tryPlay(to);
+      sound.mediaVolume(to, 1, xf);
+      sound.mediaVolume(from, 0, xf);
+      const hide = () => { from.pause(); gsap.set(from, { opacity: 0 }); };
+      if ("requestVideoFrameCallback" in to) to.requestVideoFrameCallback(hide); else setTimeout(hide, 80);
+    }
+
+    // ---- «Дыхание» пульсара: на первые BREATH_T с каждого повтора петли, строго по currentTime видео ----
+    function placePulsar() {
+      if (!debrisV) return;
+      const W = window.innerWidth, H = window.innerHeight;
+      const vw = debrisV.videoWidth || 1344, vh = debrisV.videoHeight || 768, k = Math.max(W / vw, H / vh);
+      const [fx0, fy0] = focusOf(debrisV);
+      pulsarEl.style.setProperty("--px", ((W - vw * k) * fx0 + PULSAR.x * vw * k).toFixed(1) + "px");
+      pulsarEl.style.setProperty("--py", ((H - vh * k) * fy0 + PULSAR.y * vh * k).toFixed(1) + "px");
+      pulsarEl.style.setProperty("--u", Math.max(0.55, Math.min(1.5, (vh * k) / 900)).toFixed(3));
+    }
+    // форма вдоха: быстро разгорается (30 %) и мягко, по косинусу, возвращается
+    const breath = (p) => (p < 0.3 ? Math.sin((p / 0.3) * Math.PI / 2) : 0.5 * (1 + Math.cos(Math.PI * (p - 0.3) / 0.7)));
+    function setBreath(e) {
+      pulsarCore.style.opacity = (e * 0.9).toFixed(3);
+      pulsarCore.style.transform = `scale(${(0.75 + 0.5 * e).toFixed(3)})`;
+      pulsarStreak.style.opacity = (e * 0.8).toFixed(3);
+      pulsarStreak.style.transform = `scaleX(${(0.35 + 0.75 * e).toFixed(3)})`;
+      pulsarBloom.style.opacity = (e * 0.6).toFixed(3);
+    }
+    function startBreath() {
+      cancelAnimationFrame(breathRaf);
+      let lastT = 0, loops = 0, lastE = -1;
+      const tick = () => {
+        breathRaf = requestAnimationFrame(tick);
+        const t = debrisV.currentTime;
+        if (t < lastT - 1) loops++;               // петля началась заново
+        lastT = t;
+        const e = loops > 0 && t < BREATH_T ? breath(t / BREATH_T) : 0;
+        if (e !== lastE) { lastE = e; setBreath(e); }
+      };
+      breathRaf = requestAnimationFrame(tick);
+    }
+    function stopBreath() { cancelAnimationFrame(breathRaf); breathRaf = 0; setBreath(0); }
     function fadeOut(d) {
       if (!ufoV) return;
-      sound.mediaVolume(ufoV, 0, d);
-      sound.mediaVolume(cityV, 0, d);
+      [ufoV, cityV, flyV, debrisV].forEach((v) => v && sound.mediaVolume(v, 0, d));
       if (tvSound) tvSound.fade(0, d);
     }
     function reset() {
@@ -1549,10 +1664,16 @@
       gsap.set(noiseLayers, { opacity: 0 });
       if (tvSound) { tvSound.stop(0.05); tvSound = null; }
       cityLive = false;
+      phase = "city";
+      stopBreath();
+      gsap.killTweensOf([createCopy, ...createCopy.children]);
+      gsap.set(createCopy, { autoAlpha: 0 });
+      createCopy.hidden = true;
+      if (cityV) cityV.loop = true;
       if (net && net.mode === "burst") clearFx();
       gsap.killTweensOf([sceneStage, fx]);
       gsap.set([sceneStage, fx], { x: 0, y: 0 });
-      [ufoV, cityV].forEach((v) => {
+      [ufoV, cityV, flyV, debrisV].forEach((v) => {
         if (!v) return;
         v.pause();
         gsap.killTweensOf(v);
@@ -1562,7 +1683,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset };
+    return { preload, start, fadeOut, reset, toPulsar, placePulsar };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
@@ -1587,6 +1708,7 @@
   $("#back").addEventListener("click", goBack);
   document.querySelectorAll("[data-scene]").forEach((el) => el.addEventListener("click", () => openScene(el)));
   sceneBack.addEventListener("click", closeScene);
+  createGo.addEventListener("click", () => scenes.create.toPulsar());
   soundBtn.addEventListener("click", () => { sound.setOn(!sound.on); updateSoundBtn(); });
   updateSoundBtn();
   document.addEventListener("keydown", (e) => {
@@ -1599,6 +1721,7 @@
   let decorT = 0;
   window.addEventListener("resize", () => {
     placeHits();
+    scenes.create.placePulsar();
     if (net) { sizeFx(); render(); }
     if (!finalEl.hidden && !reduceMQ.matches) sizeSnow();
     clearTimeout(decorT);

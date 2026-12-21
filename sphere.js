@@ -564,10 +564,10 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     }
     // до готовности сфера чуть покачивается
     world.position.y = level === 3 ? 0 : 0.025 * Math.sin(t * 0.9);
-    if (dive.k > 0) {
-      // камера влетает в сферу: к центру и сквозь стенку
-      camera.position.z = S.d - (S.d - 0.35) * dive.k;
-      camera.updateMatrixWorld();
+    if (away.k > 0) {                             // «Вернуться домой»: сфера улетает в пульсар
+      tmpP.copy(flash.position);
+      world.position.set(tmpP.x * away.k, tmpP.y * away.k + 0.5 * Math.sin(Math.PI * away.k), tmpP.z * away.k);
+      world.scale.setScalar(Math.max(0.001, 1 - away.k));
     }
     snow.material.uniforms.uScale.value = snowScale(renderer.getPixelRatio() * S.H, camera);
     if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
@@ -960,8 +960,10 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     level = 0;
     step = 1;
     savedId = null;
-    gsap.killTweensOf(dive);
-    dive.k = 0;
+    gsap.killTweensOf([away, form]);
+    gsap.set(form, { clearProps: "opacity,visibility" });
+    away.k = 0;
+    if (gl) { world.position.set(0, 0, 0); world.scale.setScalar(1); }
     if (mode === "view") {
       mode = "build";
       form.hidden = false;
@@ -1036,15 +1038,12 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     }
     setCardLabels();
   }
-  // «Вернуться домой»: сфера приближается, камера влетает внутрь (тёплая вспышка — в main.js)
-  let dive = { k: 0 };
-  function diveHome(dur) {
-    return new Promise((res) => {
-      gsap.killTweensOf(dive);
-      gsap.fromTo(dive, { k: 0 }, { k: 1, duration: dur, ease: "power2.in", onComplete: res });
-    });
+  // «Вернуться домой»: сфера улетает в пульсар, форма гаснет (дальше — ролик, см. main.js)
+  const away = { k: 0 }, tmpP = new V3();
+  function flyHome(dur) {
+    gsap.to(form, { autoAlpha: 0, duration: dur * 0.5, ease: "power1.out" });
+    gsap.fromTo(away, { k: 0 }, { k: 1, duration: dur, ease: "power2.in" });
   }
-  const sphereScreen = () => ({ x: S.cx, y: S.cy, r: S.r });
 
   // ВРЕМЕННО: «Пропустить анимацию» — прокрутить текущий переход до конца
   function skip() {
@@ -1054,7 +1053,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     requestAnimationFrame(wait);
   }
   return {
-    start, reset, skip, showSaved, diveHome, sphereScreen,
+    start, reset, skip, showSaved, flyHome,
     // открытка показанной сферы для письма: сохранённая или новая запись
     record: (onProgress) => makePostcard(onProgress, null),
     get mode() { return mode; },

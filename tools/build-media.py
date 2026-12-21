@@ -268,7 +268,39 @@ def build_debris(tmp):
 # Ролики сцены «Создать сферу» (уже смонтированы, лежат в assets/): имя, подрезать звук до длины видео.
 # (debris-loop собирается отдельно — build_debris.) Петлям подрезка обязательна; fly-to-pulsar тоже — его звук на 47 мс длиннее видео, а следующий ролик
 # включается на его последнем кадре.
-SCENE_CLIPS = (("ufo-attack", False), ("city-loop", True), ("fly-to-pulsar", True))
+SCENE_CLIPS = (("ufo-attack", False), ("city-loop", True), ("fly-to-pulsar", True), ("home-from-pulsar", False))
+
+
+# ---------- возвращение домой ----------
+# Исходник: петля обломков → пульсар → белый → главный экран. Каждый 4-й кадр в нём — повтор предыдущего
+# (18 настоящих кадров/с): повторы убираем и возвращаем 24 кадра/с. До белого — интерполяция движения;
+# после белого кадр почти стоит, меняется только свет, — смешивание, в HOME_SLOW раз спокойнее.
+# Конец исходника чуть мельче главного экрана (0,985) — подгоняем и сводим к первому кадру rise.
+HOME_WHITE = 57              # настоящий кадр (без повторов), где экран полностью белый
+HOME_SLOW = 1.3
+HOME_BLEND = 14              # кадров хвоста, сводимых к главному экрану
+
+
+def build_home():
+    src = os.path.join(SRC, "home-from-pulsar.mp4")
+    out = os.path.join(OUT, "home-from-pulsar.mp4")
+    n = int(5 * FPS)
+    a = round(HOME_WHITE / 18 * FPS)
+    keep = "select='not(eq(mod(n,4),3))',setpts=N/18/TB,scale=%d:%d:flags=lanczos" % (W, H)
+    fc = ("[0:v]%s,split[x][y];"
+          "[x]trim=end_frame=%d,deblock=filter=strong:block=8,gradfun=1.6:16,"
+          "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none,tpad=stop_mode=clone:stop=12,trim=end_frame=%d,setpts=N/%d/TB[p];"
+          "[y]trim=start_frame=%d,setpts=N*%f/18/TB,scale=%d:-2:flags=lanczos,crop=%d:%d:(iw-ow)/2+1:(ih-oh)/2-1,"
+          "minterpolate=fps=%d:mi_mode=blend:scd=none,tpad=stop_mode=clone:stop=48,trim=end_frame=%d,setpts=N/%d/TB[h];"
+          "[p][h]concat=n=2:v=1,setsar=1,setpts=N/%d/TB[v0];"
+          "[1:v]trim=end_frame=1,loop=loop=-1:size=1,setsar=1,setpts=N/%d/TB[r];"
+          "[v0][r]blend=all_expr='A+(B-A)*clip((N-%d)/%d,0,1)':shortest=1,trim=end_frame=%d[v];"
+          "[0:a]atrim=0:%.3f,afade=t=out:st=%.3f:d=1.2[a]"
+          % (keep, HOME_WHITE + 1, FPS, a, FPS, HOME_WHITE, HOME_SLOW, round(W / .985 / 2) * 2, W, H, FPS, n - a, FPS, FPS, FPS,
+             n - HOME_BLEND - 4, HOME_BLEND, n, n / FPS, n / FPS - 1.2))
+    run(["ffmpeg", "-v", "error", "-y", "-i", src, "-i", os.path.join(OUT, "rise.mp4"), "-filter_complex", fc,
+         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p",
+         "-g", "24", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out])
 
 
 def build_scene_webm(only=None):
@@ -347,7 +379,7 @@ def build_throw(tmp):
 if __name__ == "__main__":
     tmp = os.path.join(ROOT, ".media-tmp")
     os.makedirs(tmp, exist_ok=True)
-    what = sys.argv[1:] or ["rise", "throw", "debris", "fly", "scenes"]
+    what = sys.argv[1:] or ["rise", "throw", "debris", "fly", "home", "scenes"]
     if "debris" in what:             # петля обломков; хвост fly-to-pulsar сводится к её первому кадру
         build_debris(tmp)
         if "fly" not in what:
@@ -355,6 +387,9 @@ if __name__ == "__main__":
     if "fly" in what:                # тон fly-to-pulsar + его WebM
         build_fly_tone()
         build_scene_webm(["fly-to-pulsar"])
+    if "home" in what:               # возвращение домой + его WebM
+        build_home()
+        build_scene_webm(["home-from-pulsar"])
     if "scenes" in what:
         build_scene_webm()
     for name, _ in SCENE_CLIPS:      # один ролик сцены: python3 tools/build-media.py debris-loop

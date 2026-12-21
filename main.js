@@ -1534,33 +1534,75 @@
     delete body.dataset.grain;
     setState("hero");
   }
-  // «Вернуться домой»: сфера приближается, камера влетает внутрь, тёплая янтарная вспышка уходит в белый,
-  // из белого — главный экран. ВРЕМЕННО — потом здесь будет ролик с НЛО.
+  // «Вернуться домой»: сфера улетает в пульсар, камера летит следом (ролик), всё уходит в белый,
+  // из белого — главный экран. Начало ролика — кадр петли обломков, конец — первый кадр главного экрана.
+  const HOME_WHITE_T = 3.12;     // с: экран в ролике полностью белый — под ним меняем сцену
+  let homeV = null, homing = null;
+  function preloadHome() {
+    if (homeV) return;
+    homeV = sceneVideo("home-flash__video", "home-from-pulsar", false);
+    $("#homeFlash").prepend(homeV);
+    sound.mediaVolume(homeV, 0);
+  }
   function homeFromSphere() {
     if (state !== "scene-ready" || !activeScene) return;
-    const sc = scenes[activeScene];
+    const sc = scenes[activeScene], hf = $("#homeFlash"), white = hf.querySelector(".home-flash__white");
+    const film = !reduceMQ.matches && homeV && homeV.readyState >= 2;      // ролик не загрузился — просто через белый
+    let swapped = false, over = false, raf = 0, guard = 0;
     setState("scene-out");
-    const hf = $("#homeFlash"), [amber, white] = hf.children;
-    const p = sc.sphereScreen();
-    hf.style.setProperty("--hx", ((p.x / window.innerWidth) * 100).toFixed(1) + "%");
-    hf.style.setProperty("--hy", ((p.y / window.innerHeight) * 100).toFixed(1) + "%");
-    const D = reduceMQ.matches ? 0.6 : 1.8;
-    if (!reduceMQ.matches) sc.diveHome(D);
-    sc.fadeOut(D);
-    gsap.timeline()
-      .fromTo(amber, { opacity: 0 }, { opacity: 1, duration: D * 0.42, ease: "power2.in" }, D * 0.55)
-      .fromTo(white, { opacity: 0 }, { opacity: 1, duration: 0.45, ease: "power1.in" }, D * 0.9)
-      .add(() => {
-        sc.reset();
-        sceneEl.hidden = true;
-        gsap.set(sceneEl, { autoAlpha: 0 });
-        stage.style.visibility = "";
-        delete body.dataset.scene;
-        activeScene = null;
-        resetHeroNow();
-      }, D * 0.9 + 0.5)
-      .set(amber, { opacity: 0 }, D * 0.9 + 0.55)
-      .to(white, { opacity: 0, duration: 1.1, ease: "power1.out" }, D * 0.9 + 0.7);
+    hf.classList.add("is-on");
+    gsap.killTweensOf([homeV, white]);
+    const swap = () => {                               // под белым: сцены больше нет, на её месте главный экран
+      if (swapped) return;
+      swapped = true;
+      hf.classList.add("is-home");
+      sc.reset();
+      sceneEl.hidden = true;
+      gsap.set(sceneEl, { autoAlpha: 0 });
+      stage.style.visibility = "";
+      delete body.dataset.scene;
+      activeScene = null;
+      resetHeroNow();
+    };
+    const finish = (dur) => {
+      if (over) return;
+      over = true;
+      homing = null;
+      cancelAnimationFrame(raf);
+      clearTimeout(guard);
+      swap();
+      gsap.set(white, { opacity: film ? 0 : 1 });
+      if (homeV) sound.mediaVolume(homeV, 0, dur);
+      gsap.to(film ? homeV : white, {
+        opacity: 0, duration: dur, ease: "power1.inOut",
+        onComplete: () => {
+          hf.classList.remove("is-on", "is-home");
+          if (homeV) { homeV.pause(); homeV.currentTime = 0; }
+        },
+      });
+    };
+    homing = { skip: () => finish(0.2) };
+    if (!film) {
+      sc.fadeOut(0.6);
+      gsap.to(white, { opacity: 1, duration: 0.6, ease: "power1.in", onComplete: () => finish(0.9) });
+      return;
+    }
+    sc.flyHome(0.95);
+    sc.fadeOut(1.2);
+    homeV.currentTime = 0;
+    homeV.onended = () => finish(0.45);
+    tryPlay(homeV);                                    // сразу по нажатию: первые полсекунды ролика — тот же спокойный вид
+    sound.mediaVolume(homeV, 1, 0.8);
+    gsap.to(homeV, { opacity: 1, duration: 0.45, delay: 0.55, ease: "power1.inOut" });
+    const watch = () => {
+      if (!swapped && homeV.currentTime >= HOME_WHITE_T) {
+        gsap.fromTo(white, { opacity: 1 }, { opacity: 0, duration: 0.3, ease: "power1.in" });
+        swap();
+      }
+      raf = requestAnimationFrame(watch);
+    };
+    raf = requestAnimationFrame(watch);
+    guard = setTimeout(() => finish(0.45), 9000);      // ролик застрял — домой всё равно
   }
 
   function goHome() {
@@ -1618,6 +1660,7 @@
       debrisV = sceneVideo("scene__video--debris", "debris-loop", true);
       sound.mediaVolume(flyV, 0);
       sound.mediaVolume(debrisV, 0);
+      preloadHome();
     }
     function loadBuilder() {
       if (!builderMod) builderMod = import("./sphere.js").catch((e) => { builderMod = null; throw e; });
@@ -1739,8 +1782,7 @@
       phase = "debris";
       startBuilder(my);
     }
-    const diveHome = (d) => builder.diveHome(d);
-    const sphereScreen = () => builder.sphereScreen();
+    const flyHome = (d) => builder.flyHome(d);
     // текст поверх города: по вертикали ровно посередине между верхом экрана и пульсаром
     // (отступ сверху до заголовка = отступ от кнопки до пульсара)
     function placeCopy() {
@@ -2003,7 +2045,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, diveHome, sphereScreen };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, flyHome };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
@@ -2040,12 +2082,13 @@
   const skipBtn = $("#skipAnim");
   skipBtn.addEventListener("click", () => {
     if (state === "throwing" || state === "impact") return skipToFinal();
+    if (homing) return homing.skip();
     const sc = scenes[activeScene];
     if (sc && sc.skip) sc.skip();
   });
   setInterval(() => {
     const sc = scenes[activeScene];
-    const on = (state === "throwing" || state === "impact") || !!(sc && sc.animating && sc.animating());
+    const on = (state === "throwing" || state === "impact") || !!homing || !!(sc && sc.animating && sc.animating());
     if (skipBtn.hidden === on) skipBtn.hidden = !on;
   }, 150);
   createGo.addEventListener("click", () => scenes.create.toPulsar());

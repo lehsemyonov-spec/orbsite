@@ -725,8 +725,10 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 /* переход домой */
 .home-flash { position: fixed; inset: 0; z-index: 11; pointer-events: none; }
 .home-flash > i { position: absolute; inset: 0; opacity: 0; }
-.home-flash__amber { background: radial-gradient(circle at var(--hx, 50%) var(--hy, 45%), #fff3d6 0%, #ffc066 30%, #e8862e 70%, #b0501a 100%); }
-.home-flash__white { background: #fffaf2; }
+.home-flash__white { background: #f8f8f8; }
+.home-flash.is-on { pointer-events: auto; }
+.home-flash__video { inset: 0; width: 100%; height: 100%; }
+.home-flash.is-home .home-flash__video { inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); object-position: var(--focus); }      /* как .stage главного экрана */
 #giftSend.is-recording, #giftSend.is-recording:disabled { color: #24160c; }
 :is(#bMineCard, #giftSend).is-recording, :is(#bMineCard, #giftSend).is-recording:disabled {
   opacity: 1;

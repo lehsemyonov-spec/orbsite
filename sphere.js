@@ -17,6 +17,8 @@ const V3 = THREE.Vector3;
 
 // --- кадр петли обломков (доли кадра 1344×768) ---
 const PULSAR = { x: 0.505, y: 0.79 };
+// сфера в ладони на главном экране (доли кадра; как SPHERE в main.js)
+const HERO_SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };
 // обломки и кристаллы на горизонте в ролике — отсюда «тянутся» осколки
 const DEBRIS_SPOTS = [{ x: 0.366, y: 0.74 }, { x: 0.40, y: 0.74 }, { x: 0.634, y: 0.73 }, { x: 0.677, y: 0.71 }, { x: 0.70, y: 0.735 }];
 
@@ -39,7 +41,10 @@ const LIMIT_VIDEO_S = 60;
 
 const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
 
-export function createBuilder({ video, reduced, audio }) {
+// store — хранилище сферы в браузере (IndexedDB, см. main.js): get / put / patch / del.
+// onSaved — сфера сохранена (на главном экране появляется «Ваша сфера»); onHome — «Вернуться домой»;
+// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена.
+export function createBuilder({ video, reduced, audio, store, onSaved, onHome, onNew, onDeleted }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -49,7 +54,11 @@ export function createBuilder({ video, reduced, audio }) {
   const nameIn = $("#bName"), textIn = $("#bText"), countEl = $("#bCount");
   const fileIn = $("#bFile"), preview = $("#bPreview"), errEl = $("#bError");
   const backBtn = $("#bBack"), skipBtn = $("#bSkip"), nextBtn = $("#bNext");
-  const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare");
+  const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare"), homeBtn = $("#bHome");
+  // «Ваша сфера»
+  const mine = $("#bMine"), mineFor = $("#bMineFor"), mineCard = $("#bMineCard"), mineShare = $("#bMineShare");
+  const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr");
+  let mode = "build";               // build — конструктор; view — сохранённая сфера на тёмном фоне главного экрана
 
   const lite = isNarrow();        // телефон: меньше осколков, стекло без преломления
   let step = 1, media = null, mediaJob = 0, running = false;
@@ -256,8 +265,15 @@ export function createBuilder({ video, reduced, audio }) {
     S.W = window.innerWidth; S.H = window.innerHeight;
     const pul = frameToScreen(PULSAR.x, PULSAR.y);
     S.px = pul.x; S.py = pul.y;
-    const pr = form.getBoundingClientRect();
-    if (isNarrow()) {
+    const pr = (mode === "view" ? mine : form).getBoundingClientRect();
+    if (mode === "view") {
+      // «Ваша сфера» — на месте сферы с главного экрана, в ладони (кадр 1344×768, кадрирование как у главного экрана)
+      const vw = 1344, vh = 768, k = Math.max(S.W / vw, S.H / vh);
+      const [fx, fy] = isNarrow() ? [0.74, 0.4] : [0.5, 0.5];
+      S.cx = (S.W - vw * k) * fx + HERO_SPHERE.x * vw * k;
+      S.cy = (S.H - vh * k) * fy + HERO_SPHERE.y * vh * k;
+      S.r = HERO_SPHERE.r * vw * k * 1.04;
+    } else if (isNarrow()) {
       // зона над формой (форма снизу, не выше 58 % экрана) — не зависит от высоты текущего шага
       const top = 70, bottom = Math.max(top + 160, S.H * 0.42 - 10);
       S.r = Math.max(64, Math.min(S.W * 0.29, (bottom - top) * 0.33));
@@ -272,9 +288,11 @@ export function createBuilder({ video, reduced, audio }) {
     if (!gl) return;
     renderer.setSize(S.W, S.H, false);
     if (bgTex) coverTexture(bgTex, video, S.W / S.H);
+    if (mode === "view") drawHeroBg();
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const d = Math.sqrt(1 + Math.pow(S.H / (2 * S.r * t), 2));
     camera.position.set(0, 0, d);
+    S.d = d;
     camera.aspect = S.W / S.H;
     camera.setViewOffset(S.W, S.H, S.W / 2 - S.cx, S.H / 2 - S.cy, S.W, S.H);
     camera.updateProjectionMatrix();
@@ -553,6 +571,11 @@ export function createBuilder({ video, reduced, audio }) {
     ball.rotation.set(tilt, spin, 0);
     // до готовности сфера чуть покачивается
     world.position.y = level === 3 ? 0 : 0.025 * Math.sin(t * 0.9);
+    if (dive.k > 0) {
+      // камера влетает в сферу: к центру и сквозь стенку
+      camera.position.z = S.d - (S.d - 0.35) * dive.k;
+      camera.updateMatrixWorld();
+    }
     renderer.render(scene, camera);
     if (rec) {
       // второй холст 1280×720: свой фон (та же петля обломков, кадрирование 16:9) и своё окружение
@@ -620,6 +643,7 @@ export function createBuilder({ video, reduced, audio }) {
       const mime = (mr.mimeType || type).split(";")[0];
       const ext = mime.includes("mp4") ? "mp4" : "webm";
       card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime };
+      if (store) store.patch({ card }).catch(() => {});     // «скачать открытку снова» — без новой записи
       resolve(card);
     };
     // оборот начинается с лицевой стороны (текст к зрителю)
@@ -707,6 +731,19 @@ export function createBuilder({ video, reduced, audio }) {
     await setLevel(next - 1);
     busy = false;
     if (running) updateNext();
+    if (running && next === 4) persist();
+  }
+  // готовая сфера сохраняется в браузере — для «Ваша сфера» на главном экране
+  async function persist() {
+    if (!store) return;
+    try {
+      await store.put({
+        name: nameIn.value.trim(), text: textIn.value.trim(),
+        mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null,
+        card: null, createdAt: Date.now(),
+      });
+      if (onSaved) onSaved();
+    } catch (e) { /* хранилище недоступно — сфера живёт до закрытия страницы */ }
   }
 
   // файл: тип, размер, длительность, превью
@@ -732,16 +769,18 @@ export function createBuilder({ video, reduced, audio }) {
     }
     updateNext();
   });
-  function showError(t) { errEl.textContent = t; errEl.hidden = !t; }
+  function showError(t) { const el = mode === "view" ? mineErr : errEl; el.textContent = t; el.hidden = !t; }
 
   // «Скачать открытку» / «Отправить»: сначала запись (с прогрессом), потом файл
   function setCardLabels(p) {
     const recNow = p != null;
-    cardBtn.textContent = recNow ? `Запись открытки… ${Math.round(p * 100)} %` : "Скачать открытку";
-    cardBtn.style.setProperty("--p", recNow ? (p * 100).toFixed(1) + "%" : "0%");
-    cardBtn.classList.toggle("is-recording", recNow);
-    shareBtn.textContent = "Отправить";
-    cardBtn.disabled = shareBtn.disabled = recNow;
+    const [cb, sb] = mode === "view" ? [mineCard, mineShare] : [cardBtn, shareBtn];
+    cb.textContent = recNow ? `Запись открытки… ${Math.round(p * 100)} %` : "Скачать открытку";
+    cb.style.setProperty("--p", recNow ? (p * 100).toFixed(1) + "%" : "0%");
+    cb.classList.toggle("is-recording", recNow);
+    sb.textContent = "Отправить";
+    cb.disabled = sb.disabled = recNow;
+    homeBtn.disabled = mineNew.disabled = mineDel.disabled = recNow;
   }
   async function ensureCard() {
     showError("");
@@ -772,6 +811,44 @@ export function createBuilder({ video, reduced, audio }) {
     const c = await ensureCard();
     if (c && running) download(c);
   });
+  async function shareCard(btn) {
+    if (rec) return;
+    if (!card) {
+      await ensureCard();
+      if (card && running) btn.classList.add("is-ready");
+      return;
+    }
+    btn.classList.remove("is-ready");
+    const file = new File([card.blob], card.name, { type: card.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: card.name }); }
+      catch (e) { if (!e || e.name !== "AbortError") download(card); }
+    } else download(card);
+  }
+  mineShare.addEventListener("click", () => shareCard(mineShare));
+  mineCard.addEventListener("click", async () => {
+    if (mode !== "view" || rec) return;
+    const c = await ensureCard();
+    if (c && running) download(c);
+  });
+  homeBtn.addEventListener("click", () => { if (step === 4 && !rec && onHome) onHome(); });
+  mineNew.addEventListener("click", () => { if (mode === "view" && !rec && onNew) onNew(); });
+  // удаление — в два нажатия (в артефакте confirm() недоступен)
+  let delT = 0;
+  mineDel.addEventListener("click", async () => {
+    if (mode !== "view" || rec) return;
+    if (!mineDel.classList.contains("is-confirm")) {
+      mineDel.classList.add("is-confirm");
+      mineDel.textContent = "Точно удалить?";
+      clearTimeout(delT);
+      delT = setTimeout(resetDel, 4000);
+      return;
+    }
+    resetDel();
+    try { if (store) await store.del(); } catch (e) { /* уже нет */ }
+    if (onDeleted) onDeleted();
+  });
+  function resetDel() { clearTimeout(delT); mineDel.classList.remove("is-confirm"); mineDel.textContent = "Удалить сферу"; }
   shareBtn.addEventListener("click", async () => {
     if (step !== 4 || rec) return;
     if (!card) {
@@ -831,8 +908,87 @@ export function createBuilder({ video, reduced, audio }) {
     }
     level = 0;
     step = 1;
+    gsap.killTweensOf(dive);
+    dive.k = 0;
+    if (mode === "view") {
+      mode = "build";
+      form.hidden = false;
+      mine.hidden = true;
+      resetDel();
+      if (gl) scene.background = bgTex;                  // снова живой фон петли обломков (на телефоне — DOM-видео)
+    }
+    homeBtn.disabled = false;
+    if (gl && S.d) { camera.position.z = S.d; camera.updateMatrixWorld(); }
   }
   window.addEventListener("resize", () => { if (running) layout(); });
+  // ---------- «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
+  let heroImg = null, heroCanvas = null, heroTex = null;
+  function drawHeroBg() {
+    if (!heroCanvas) {
+      heroCanvas = document.createElement("canvas");
+      heroTex = new THREE.CanvasTexture(heroCanvas);
+      heroTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const k = Math.min(1, 1600 / S.W);
+    heroCanvas.width = Math.round(S.W * k); heroCanvas.height = Math.round(S.H * k);
+    const g = heroCanvas.getContext("2d");
+    g.fillStyle = "#07060a"; g.fillRect(0, 0, heroCanvas.width, heroCanvas.height);
+    if (heroImg && heroImg.complete && heroImg.naturalWidth) {
+      const iw = heroImg.naturalWidth, ih = heroImg.naturalHeight, kk = Math.max(heroCanvas.width / iw, heroCanvas.height / ih);
+      const fx = isNarrow() ? 0.74 : 0.5, fy = isNarrow() ? 0.4 : 0.5;          // как кадрирование главного экрана
+      g.drawImage(heroImg, (heroCanvas.width - iw * kk) * fx, (heroCanvas.height - ih * kk) * fy, iw * kk, ih * kk);
+      g.fillStyle = "rgba(5, 4, 10, .82)";                                      // тёмный фон
+      g.fillRect(0, 0, heroCanvas.width, heroCanvas.height);
+    }
+    heroTex.needsUpdate = true;
+    scene.background = heroTex;
+  }
+  async function showSaved(data) {
+    reset();
+    mode = "view";
+    running = true;
+    form.hidden = true;
+    mine.hidden = false;
+    resetDel();
+    mineFor.textContent = data.name ? `Для: ${data.name}` : "";
+    mineShare.hidden = !(isNarrow() && navigator.canShare);
+    nameIn.value = data.name || "";
+    textIn.value = data.text || "";
+    card = data.card || null;
+    if (data.mediaBlob) {
+      try { media = data.mediaKind === "video" ? await loadVideo(data.mediaBlob) : await loadImage(data.mediaBlob); }
+      catch (e) { media = null; }
+    }
+    if (!running || mode !== "view") return;
+    if (!heroImg) { heroImg = new Image(); heroImg.onload = () => { if (mode === "view") drawHeroBg(); }; heroImg.src = "assets/hero.webp"; }
+    root.hidden = false;
+    gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });
+    step = 4;
+    layout();
+    if (gl) {
+      setLevel(1, true); setLevel(2, true); setLevel(3, true);       // сразу готовая (без сборки)
+      glass.k = 1; glass.warm = 1; dust.warm = dust.glow = 1;
+      // отложенные установки шага 2 срабатывают на следующем тике — после них ставим итоговое состояние
+      gsap.delayedCall(0.03, () => {
+        if (mode !== "view") return;
+        gsap.killTweensOf([textPlane.material, mediaPlane.material, warmPlane.material, glass]);
+        textPlane.material.opacity = mediaPlane.material.opacity = warmPlane.material.opacity = 1;
+        glass.k = 1; glass.warm = 1;
+      });
+      last = 0; raf = requestAnimationFrame(frame);
+    }
+    setCardLabels();
+  }
+  // «Вернуться домой»: сфера приближается, камера влетает внутрь (тёплая вспышка — в main.js)
+  let dive = { k: 0 };
+  function diveHome(dur) {
+    return new Promise((res) => {
+      gsap.killTweensOf(dive);
+      gsap.fromTo(dive, { k: 0 }, { k: 1, duration: dur, ease: "power2.in", onComplete: res });
+    });
+  }
+  const sphereScreen = () => ({ x: S.cx, y: S.cy, r: S.r });
+
   // ВРЕМЕННО: «Пропустить анимацию» — прокрутить текущий переход до конца
   function skip() {
     if (!busy) return;
@@ -841,7 +997,8 @@ export function createBuilder({ video, reduced, audio }) {
     requestAnimationFrame(wait);
   }
   return {
-    start, reset, skip,
+    start, reset, skip, showSaved, diveHome, sphereScreen,
+    get mode() { return mode; },
     back: () => go(-1),
     get step() { return step; },
     get busy() { return busy; },
@@ -1265,7 +1422,7 @@ async function loadImage(file) {
     bitmap = await createImageBitmap(blob);
   }
   if (!bitmap) throw new Error("decode");
-  return { kind: "image", bitmap, url: URL.createObjectURL(blob) };
+  return { kind: "image", bitmap, url: URL.createObjectURL(blob), blob };
 }
 function loadVideo(file) {
   return new Promise((res, rej) => {
@@ -1278,8 +1435,8 @@ function loadVideo(file) {
     el.addEventListener("error", () => fail(), { once: true });
     el.addEventListener("loadedmetadata", () => {
       if (!isFinite(el.duration) || el.duration > LIMIT_VIDEO_S + 0.5) return fail("Видео длиннее 60 секунд.");
-      el.addEventListener("loadeddata", () => { clearTimeout(to); res({ kind: "video", el, url }); }, { once: true });
-      if (el.readyState >= 2) { clearTimeout(to); res({ kind: "video", el, url }); }
+      el.addEventListener("loadeddata", () => { clearTimeout(to); res({ kind: "video", el, url, blob: file }); }, { once: true });
+      if (el.readyState >= 2) { clearTimeout(to); res({ kind: "video", el, url, blob: file }); }
     }, { once: true });
     el.src = url;
   });

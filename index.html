@@ -46,8 +46,14 @@
           <a href="#" class="link">Истории</a>
           <span class="nav__dot" aria-hidden="true">·</span>
           <a href="#" class="link">О нас</a>
+          <span class="nav__dot nav__mine" aria-hidden="true" hidden>·</span>
+          <a href="#" class="link nav__mine" id="navMine" hidden>Ваша сфера</a>
         </nav>
-        <button class="btn btn--ghost btn--sm" type="button">Войти</button>
+        <div class="nav__right">
+          <!-- на телефоне ссылки скрыты — «Ваша сфера» отдельной кнопкой -->
+          <button class="btn btn--ghost btn--sm nav__mine nav__mine--m" id="navMineM" type="button" hidden>Ваша сфера</button>
+          <button class="btn btn--ghost btn--sm" type="button">Войти</button>
+        </div>
       </header>
 
       <div class="hero__copy">
@@ -131,9 +137,25 @@
           <div class="builder__done" id="bDone" hidden>
             <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
+            <button class="btn btn--ghost btn--sm builder__wide" type="button" id="bHome">Вернуться домой</button>
           </div>
           <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
         </form>
+        <!-- «Ваша сфера»: сохранённая сфера (с главного экрана) -->
+        <div class="builder__panel builder__mine" id="bMine" hidden>
+          <h2 class="builder__title">Ваша сфера</h2>
+          <p class="builder__mine-for" id="bMineFor"></p>
+          <div class="builder__done">
+            <button class="btn btn--primary btn--sm" type="button" id="bMineCard">Скачать открытку</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="bMineShare" hidden>Отправить</button>
+          </div>
+          <div class="builder__nav">
+            <button class="btn btn--ghost btn--sm" type="button" id="bMineNew">Создать новую</button>
+            <button class="btn btn--ghost btn--sm" type="button" id="bMineDel">Удалить сферу</button>
+          </div>
+          <p class="builder__error" id="bMineErr" role="alert" hidden></p>
+          <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
+        </div>
       </div>
       <button class="btn btn--ghost btn--sm scene__home" id="sceneHome" type="button" aria-label="На главную">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7M6.5 9.6V19h4.2v-5h2.6v5h4.2V9.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -148,6 +170,9 @@
         <span class="sound__label">Звук</span>
       </button>
     </section>
+
+    <!-- «Вернуться домой»: тёплая янтарная вспышка уходит в белый, из белого — главный экран -->
+    <div class="home-flash" id="homeFlash" aria-hidden="true"><i class="home-flash__amber"></i><i class="home-flash__white"></i></div>
 
     <!-- ВРЕМЕННО: пропустить текущую анимацию (для проверки шагов; потом уберём) -->
     <button class="btn btn--ghost btn--sm skip-anim" id="skipAnim" type="button" hidden>Пропустить анимацию</button>

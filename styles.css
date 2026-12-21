@@ -273,6 +273,9 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   color: var(--text-2);
 }
 .nav__dot { opacity: .5; }
+.nav__links [hidden] { display: none; }
+.nav__right { display: flex; gap: 10px; align-items: center; }
+.nav__mine--m { display: none; }
 .link { position: relative; padding: 6px 2px; transition: color .3s ease, text-shadow .3s ease; }
 .link::after {
   content: "";
@@ -577,6 +580,22 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   background: linear-gradient(90deg, var(--amber) var(--p, 0%), rgba(242, 165, 65, .28) var(--p, 0%));
   font-variant-numeric: tabular-nums;
 }
+.builder__done { flex-wrap: wrap; }
+.builder__wide { flex: 1 1 100%; }
+.builder__mine-for { margin: -6px 0 18px; font-size: 16px; color: var(--text-2); }
+.builder__mine .builder__nav .btn:first-child { margin-right: auto; }
+.builder__mine[hidden], .builder__panel[hidden] { display: none; }
+#bMineDel.is-confirm { border-color: #ff8a7a; color: #ffd0c8; }
+/* переход домой */
+.home-flash { position: fixed; inset: 0; z-index: 11; pointer-events: none; }
+.home-flash > i { position: absolute; inset: 0; opacity: 0; }
+.home-flash__amber { background: radial-gradient(circle at var(--hx, 50%) var(--hy, 45%), #fff3d6 0%, #ffc066 30%, #e8862e 70%, #b0501a 100%); }
+.home-flash__white { background: #fffaf2; }
+#bMineCard.is-recording, #bMineCard.is-recording:disabled {
+  opacity: 1;
+  background: linear-gradient(90deg, var(--amber) var(--p, 0%), rgba(242, 165, 65, .28) var(--p, 0%));
+  font-variant-numeric: tabular-nums;
+}
 #bShare.is-ready { border-color: var(--amber); box-shadow: 0 0 22px rgba(242, 165, 65, .35); }
 .builder__privacy { margin: 14px 0 0; font-size: 12px; line-height: 1.45; color: rgba(251, 243, 232, .5); }
 
@@ -614,6 +633,7 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
 /* ============ Планшет / телефон ============ */
 @media (max-width: 900px) {
   .nav__links { display: none; }
+  .nav__mine--m:not([hidden]) { display: inline-flex; }
 }
 @media (max-width: 760px), (max-aspect-ratio: 4/5) {
   /* телефон: НЛО стартует с кадра финала (окно), а к прилёту камера панорамирует на него (см. main.js);

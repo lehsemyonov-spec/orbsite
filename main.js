@@ -175,6 +175,7 @@
     await waitLoopTo(GRIP_T);
     clearInterval(ramp);
     loopV.playbackRate = 1;
+    if (state !== "throwing") return;     // бросок пропустили («Пропустить анимацию») — не продолжаем
     // на 3,75 с поверх петли включается бросок с его первого кадра
     tryPlay(throwV);
     gsap.fromTo(throwV, { opacity: 0 }, { opacity: 1, duration: XFADE, ease: "none", onComplete: () => loopV.pause() });
@@ -1460,6 +1461,103 @@
       },
     });
   }
+  // ---------- Сфера в браузере (IndexedDB): одна, последняя готовая ----------
+  // { name, text, mediaKind, mediaBlob, card: { blob, name, type } | null, createdAt }
+  const sphereStore = (() => {
+    const DB = "rodnoe", ST = "sphere", KEY = "current";
+    let dbp = null;
+    const open = () => dbp || (dbp = new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error("no indexedDB"));
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(ST);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }).catch((e) => { dbp = null; throw e; }));
+    const tx = async (mode, fn) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction(ST, mode);
+        const req = fn(t.objectStore(ST));
+        t.oncomplete = () => res(req && req.result);
+        t.onerror = t.onabort = () => rej(t.error);
+      });
+    };
+    const get = () => tx("readonly", (st) => st.get(KEY));
+    return {
+      get,
+      put: (v) => tx("readwrite", (st) => st.put(v, KEY)),
+      patch: async (f) => { const cur = await get(); if (cur) await tx("readwrite", (st) => st.put({ ...cur, ...f }, KEY)); },
+      del: () => tx("readwrite", (st) => st.delete(KEY)),
+    };
+  })();
+  function updateMineLinks(on) { document.querySelectorAll(".nav__mine").forEach((el) => { el.hidden = !on; }); }
+  sphereStore.get().then((d) => updateMineLinks(!!d)).catch(() => updateMineLinks(false));
+
+  // «Ваша сфера» с главного экрана
+  async function openMine(e) {
+    if (e) e.preventDefault();
+    if (state !== "hero") return;
+    let data = null;
+    try { data = await sphereStore.get(); } catch (err) { data = null; }
+    if (!data) { updateMineLinks(false); return; }
+    if (state !== "hero") return;
+    activeScene = "create";
+    sceneOpener = null;
+    body.dataset.scene = "create";
+    setState("scene");
+    sound.unlock();
+    updateSoundBtn();
+    sceneEl.hidden = false;
+    gsap.fromTo(sceneEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, ease: "power1.inOut", onComplete: () => { if (activeScene) stage.style.visibility = "hidden"; } });
+    try { await scenes.create.openSaved(data); } catch (err) { /* без 3D */ }
+    if (activeScene === "create" && state === "scene") setState("scene-ready");
+  }
+  // главный экран сразу (под белой вспышкой): без угасания финала
+  function resetHeroNow() {
+    loopV.pause(); loopV.playbackRate = 1; loopV.currentTime = 0;
+    throwV.pause(); throwV.currentTime = 0;
+    gsap.set([throwV, still], { opacity: 0 });
+    throwV.style.filter = "";
+    applyDrift({ s: 1, tx: 0, ty: 0 });
+    clearFx();
+    gsap.killTweensOf(finalEl);
+    finalEl.hidden = true;
+    gsap.set(finalEl, { autoAlpha: 0 });
+    gsap.set(finalItems(), { autoAlpha: 1, y: 0 });
+    stopSnow();
+    gsap.set(snowCanvas, { opacity: 1 });
+    delete body.dataset.grain;
+    setState("hero");
+  }
+  // «Вернуться домой»: сфера приближается, камера влетает внутрь, тёплая янтарная вспышка уходит в белый,
+  // из белого — главный экран. ВРЕМЕННО — потом здесь будет ролик с НЛО.
+  function homeFromSphere() {
+    if (state !== "scene-ready" || !activeScene) return;
+    const sc = scenes[activeScene];
+    setState("scene-out");
+    const hf = $("#homeFlash"), [amber, white] = hf.children;
+    const p = sc.sphereScreen();
+    hf.style.setProperty("--hx", ((p.x / window.innerWidth) * 100).toFixed(1) + "%");
+    hf.style.setProperty("--hy", ((p.y / window.innerHeight) * 100).toFixed(1) + "%");
+    const D = reduceMQ.matches ? 0.6 : 1.8;
+    if (!reduceMQ.matches) sc.diveHome(D);
+    sc.fadeOut(D);
+    gsap.timeline()
+      .fromTo(amber, { opacity: 0 }, { opacity: 1, duration: D * 0.42, ease: "power2.in" }, D * 0.55)
+      .fromTo(white, { opacity: 0 }, { opacity: 1, duration: 0.45, ease: "power1.in" }, D * 0.9)
+      .add(() => {
+        sc.reset();
+        sceneEl.hidden = true;
+        gsap.set(sceneEl, { autoAlpha: 0 });
+        stage.style.visibility = "";
+        delete body.dataset.scene;
+        activeScene = null;
+        resetHeroNow();
+      }, D * 0.9 + 0.5)
+      .set(amber, { opacity: 0 }, D * 0.9 + 0.55)
+      .to(white, { opacity: 0, duration: 1.1, ease: "power1.out" }, D * 0.9 + 0.7);
+  }
+
   function goHome() {
     if (!activeScene || state === "scene-out") return;
     const sc = scenes[activeScene];
@@ -1521,13 +1619,48 @@
       return builderMod;
     }
     // конструктор сферы поверх петли обломков
+    function ensureBuilder(m) {
+      if (!builder) builder = m.createBuilder({
+        video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV), store: sphereStore,
+        onSaved: () => updateMineLinks(true),
+        onHome: homeFromSphere,
+        onNew: newFromMine,
+        onDeleted: () => { updateMineLinks(false); goHome(); },
+      });
+      return builder;
+    }
     function startBuilder(my) {
       loadBuilder().then((m) => {
         if (run !== my || phase !== "debris") return;
-        if (!builder) builder = m.createBuilder({ video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV) });
-        builder.start();
+        ensureBuilder(m).start();
       }).catch(() => { /* без 3D-модуля остаётся живой фон */ });
     }
+    // «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана. Петля обломков нужна как фон
+    // и звук для открытки — она играет невидимо и беззвучно.
+    function openSaved(data) {
+      preload();
+      preloadNext();
+      const my = ++run;
+      phase = "mine";
+      [cityV, ufoV, flyV, debrisV].forEach((v) => gsap.set(v, { opacity: 0 }));
+      debrisV.currentTime = 0;
+      tryPlay(debrisV);
+      sound.mediaVolume(debrisV, 0);
+      return loadBuilder().then((m) => { if (run === my) return ensureBuilder(m).showSaved(data); });
+    }
+    // «Создать новую»: сразу в конструктор — на живом фоне петли обломков
+    function newFromMine() {
+      if (phase !== "mine") return;
+      const my = ++run;
+      builder.reset();
+      gsap.to(debrisV, { opacity: 1, duration: 0.6 });
+      sound.mediaVolume(debrisV, 1, 0.6);
+      phase = "debris";
+      startBuilder(my);
+    }
+    const isMine = () => phase === "mine";
+    const diveHome = (d) => builder.diveHome(d);
+    const sphereScreen = () => builder.sphereScreen();
     // текст поверх города: по вертикали ровно посередине между верхом экрана и пульсаром
     // (отступ сверху до заголовка = отступ от кнопки до пульсара)
     function placeCopy() {
@@ -1783,7 +1916,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openSaved, isMine, diveHome, sphereScreen };
   })();
 
   // снимок текущего кадра видео так, как он виден на экране (object-fit: cover + object-position)
@@ -1809,11 +1942,14 @@
   document.querySelectorAll("[data-scene]").forEach((el) => el.addEventListener("click", () => openScene(el)));
   sceneBack.addEventListener("click", () => {
     const sc = scenes[activeScene];
+    if (sc && sc.isMine && sc.isMine()) return goHome();   // «Ваша сфера» открыта с главного экрана
     if (sc && sc.back && sc.back()) return;            // шаг назад внутри сцены
     closeScene();
   });
   // домик: из любой точки сцены — на главный экран
   $("#sceneHome").addEventListener("click", goHome);
+  $("#navMine").addEventListener("click", openMine);
+  $("#navMineM").addEventListener("click", openMine);
   // ВРЕМЕННО: «Пропустить анимацию» — видна, пока идёт анимация, которую можно пропустить
   const skipBtn = $("#skipAnim");
   skipBtn.addEventListener("click", () => {

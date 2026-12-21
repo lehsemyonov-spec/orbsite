@@ -14,6 +14,7 @@
   const HAND = { x: 0.5, y: 0.8, w: 0.3, h: 0.42 };     // зона клика по руке
   const IMPACT = { x: 0.57, y: 0.46 };                  // точка удара, доли экрана
   const DIVE_ZOOM = 7;          // во сколько раз камера приближается к сфере при погружении
+  const DIVE_LEAD = 1.1;        // с: погружение начинается за столько до конца броска — сфера ещё летит
   const STAGE_INSET = 14;       // px: запас сцены под тряску (см. .stage в CSS)
 
   // Тайминги удара, с
@@ -123,7 +124,10 @@
   let driftRaf = 0;
   function driftLoop() {
     applyDrift(driftAt(throwV.currentTime, throwDur()));
-    if (state === "throwing") driftRaf = requestAnimationFrame(driftLoop);
+    if (state !== "throwing") return;
+    // камера начинает погружаться, пока сфера ещё летит на зрителя
+    if (throwV.duration && throwV.currentTime >= throwV.duration - DIVE_LEAD) return impact();
+    driftRaf = requestAnimationFrame(driftLoop);
   }
 
   // ---------- Ожидание кадра петли ----------
@@ -197,7 +201,6 @@
   async function impact() {
     setState("impact");
     cancelAnimationFrame(driftRaf);
-    applyDrift(driftAt(99, throwDur()));
     sizeFx();
     const W = fx.clientWidth, H = fx.clientHeight;
     const narrow = W < 760 || W / H < 0.8;
@@ -207,22 +210,25 @@
     bloom.style.setProperty("--fy", P.y + "px");
     fxs.black = 0; fxs.grow = 0; fxs.jolt = 1;
 
-    const tl = gsap.timeline({ delay: T.freeze });
+    // бросок ещё идёт (погружение начинается в полёте) — стоп-кадра нет
+    const flying = !throwV.ended && !throwV.paused;
+    const tl = gsap.timeline({ delay: flying ? 0 : T.freeze });
     // 0. камера погружается в сферу: максимальное приближение к точке удара,
-    //    кадр разгорается и расплывается к пику
-    const base = driftAt(99, throwDur());
+    //    кадр разгорается и расплывается к пику; уход сферы по касательной продолжается под зумом
     // приближение экспоненциальное (z = ZOOM^p): полёт внутрь ощущается ровным и ускоряется к концу
     const dive = { p: 0 };
     tl.to(dive, {
       p: 1, duration: T.dive, ease: "power1.in",
       onUpdate: () => {
         const q = dive.p * dive.p;
-        applyDrift(zoomAbout(base, Math.pow(DIVE_ZOOM, dive.p), P));
+        applyDrift(zoomAbout(driftAt(throwV.currentTime, throwDur()), Math.pow(DIVE_ZOOM, dive.p), P));
         throwV.style.filter = `blur(${(9 * q).toFixed(2)}px) brightness(${(1 + 0.9 * q).toFixed(3)}) saturate(${(1 + 0.35 * q).toFixed(3)})`;
       },
     }, 0);
     // 1. на пике погружения свет сферы разливается из точки удара на весь экран + тряска
     const t1 = T.dive * 0.78;
+    // зерно лежит на ролике до самой вспышки и гаснет вместе с ней
+    tl.add(() => (body.dataset.grain = "off"), t1 - 0.15);
     tl.fromTo(bloom, { opacity: 0, scale: 0.35 }, { opacity: 1, scale: 3.4, duration: T.bloom, ease: "power2.in" }, t1)
       .fromTo(flash, { opacity: 0 }, { opacity: 1, duration: T.bloom * 0.7, ease: "power1.in" }, t1 + T.bloom * 0.45)
       .to(stage, { keyframes: shakeKeys(12, 0.42), ease: "none" }, t1 + 0.02);
@@ -282,7 +288,7 @@
     clearFx();
     gsap.to(finalEl, {
       autoAlpha: 0, duration: 0.6, ease: "power1.inOut",
-      onComplete: () => { finalEl.hidden = true; stopSnow(); setState("hero"); },
+      onComplete: () => { finalEl.hidden = true; stopSnow(); delete body.dataset.grain; setState("hero"); },
     });
   }
 
@@ -461,9 +467,10 @@
       ctx.clearRect(0, 0, fx.width, fx.height);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       let alive = 0;
+      n.blurLeft = n.blurBudget;
       for (const s of n.shards) {
         const tt = Math.max(0, t - s.delay);
-        if (mode === "burst") { if (drawBurstShard(s, tt, g)) alive++; continue; }
+        if (mode === "burst") { if (drawBurstShard(s, tt, g, n)) alive++; continue; }
         const x = s.cx + s.vx * tt;
         const y = s.cy + s.vy * tt + 0.5 * g * tt * tt;
         if (y - s.rad > H) continue;
@@ -488,7 +495,7 @@
         if (tt < 0.12) { ctx.strokeStyle = "rgba(0,0,0,1)"; ctx.lineWidth = 0.6; ctx.stroke(); }
         ctx.restore();
       }
-      if (mode === "burst") alive += drawSplinters(n, t, g);
+      if (mode === "burst") { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); alive += drawSplinters(n, t, g); }
       ctx.globalAlpha = 1;
       if (alive && t < 3) requestAnimationFrame(frame);
       else { clearFx(); if (onDone) onDone(); }
@@ -623,21 +630,38 @@
       for (const p of poly) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
       const bw = maxx - minx, bh = maxy - miny;
       if (bw < 2 || bh < 2) continue;
-      // кусок кадра рендерим один раз в свой маленький холст: изображение + торец стекла
+      // кусок кадра рендерим один раз в свой маленький холст (с полем M): изображение, радужная кайма
+      // и блик у кромки. Торец стекла рисуется поверх в кадре контуром (s.path) — поэтому картинка
+      // при повороте может чуть «преломиться», сдвинувшись внутри своего контура.
+      const M = 4;
+      // кромки скола — все стороны контура, кроме лежащих на краю экрана (там стекло не ломалось)
+      const onEdge = (a, b) => (a.x < 0.5 && b.x < 0.5) || (a.x > W - 0.5 && b.x > W - 0.5) || (a.y < 0.5 && b.y < 0.5) || (a.y > H - 0.5 && b.y > H - 0.5);
+      const edgePath = (g, dx, dy) => {
+        for (let i = 0; i < poly.length; i++) {
+          const a = poly[i], b = poly[(i + 1) % poly.length];
+          if (onEdge(a, b)) continue;
+          g.moveTo(a.x + dx, a.y + dy); g.lineTo(b.x + dx, b.y + dy);
+        }
+      };
       const img = document.createElement("canvas");
-      img.width = Math.ceil(bw * dpr) + 4; img.height = Math.ceil(bh * dpr) + 4;
+      img.width = Math.ceil((bw + M * 2) * dpr); img.height = Math.ceil((bh + M * 2) * dpr);
       const g = img.getContext("2d");
-      g.setTransform(dpr, 0, 0, dpr, (-minx + 2 / dpr) * dpr, (-miny + 2 / dpr) * dpr);
+      g.setTransform(dpr, 0, 0, dpr, (-minx + M) * dpr, (-miny + M) * dpr);
       g.beginPath();
       poly.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
       g.closePath();
+      g.lineJoin = "round";
       g.save(); g.clip();
       g.drawImage(glassShot, 0, 0, W, H);
-      g.lineJoin = "round";
-      g.strokeStyle = GLASS_EDGE; g.lineWidth = 4.5; g.stroke();                       // толщина стекла на торце
-      g.strokeStyle = "rgba(255, 255, 255, .9)"; g.lineWidth = 1.6; g.stroke();         // блик на кромке
+      g.beginPath(); edgePath(g, 0, 0); g.lineCap = "round";
+      // хроматическая аберрация: тонкая радужная кайма — красная и синяя расходятся на 1–2 px;
+      // перекрытие двух полос уходит под торец
+      g.lineWidth = 7.5;
+      g.translate(1.3, 0.7); g.strokeStyle = "rgba(255, 90, 110, .7)"; g.stroke();
+      g.translate(-2.6, -1.4); g.strokeStyle = "rgba(70, 170, 255, .7)"; g.stroke();
+      g.translate(1.3, 0.7);
+      g.strokeStyle = "rgba(255, 255, 255, .85)"; g.lineWidth = 6.5; g.globalAlpha = 0.35; g.stroke();   // светлая полоса внутри кромки
       g.restore();
-      g.strokeStyle = CRACK_INK; g.lineWidth = 0.9; g.stroke();                          // сама линия скола
       const cx = poly.reduce((a, p) => a + p.x, 0) / poly.length;
       const cy = poly.reduce((a, p) => a + p.y, 0) / poly.length;
       const dist = Math.hypot(cx - P.x, cy - P.y);
@@ -657,9 +681,12 @@
       const path = new Path2D();
       rel.forEach((q, i) => (i ? path.lineTo(q.x, q.y) : path.moveTo(q.x, q.y)));
       path.closePath();
+      const edge = new Path2D();
+      edgePath(edge, -cx, -cy);
       shards.push({
-        img, ox: minx - cx - 2 / dpr, oy: miny - cy - 2 / dpr, iw: img.width / dpr, ih: img.height / dpr,
-        rel, path, dark, shineG,
+        img, ox: minx - cx - M, oy: miny - cy - M, iw: img.width / dpr, ih: img.height / dpr,
+        area: (bw + M * 2) * (bh + M * 2),
+        rel, path, edge, dark, shineG,
         cx, cy, rad: Math.max(bw, bh), bw, bh,
         dx: Math.cos(dir), dy: Math.sin(dir),
         v: rnd(260, 620) * (0.45 + dist / far),               // в стороны: дальние от центра быстрее
@@ -680,33 +707,74 @@
         w: rnd(-14, 14), tw: rnd(10, 26), life: rnd(0.45, 0.85), dark: Math.random() < 0.3,
       };
     });
-    return { W, H, P, shards, splinters, crack, shot, far, mode: "burst" };
+    // размытие движения: у быстрых и крупных (близких) кусков 1–2 полупрозрачные копии по следу
+    const blur = narrow ? 1 : 2;
+    // бюджет копий размытия на кадр — в долях площади экрана (на телефоне меньше)
+    const blurBudget = W * H * (narrow ? 0.25 : 0.5);
+    return { W, H, P, shards, splinters, crack, shot, far, blur, blurBudget, blurLeft: 0, mode: "burst" };
+  }
+
+  // положение осколка в момент tt: позиция, поворот, масштаб с 3D-сжатием, прозрачность
+  function burstPose(s, tt, g, o) {
+    const p = tt / BURST_T;
+    const sc = 1 + s.vz * (tt * 0.8 + tt * tt * 1.3);          // растёт: летит на зрителя (до ~4×)
+    const spread = s.v * tt * (0.55 + 0.45 * sc);
+    o.x = s.cx + s.dx * spread;
+    o.y = s.cy + s.dy * spread + 0.5 * g * tt * tt;
+    o.ax = s.wx * tt; o.ay = s.wy * tt;
+    o.kx = Math.cos(o.ay); o.ky = Math.cos(o.ax);              // 3D-поворот вокруг осей X и Y
+    o.r = s.wz * tt; o.sc = sc;
+    o.a = p < 0.5 ? 1 : 1 - Math.pow((p - 0.5) / 0.5, 1.6);
+    return o;
+  }
+  const poseA = {}, poseB = {};
+  const BLUR_DT = 1 / 90;       // с: шаг копий размытия по следу
+  function placeShard(o) {
+    const c = Math.cos(o.r), sn = Math.sin(o.r);
+    const sx = o.sc * (Math.abs(o.kx) < 0.04 ? 0.04 : o.kx), sy = o.sc * (Math.abs(o.ky) < 0.04 ? 0.04 : o.ky);
+    ctx.setTransform(dpr * c * sx, dpr * sn * sx, -dpr * sn * sy, dpr * c * sy, dpr * o.x, dpr * o.y);
   }
 
   // один осколок в полёте; false — улетел/погас
-  function drawBurstShard(s, tt, g) {
-    const p = tt / BURST_T;
-    if (p >= 1) return false;
-    const sc = 1 + s.vz * (tt * 0.8 + tt * tt * 1.3);          // растёт: летит на зрителя (до ~4×)
-    const spread = s.v * tt * (0.55 + 0.45 * sc);
-    const x = s.cx + s.dx * spread;
-    const y = s.cy + s.dy * spread + 0.5 * g * tt * tt;
-    const ax = s.wx * tt, ay = s.wy * tt;
-    const kx = Math.cos(ay), ky = Math.cos(ax);                // 3D-поворот вокруг осей X и Y
-    const a = p < 0.5 ? 1 : 1 - Math.pow((p - 0.5) / 0.5, 1.6);
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.translate(x, y);
-    ctx.rotate(s.wz * tt);
-    ctx.scale(sc * (Math.abs(kx) < 0.04 ? 0.04 : kx), sc * (Math.abs(ky) < 0.04 ? 0.04 : ky));
-    ctx.drawImage(s.img, s.ox, s.oy, s.iw, s.ih);
+  function drawBurstShard(s, tt, g, n) {
+    if (tt / BURST_T >= 1) return false;
+    const o = burstPose(s, tt, g, poseA);
+    // размытие движения: смещение за кадр на экране, с учётом роста (близкие куски «смазаны» сильнее).
+    // Копии дорогие по заливке — их общая площадь на кадр ограничена бюджетом
+    if (n.blur && tt > BLUR_DT * 2) {
+      const q = burstPose(s, tt - BLUR_DT, g, poseB);
+      const move = Math.hypot(o.x - q.x, o.y - q.y) + (o.sc - q.sc) * s.rad * 0.5;
+      const area = s.area * o.sc * o.sc * Math.max(0.05, Math.abs(o.kx * o.ky));
+      const copies = Math.min(n.blur, Math.floor(n.blurLeft / area));
+      if (move > 9 && copies > 0) {
+        n.blurLeft -= area * copies;
+        const k = Math.min(1, (move - 9) / 18);
+        for (let i = copies; i >= 1; i--) {
+          burstPose(s, tt - BLUR_DT * i * 1.6, g, poseB);
+          placeShard(poseB);
+          ctx.globalAlpha = o.a * k * (i === 1 ? 0.34 : 0.18);
+          ctx.drawImage(s.img, s.ox, s.oy, s.iw, s.ih);
+        }
+      }
+    }
+    placeShard(o);
+    ctx.globalAlpha = o.a;
+    // преломление: при повороте картинка чуть сдвигается внутри контура (до ~2 px), торец — на месте
+    const rx = Math.sin(o.ay) * 2, ry = Math.sin(o.ax) * 2;
+    ctx.drawImage(s.img, s.ox + rx, s.oy + ry, s.iw, s.ih);
+    // торец стекла по контуру (закрывает сдвиг картинки); проявляется, пока куски расходятся
+    ctx.globalAlpha = o.a * Math.min(1, tt / 0.1);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = GLASS_EDGE; ctx.lineWidth = 3.6; ctx.stroke(s.edge);
+    ctx.strokeStyle = CRACK_INK; ctx.lineWidth = 0.8; ctx.stroke(s.edge);
+    ctx.globalAlpha = o.a;
     // грань, повёрнутая от экрана, отражает тёмное окружение (градиент), а под определённым углом
     // ловит короткий блик — сила обоих зависит от поворота
-    const tilt = 1 - Math.abs(kx * ky);
-    const shine = Math.pow(Math.abs(Math.sin(ax * 0.9 + ay * 0.7 + s.refl)), 6);
-    if (a * tilt > 0.05) { ctx.globalAlpha = a * Math.min(1, tilt); ctx.fillStyle = s.dark; ctx.fill(s.path); }
-    if (a * shine > 0.05) { ctx.globalAlpha = a * shine; ctx.fillStyle = s.shineG; ctx.fill(s.path); }
-    ctx.restore();
+    const tilt = 1 - Math.abs(o.kx * o.ky);
+    const shine = Math.pow(Math.abs(Math.sin(o.ax * 0.9 + o.ay * 0.7 + s.refl)), 6);
+    if (o.a * tilt > 0.05) { ctx.globalAlpha = o.a * Math.min(1, tilt); ctx.fillStyle = s.dark; ctx.fill(s.path); }
+    if (o.a * shine > 0.05) { ctx.globalAlpha = o.a * shine; ctx.fillStyle = s.shineG; ctx.fill(s.path); }
     return true;
   }
 
@@ -749,23 +817,23 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  // подготовка заранее (тяжёлая часть: трещины и куски) — пока на экране ещё держится тот же кадр
-  function prepareShatter(shot) {
+  // подготовка заранее (тяжёлая часть: трещины и куски) — пока на экране ещё держится тот же кадр.
+  // P — точка удара на экране (по умолчанию центр)
+  function prepareShatter(shot, P) {
     sizeFx();
     const W = fx.clientWidth, H = fx.clientHeight;
-    return buildShatter(W, H, { x: W / 2, y: H / 2 }, shot);
+    return buildShatter(W, H, P || { x: W / 2, y: H / 2 }, shot);
   }
-  // запуск: трещины (0,15 с) → осколки и крошка летят (≈0,95 с)
+  // запуск: трещины расходятся (CRACK_T) → экран держится треснувшим (CRACK_HOLD) → куски летят (≈0,95 с)
+  const CRACK_T = 0.15, CRACK_HOLD = 0.12;
   function shatterScreen(prepared, onDone) {
     const n = prepared;
     net = n;
     const k = { p: 0 };
     drawBurstCracks(n, 0);
-    gsap.to(k, {
-      p: 1, duration: 0.15, ease: "power2.out",
-      onUpdate: () => { if (net === n) drawBurstCracks(n, k.p); },
-      onComplete: () => { if (net === n) flyShards(n, "burst", onDone); },
-    });
+    gsap.timeline()
+      .to(k, { p: 1, duration: CRACK_T, ease: "power2.out", onUpdate: () => { if (net === n) drawBurstCracks(n, k.p); } })
+      .add(() => { if (net === n) flyShards(n, "burst", onDone); }, CRACK_T + CRACK_HOLD);
     return n;
   }
 
@@ -1020,18 +1088,32 @@
       node.stop(stopAt);
       node.onended = () => node.disconnect();
     }
-    function glass() {
+    // burstAt — через сколько секунд после трещины куски разлетаются (звон синхронен с полётом)
+    function glass(burstAt = 0) {
       if (!ac) return;
-      const t = ac.currentTime;
+      const t0c = ac.currentTime;
+      const t = t0c + burstAt;
       if (glassBuf) {
         const b = ac.createBufferSource();
         b.buffer = glassBuf;
         b.connect(master);
-        oneShot(b, t, t + glassBuf.duration + 0.05);
+        oneShot(b, t0c, t0c + glassBuf.duration + 0.05);
         return;
       }
       if (!GLASS_SYNTH) return;
-      // синтез: хлёсткий удар высокого шума + несколько звенящих осколков с быстрым затуханием
+      // синтез. Трещина: короткий сухой щелчок в момент удара
+      const c = ac.createBufferSource();
+      c.buffer = getNoiseBuf();
+      const bp = ac.createBiquadFilter();
+      bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 0.8;
+      const cg = ac.createGain();
+      cg.gain.setValueAtTime(0.0001, t0c);
+      cg.gain.exponentialRampToValueAtTime(0.9, t0c + 0.002);
+      cg.gain.exponentialRampToValueAtTime(0.0001, t0c + 0.09);
+      c.connect(bp); bp.connect(cg); cg.connect(master);
+      c.onended = () => { c.disconnect(); bp.disconnect(); cg.disconnect(); };
+      c.start(t0c, rnd(0, 1.5)); c.stop(t0c + 0.12);
+      // разлёт: хлёсткий удар высокого шума + несколько звенящих осколков с быстрым затуханием
       const n = ac.createBufferSource();
       n.buffer = getNoiseBuf();
       const hp = ac.createBiquadFilter();
@@ -1076,35 +1158,161 @@
 
   // ---------- Белый шум (аналоговый «снег») на canvas ----------
   // Монохромные зёрна ~2 css-px, горизонтальные полосы яркости ползут вниз (вертикальная прокрутка),
-  // обновление 30 раз/с. density: 1 — сплошной шум, 0 — пиксели исчезли (за ним проявляется кадр).
+  // лёгкое мерцание яркости, обновление 30 раз/с. Строки развёртки и виньетка — слой .scene__crt.
+  // «Ловля сигнала» (tv.sig, см. signalScript): сквозь шум на 1–3 кадра проскакивают полосы
+  // с кадром города (там пиксели прозрачны — под шумом играет видео), строки рвутся по горизонтали,
+  // картинка изредка прыгает по вертикали, бывают короткие чёрные вспышки; в шуме проступает
+  // бледный монохромный «призрак» кадра. В конце полос всё больше — и шум уходит.
   const noiseCanvas = $("#noise");
+  const crt = $("#crt");
+  const noiseLayers = [noiseCanvas, crt];
   const nctx = noiseCanvas.getContext("2d");
-  const tv = { density: 1, raf: 0, img: null, u32: null, w: 0, h: 0, seed: 0x9e3779b9, t0: 0, last: 0 };
+  const TV_FPS = 30;
+  // Шум берётся из заранее посчитанных таблиц: одна случайная последовательность, умноженная на
+  // TV_LV уровней яркости. Строка кадра — копия куска таблицы со случайного места (быстро, без
+  // попиксельного расчёта); повтор на глаз незаметен.
+  const TV_TL = 1 << 14, TV_LV = 33, TV_MMAX = 1.6;
+  let tvBase = null, tvTables = null;
+  function warmTv() {
+    if (tvTables) return;
+    tvBase = new Uint8Array(TV_TL);
+    for (let i = 0; i < TV_TL; i++) tvBase[i] = (Math.random() * 256) | 0;
+    tvTables = [];
+    for (let l = 0; l < TV_LV; l++) {
+      const m = (l / (TV_LV - 1)) * TV_MMAX, t = new Uint32Array(TV_TL);
+      for (let i = 0; i < TV_TL; i++) { const v = Math.min(255, (tvBase[i] * m) | 0); t[i] = (0xff000000 | (v << 16) | (v << 8) | v) >>> 0; }
+      tvTables.push(t);
+    }
+  }
+  const tv = { raf: 0, img: null, u32: null, w: 0, h: 0, seed: 0x9e3779b9, t0: 0, last: 0,
+    sig: null, src: null, gc: null, gctx: null, lum: null, gw: 0, gh: 0, clear: null, shift: null };
+
+  // сценарий ловли сигнала (секунды от начала шума): from — когда сигнал начинает пробиваться, len — сколько
+  function signalScript(from, len, light) {
+    const catches = [];
+    const n = 3 + Math.floor(Math.random() * 3);                 // 3–5 проскоков
+    for (let i = 0; i < n; i++) {
+      const k = n > 1 ? i / (n - 1) : 1;                          // ближе к концу — больше полос и дольше
+      const at = from + len * (0.05 + 0.7 * Math.pow((i + rnd(0.15, 0.85)) / n, 0.9));
+      const frames = Math.min(3, 1 + Math.round(k * 2 + rnd(-0.3, 0.3)));
+      const bands = Array.from({ length: 1 + Math.round(k * 2.2 + rnd(0, 0.8)) }, () => ({
+        y: rnd(0.02, 0.92), h: (0.04 + 0.16 * k) * rnd(0.6, 1.25),
+      }));
+      catches.push({ at, end: at + frames / TV_FPS + 0.004, bands });
+    }
+    const blacks = Array.from({ length: 1 + Math.round(Math.random()) }, () => {   // 1–2 чёрные вспышки
+      const at = from + len * rnd(0.12, 0.62);
+      return { at, end: at + (1 + Math.round(Math.random())) / TV_FPS + 0.004 };
+    });
+    const jumps = Array.from({ length: 2 + Math.round(Math.random()) }, () => {    // редкие скачки по вертикали
+      const at = from - 0.3 + (len * 0.8 + 0.3) * Math.random();
+      return { at, end: at + (1 + Math.round(Math.random())) / TV_FPS + 0.004, dy: (Math.random() < 0.5 ? -1 : 1) * rnd(0.06, 0.28) };
+    });
+    return { from, len, lock: from + len * 0.8, end: from + len, catches, blacks, jumps, ghost: light ? 0 : 0.3 };
+  }
+  const within = (list, t) => list.find((e) => t >= e.at && t < e.end);
+
+  // бледный монохромный кадр источника (город) в разрешении ¼ — «призрак» сигнала в шуме
+  function sampleGhost() {
+    const v = tv.src;
+    if (!v || v.readyState < 2) return false;
+    const { gw, gh } = tv;
+    const vw = v.videoWidth || 1, vh = v.videoHeight || 1, k = Math.max(gw / vw, gh / vh);
+    const [px, py] = focusOf(v);
+    try {
+      tv.gctx.drawImage(v, (gw - vw * k) * px, (gh - vh * k) * py, vw * k, vh * k);
+      const d = tv.gctx.getImageData(0, 0, gw, gh).data;
+      for (let i = 0, j = 0; i < tv.lum.length; i++, j += 4) tv.lum[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+      return true;
+    } catch (e) { return false; }
+  }
+
   function drawTv(t) {
-    const { w, h, u32 } = tv;
+    const { w, h, u32, clear, shift, sig } = tv;
     let x32 = tv.seed;
-    const dens = tv.density * 255;
+    const rand = () => { x32 ^= x32 << 13; x32 ^= x32 >>> 17; x32 ^= x32 << 5; return (x32 >>> 0) / 4294967296; };
+    // --- состояние сигнала в этот кадр
+    let gs = 0, jump = 0, black = false, lockL = 0, cat = null;
+    if (sig) {
+      const p = Math.min(1, Math.max(0, (t - sig.from) / sig.len));
+      gs = sig.ghost * p * p * (3 - 2 * p);
+      const j = within(sig.jumps, t); if (j) jump = Math.round(j.dy * h);
+      black = !!within(sig.blacks, t);
+      cat = black ? null : within(sig.catches, t);
+      if (t >= sig.lock) lockL = Math.min(1, (t - sig.lock) / (sig.end - sig.lock));
+    }
+    const ghost = gs > 0.01 && !black && sampleGhost();
+    // --- какие строки «поймали» кадр (прозрачны) и сдвиги строк (срывы синхронизации)
+    clear.fill(0);
+    shift.fill(0);
+    if (cat) for (const b of cat.bands) {
+      const y0 = Math.round((b.y * h + jump) % h), y1 = y0 + Math.max(2, Math.round(b.h * h));
+      const dx = Math.round(rnd(-0.06, 0.06) * w);             // полоса сорвана вбок целиком
+      for (let y = Math.max(0, y0); y < Math.min(h, y1); y++) { clear[y] = 1; shift[y] = dx + Math.round(rand() * 3); }
+    }
+    if (lockL > 0) {
+      // захват сигнала: полосы ширятся и сливаются, пока шум не уйдёт совсем
+      const blk = Math.max(3, Math.round(h * 0.035)), ph = Math.floor(t * TV_FPS);
+      for (let y = 0; y < h; y++) {
+        const r = hash2(Math.floor((y + jump) / blk) * 7.1, ph * 3.3);
+        if (r < lockL * 1.15) { clear[y] = 1; if (!shift[y] && r > lockL * 0.8) shift[y] = Math.round((rand() - 0.5) * w * 0.08); }
+      }
+    }
+    if (sig && t > sig.from - 0.4 && !black) {
+      // срывы синхронизации: 1–2 пачки соседних строк уезжают вбок на кадр
+      const k = rand() < 0.55 ? 1 + (rand() < 0.4 ? 1 : 0) : 0;
+      for (let i = 0; i < k; i++) {
+        const y0 = Math.floor(rand() * h), hh = 1 + Math.floor(rand() * h * 0.05), dx = Math.round((rand() - 0.5) * w * 0.12);
+        for (let y = y0; y < Math.min(h, y0 + hh); y++) shift[y] += dx;
+      }
+    }
+    // --- мерцание общей яркости и ползущие полосы
+    const flick = (black ? 0.07 : 1) * (0.94 + 0.07 * rand() + 0.025 * Math.sin(t * 43.98));
     const band = (((t * 0.34) % 1.35) - 0.2) * h;            // светлая полоса сверху вниз
     const dark = (((t * 0.34 + 0.55) % 1.35) - 0.2) * h;     // и тёмная следом
+    const { gw, gh, lum } = tv;
+    const gn = 1 - gs * 0.85;
     for (let y = 0; y < h; y++) {
-      const yy = y / h;
+      const yj = (y + jump + h) % h, yy = yj / h;
       let m = 0.8 + 0.12 * Math.sin((yy * 4 + t * 0.9) * 6.2832) + 0.05 * Math.sin((yy * 31 - t * 3) * 6.2832);
-      const b1 = (y - band) / (h * 0.055), b2 = (y - dark) / (h * 0.035);
-      m += 0.32 * Math.exp(-b1 * b1) - 0.28 * Math.exp(-b2 * b2);
-      const row = y * w;
+      const b1 = (yj - band) / (h * 0.055), b2 = (yj - dark) / (h * 0.035);
+      m = (m + 0.32 * Math.exp(-b1 * b1) - 0.28 * Math.exp(-b2 * b2)) * flick;
+      const row = y * w, dx = shift[y];
+      const gRow = ghost ? Math.min(gh - 1, (yj * gh / h) | 0) * gw : 0;
+      if (clear[y]) {
+        // строка с кадром: прозрачна; там, куда её сорвало вбок, остаётся шум; кромка полосы чуть светлее
+        const edge = (y > 0 && !clear[y - 1]) || (y < h - 1 && !clear[y + 1]);
+        for (let x = 0; x < w; x++) {
+          const xs = x - dx;
+          if (xs >= 0 && xs < w && !edge) { u32[row + x] = 0; continue; }
+          const r = rand();
+          let v = ((r * 255) * m * (edge ? 1.25 : 1)) | 0; if (v > 255) v = 255;
+          u32[row + x] = (edge ? 0x9a000000 : 0xff000000) | (v << 16) | (v << 8) | v;
+        }
+        continue;
+      }
+      const off = (rand() * (TV_TL - w)) | 0;
+      if (!ghost) {
+        const l = Math.round((m < 0 ? 0 : m > TV_MMAX ? TV_MMAX : m) / TV_MMAX * (TV_LV - 1));
+        u32.set(tvTables[l].subarray(off, off + w), row);
+        continue;
+      }
+      // с «призраком» кадра — попиксельно (только на десктопе и только пока ловится сигнал)
+      const gk = gs * 1.25;
       for (let x = 0; x < w; x++) {
-        x32 ^= x32 << 13; x32 ^= x32 >>> 17; x32 ^= x32 << 5;
-        let v = ((x32 >>> 24) * m) | 0;
+        let xs = x - dx; xs = xs < 0 ? xs + w : xs >= w ? xs - w : xs;
+        let v = ((tvBase[off + x] * gn + lum[gRow + ((xs * gw / w) | 0)] * gk) * m) | 0;
         if (v > 255) v = 255; else if (v < 0) v = 0;
-        const a = ((x32 >>> 8) & 255) < dens ? 0xff000000 : 0;
-        u32[row + x] = (a | (v << 16) | (v << 8) | v) >>> 0;
+        u32[row + x] = (0xff000000 | (v << 16) | (v << 8) | v) >>> 0;
       }
     }
     tv.seed = x32;
     nctx.putImageData(tv.img, 0, 0);
   }
-  function startTvNoise() {
+  // sig — сценарий ловли сигнала (signalScript), src — видео, которое «ловится» (необязательно)
+  function startTvNoise(sig, src) {
     stopTvNoise();
+    warmTv();
     const W = noiseCanvas.clientWidth || window.innerWidth, H = noiseCanvas.clientHeight || window.innerHeight;
     tv.w = Math.max(120, Math.min(720, Math.round(W / 2)));
     tv.h = Math.max(120, Math.round(tv.w * H / W));
@@ -1112,12 +1320,22 @@
     noiseCanvas.height = tv.h;
     tv.img = nctx.createImageData(tv.w, tv.h);
     tv.u32 = new Uint32Array(tv.img.data.buffer);
-    tv.density = 1;
+    tv.clear = new Uint8Array(tv.h);
+    tv.shift = new Int16Array(tv.h);
+    tv.sig = sig || null;
+    tv.src = src || null;
+    tv.gw = tv.w >> 1; tv.gh = tv.h >> 1;
+    tv.lum = new Uint8Array(tv.gw * tv.gh);
+    if (!tv.gc) {
+      tv.gc = document.createElement("canvas");
+      tv.gctx = tv.gc.getContext("2d", { willReadFrequently: true });
+    }
+    tv.gc.width = tv.gw; tv.gc.height = tv.gh;
     tv.t0 = tv.last = performance.now();
     drawTv(0);                                            // первый кадр сразу — без пустого кадра
     const step = (now) => {
       tv.raf = requestAnimationFrame(step);
-      if (now - tv.last < 1000 / 30 - 2) return;
+      if (now - tv.last < 1000 / TV_FPS - 2) return;
       tv.last = now;
       drawTv((now - tv.t0) / 1000);
     };
@@ -1126,7 +1344,8 @@
   function stopTvNoise() {
     cancelAnimationFrame(tv.raf);
     tv.raf = 0;
-    tv.img = tv.u32 = null;                               // буфер кадра отпускаем
+    tv.img = tv.u32 = tv.lum = tv.clear = tv.shift = null;   // буферы кадра отпускаем
+    tv.sig = tv.src = null;
     nctx.clearRect(0, 0, noiseCanvas.width, noiseCanvas.height);
   }
 
@@ -1217,6 +1436,7 @@
   const NOISE_HOLD = 2.0;   // с: сколько держится белый шум от удара
   const NOISE_FADE = 2.2;   // с: шум постепенно редеет, бледнеет и проявляет город
   const UFO_X = 0.37;       // где по ширине кадра НЛО и его ствол (доля кадра)
+  const GUN = { x: 0.42, y: 0.56 };   // куда пришёл выстрел: у ствола НЛО (доли кадра ролика)
   scenes.create = (() => {
     let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, cityLive = false, prepared = null;
     const WHITE_FROM = 6.0;   // с: с этого момента кадр ролика ровный белый до конца (0,7 с)
@@ -1226,6 +1446,7 @@
       ufoV = sceneVideo("scene__video--ufo", "ufo-attack", false);
       ufoV.addEventListener("ended", onUfoEnd);
       ufoV.addEventListener("timeupdate", onUfoTime);
+      setTimeout(warmTv, 400);                    // таблицы шума — заранее, пока открыто меню
     }
     function start() {
       preload();
@@ -1233,7 +1454,7 @@
       cityLive = false;
       prepared = null;
       [ufoV, cityV].forEach((v) => { gsap.killTweensOf(v); gsap.set(v, { opacity: 0 }); v.style.objectPosition = ""; v.currentTime = 0; });
-      gsap.set(noiseCanvas, { opacity: 0 });
+      gsap.set(noiseLayers, { opacity: 0 });
       sound.mediaVolume(ufoV, 1);
       sound.mediaVolume(cityV, 0);
       if (reduceMQ.matches) {
@@ -1270,34 +1491,45 @@
     // пока держится белый кадр, заранее готовим разбитое стекло — в момент удара без заминки
     function onUfoTime() {
       if (prepared || state !== "scene" || activeScene !== "create" || ufoV.currentTime < WHITE_FROM + 0.05) return;
-      prepared = prepareShatter(snapshotCover(ufoV));
+      prepared = prepareShatter(snapshotCover(ufoV), shotPoint(ufoV));
+    }
+    // точка удара на экране: ствол НЛО с учётом кадрирования (cover + object-position, в т.ч. панорамы)
+    function shotPoint(v) {
+      const W = fx.clientWidth || window.innerWidth, H = fx.clientHeight || window.innerHeight;
+      const vw = v.videoWidth || 1344, vh = v.videoHeight || 768, k = Math.max(W / vw, H / vh);
+      const [px, py] = focusOf(v);
+      const x = (W - vw * k) * px + GUN.x * vw * k, y = (H - vh * k) * py + GUN.y * vh * k;
+      // у самого края трещинам некуда расходиться — держим точку в средней части экрана
+      return { x: Math.min(W * 0.82, Math.max(W * 0.18, x)), y: Math.min(H * 0.8, Math.max(H * 0.2, y)) };
     }
     function onUfoEnd() {
       if (state !== "scene" || activeScene !== "create") return;
       const my = run;
       // куски последнего белого кадра полетят на зрителя (готовы заранее; если нет — готовим сейчас)
-      const shatter = prepared || prepareShatter(snapshotCover(ufoV));
+      const shatter = prepared || prepareShatter(snapshotCover(ufoV), shotPoint(ufoV));
       prepared = null;
       // за осколками сразу белый шум (картинка и звук), НЛО убираем в тот же кадр
-      startTvNoise();
+      // шум с ловлей сигнала города (на телефоне — без «призрака» кадра в шуме)
+      startTvNoise(signalScript(NOISE_HOLD, NOISE_FADE, window.innerWidth < 760), cityV);
       gsap.set(noiseCanvas, { opacity: 1 });
       tvSound = sound.noise(0.22, 0.03);
-      sound.glass();
+      sound.glass(CRACK_T + CRACK_HOLD);
       shatterScreen(shatter);
       gsap.set(ufoV, { opacity: 0 });
       sound.mediaVolume(ufoV, 0, 0.05);
       gsap.fromTo([sceneStage, fx], { x: 0, y: 0 }, { keyframes: shakeKeys(10, 0.2, 6), ease: "none" });
       tl = gsap.timeline()
+        // кинескоп (строки и виньетка) проявляется, когда осколки улетели — в полёте он не виден
+        .to(crt, { opacity: 1, duration: 0.3, ease: "power1.out" }, CRACK_T + CRACK_HOLD + BURST_T)
         // город уже играет под шумом (тихо), чтобы к проявлению кадры шли без рывка
         .add(() => { cityLive = true; cityV.currentTime = 0; tryPlay(cityV); gsap.set(cityV, { opacity: 1 }); }, NOISE_HOLD - 0.5)
         .add(() => { if (tvSound) tvSound.fade(0, NOISE_FADE, true); sound.mediaVolume(cityV, 1, NOISE_FADE * 0.8); }, NOISE_HOLD)
-        // шум редеет постепенно (S-кривая) и одновременно бледнеет — без резкого исчезновения
-        .fromTo(tv, { density: 1 }, { density: 0.12, duration: NOISE_FADE, ease: "sine.inOut" }, NOISE_HOLD)
-        .fromTo(noiseCanvas, { opacity: 1 }, { opacity: 0, duration: NOISE_FADE * 0.7, ease: "sine.inOut" }, NOISE_HOLD + NOISE_FADE * 0.3)
+        // сигнал ловится сам (сценарий в drawTv); в конце, пока полосы сливаются, шум и кинескоп бледнеют
+        .fromTo(noiseLayers, { opacity: 1 }, { opacity: 0, duration: NOISE_FADE * 0.3, ease: "sine.in" }, NOISE_HOLD + NOISE_FADE * 0.72)
         .add(() => {
           if (run !== my) return;
           stopTvNoise();
-          gsap.set(noiseCanvas, { opacity: 0 });
+          gsap.set(noiseLayers, { opacity: 0 });
           if (tvSound) { tvSound.stop(0.05); tvSound = null; }
           setState("scene-ready");
           sceneBack.focus({ preventScroll: true });
@@ -1314,7 +1546,7 @@
       prepared = null;
       if (tl) { tl.kill(); tl = null; }
       stopTvNoise();
-      gsap.set(noiseCanvas, { opacity: 0 });
+      gsap.set(noiseLayers, { opacity: 0 });
       if (tvSound) { tvSound.stop(0.05); tvSound = null; }
       cityLive = false;
       if (net && net.mode === "burst") clearFx();

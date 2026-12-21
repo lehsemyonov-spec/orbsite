@@ -30,12 +30,16 @@ const SEAM_COLD = new THREE.Color("#8fd0ff");
 const SEAM_WARM = new THREE.Color("#ffc46e");
 
 const TH = 0.055;                 // толщина стенки осколка (радиус сферы — 1)
+// видеооткрытка: длительность, оборот сферы, начало вспышки (с) и размер кадра
+const CARD = { len: 10, turn: 8.4, flash: 8.6, w: 1280, h: 720 };
+const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+const fileSafe = (s) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 40).trim();
 const LIMIT_PHOTO = 15 * 1024 * 1024;
 const LIMIT_VIDEO_S = 60;
 
 const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
 
-export function createBuilder({ video, reduced }) {
+export function createBuilder({ video, reduced, audio }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -503,8 +507,23 @@ export function createBuilder({ video, reduced }) {
     innerGlow.material.uniforms.uK.value = glass.warm * 0.5 * (0.93 + 0.07 * Math.sin(t * 2.1));
     halo.material.opacity = Math.max(dust.p * 0.18, glass.k * 0.22) + glass.warm * 0.55;
     halo.material.color.copy(RIM_COLD).lerp(RIM_WARM, glass.warm);
+    // запись открытки: полный оборот (сначала текст, потом воспоминание), в конце — яркая вспышка
+    let rt = 0, fl = 0;
+    if (rec && rec.t0) {
+      rt = (now - rec.t0) / 1000;
+      const p = Math.min(1, rt / CARD.turn);
+      spin = rec.spin0 + Math.PI * 2 * (0.5 - 0.5 * Math.cos(Math.PI * p));
+      tilt = 0.07 * Math.sin(rt * 0.8);
+      fl = rt < CARD.flash ? 0 : rt < CARD.flash + 0.45 ? smooth((rt - CARD.flash) / 0.45) : 1 - smooth((rt - CARD.flash - 0.45) / (CARD.len - CARD.flash - 0.45));
+      innerGlow.material.uniforms.uK.value += fl * 1.7;
+      halo.material.opacity += fl * 1.3;
+      seams.material.uniforms.uFlash.value = fl * 2.4;
+      rec.onProgress(Math.min(1, rt / CARD.len));
+    }
+    halo.scale.setScalar(3.6 * (1 + fl * 0.7));
     // готовая сфера медленно вращается; её можно крутить мышью или пальцем
-    if (level === 3 && glass.warm > 0.98) {
+    if (rec) { /* вращение задаёт запись */ }
+    else if (level === 3 && glass.warm > 0.98) {
       readyT += dt;
       if (!drag) {
         vel += (0.16 - vel) * Math.min(1, dt * 2.2);     // после броска быстро успокаивается к медленному вращению
@@ -522,6 +541,88 @@ export function createBuilder({ video, reduced }) {
     // до готовности сфера чуть покачивается
     world.position.y = level === 3 ? 0 : 0.025 * Math.sin(t * 0.9);
     renderer.render(scene, camera);
+    if (rec) {
+      // второй холст 1280×720: свой фон (та же петля обломков, кадрирование 16:9) и своё окружение
+      const bg = scene.background, env = scene.environment;
+      if (!rec.t0) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
+      scene.background = rec.bg; scene.environment = rec.env;
+      rec.renderer.render(scene, rec.camera);
+      scene.background = bg; scene.environment = env;
+      // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
+      if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); } }
+      else if (rt >= CARD.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
+    }
+  }
+
+  // ---------- видеооткрытка: canvas + MediaRecorder, 10 с, 1280×720 ----------
+  let rec = null, card = null;          // card — готовый файл { blob, name, type }
+  function recorderType() {
+    if (!window.MediaRecorder) return null;
+    // MP4 с H.264 (открывается везде, включая QuickTime и мессенджеры); иначе WebM;
+    // MP4 с другим кодеком (VP9) — только если больше ничего нет
+    const types = ['video/mp4;codecs="avc1.42E01E,mp4a.40.2"', 'video/mp4;codecs="avc1.4D401F,mp4a.40.2"', "video/mp4;codecs=avc1",
+      "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+    return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
+  }
+  function makePostcard(onProgress) {
+    if (card) return Promise.resolve(card);
+    if (rec) return rec.promise;
+    const type = recorderType();
+    if (!gl || !type) return Promise.reject(Object.assign(new Error("rec"), { userText: "Этот браузер не умеет записывать видео." }));
+    const cv = document.createElement("canvas");
+    cv.width = CARD.w; cv.height = CARD.h;
+    let r2;
+    try { r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: false }); } catch (e) { r2 = null; }
+    if (!r2) return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." }));
+    r2.setPixelRatio(1);
+    r2.setSize(CARD.w, CARD.h, false);
+    r2.outputColorSpace = THREE.SRGBColorSpace;
+    r2.toneMapping = THREE.NoToneMapping;
+    const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100);
+    const rr = 225, t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    cam.position.set(0, 0, Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2)));
+    cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - 292, CARD.w, CARD.h);   // сфера по центру, над пульсаром
+    cam.updateProjectionMatrix();
+    const bg = new THREE.VideoTexture(video);
+    bg.colorSpace = THREE.SRGBColorSpace;
+    coverTexture(bg, video, CARD.w / CARD.h);
+    const env = makeEnv(r2);
+    // видео холста + эмбиент петли обломков
+    const tracks = [...cv.captureStream(30).getVideoTracks()];
+    const a = audio && audio();
+    if (a) tracks.push(...a.getAudioTracks());
+    let mr;
+    try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }); }
+    catch (e) { r2.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
+    const chunks = [];
+    mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    mr.onstop = () => {
+      tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
+      r2.dispose(); bg.dispose(); env.dispose();
+      const cancelled = !rec || rec.cancelled;
+      rec = null;
+      if (cancelled) return reject(new Error("cancelled"));
+      const mime = (mr.mimeType || type).split(";")[0];
+      const ext = mime.includes("mp4") ? "mp4" : "webm";
+      card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime };
+      resolve(card);
+    };
+    // оборот начинается с лицевой стороны (текст к зрителю)
+    const spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2;
+    spin = spin0; drag = null;
+    rec = { t0: 0, warm: 0, renderer: r2, camera: cam, bg, env, recorder: mr, onProgress, promise, spin0, cancelled: false };
+    onProgress(0);
+    return promise;
+  }
+  function stopRec(cancel) {
+    if (!rec) return;
+    if (cancel) rec.cancelled = true;
+    if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
+    rec.stopping = true;
+    if (rec.recorder.state !== "inactive") rec.recorder.stop();
+    else { rec.renderer.dispose(); rec.bg.dispose(); rec.env.dispose(); rec = null; }
   }
 
   // ---------- вращение мышью / пальцем ----------
@@ -562,10 +663,10 @@ export function createBuilder({ video, reduced }) {
     nextBtn.textContent = n === 3 ? "Зажечь сферу" : "Далее";
     fileIn.disabled = ready;
     if (ready) {
-      // открытка — следующий этап (запись видео); на телефоне с Web Share — «Отправить»
-      cardBtn.disabled = true;
-      shareBtn.hidden = !(isNarrow() && navigator.share);
-      shareBtn.disabled = true;
+      cardBtn.disabled = false;
+      shareBtn.hidden = !(isNarrow() && navigator.canShare);      // на телефоне с Web Share — «Отправить»
+      shareBtn.disabled = false;
+      setCardLabels();
     }
     updateNext();
     if (focus && !ready) {
@@ -582,7 +683,8 @@ export function createBuilder({ video, reduced }) {
   skipBtn.addEventListener("click", () => { clearMedia(); go(+1, true); });
 
   async function go(dir, skipMedia) {
-    if (busy || !running) return;
+    if (busy || !running || rec) return;
+    if (dir < 0) card = null;                    // ушли с готовой сферы — открытку соберём заново
     if (dir > 0 && !skipMedia && !valid()) return;
     const next = step + dir;
     if (next < 1 || next > 4) return;
@@ -618,6 +720,49 @@ export function createBuilder({ video, reduced }) {
     updateNext();
   });
   function showError(t) { errEl.textContent = t; errEl.hidden = !t; }
+
+  // «Скачать открытку» / «Отправить»: сначала запись (с прогрессом), потом файл
+  function setCardLabels(p) {
+    const recNow = p != null;
+    cardBtn.textContent = recNow ? `Запись открытки… ${Math.round(p * 100)} %` : "Скачать открытку";
+    cardBtn.style.setProperty("--p", recNow ? (p * 100).toFixed(1) + "%" : "0%");
+    cardBtn.classList.toggle("is-recording", recNow);
+    shareBtn.textContent = "Отправить";
+    cardBtn.disabled = shareBtn.disabled = recNow;
+  }
+  async function ensureCard() {
+    showError("");
+    try { return await makePostcard((p) => setCardLabels(p)); }
+    catch (e) { if (e && e.userText) showError(e.userText); return null; }
+    finally { if (running) setCardLabels(); }
+  }
+  function download(c) {
+    const url = URL.createObjectURL(c.blob);
+    const a = Object.assign(document.createElement("a"), { href: url, download: c.name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  cardBtn.addEventListener("click", async () => {
+    if (step !== 4 || rec) return;
+    const c = await ensureCard();
+    if (c && running) download(c);
+  });
+  shareBtn.addEventListener("click", async () => {
+    if (step !== 4 || rec) return;
+    if (!card) {
+      // запись идёт 10 с — после неё браузер требует новое нажатие, поэтому «Отправить» нажимают ещё раз
+      await ensureCard();
+      if (card && running) shareBtn.classList.add("is-ready");
+      return;
+    }
+    shareBtn.classList.remove("is-ready");
+    const file = new File([card.blob], card.name, { type: card.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: card.name }); } catch (e) { /* отменили */ }
+    } else download(card);
+  });
   function clearMedia() {
     if (media) releaseMedia(media);
     media = null;
@@ -637,6 +782,8 @@ export function createBuilder({ video, reduced }) {
     if (gl) { last = 0; raf = requestAnimationFrame(frame); }
   }
   function reset() {
+    stopRec(true);
+    card = null;
     running = false;
     mediaJob++;
     cancelAnimationFrame(raf);

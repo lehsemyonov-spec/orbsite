@@ -1018,6 +1018,8 @@
     try { on = localStorage.getItem(SOUND_KEY) !== "off"; } catch (e) { /* хранилище недоступно */ }
     let ac = null, master = null, noiseBuf = null, glassBuf = null, glassBytes = null;
     const gains = new Map();      // <video> → GainNode (MediaElementSource — один раз на элемент)
+    const sources = new Map();    // <video> → MediaElementSourceNode
+    const taps = new Map();       // <video> → MediaStreamAudioDestinationNode (запись открытки)
     const fallback = new Set();   // видео без Web Audio: громкость через el.volume / el.muted
 
     function unlock() {           // вызывать в обработчике клика
@@ -1055,6 +1057,7 @@
             src.connect(g);
             g.connect(master);
             gains.set(el, g);
+            sources.set(el, src);
           } catch (e) { fallback.add(el); }
         } else fallback.add(el);
       }
@@ -1170,13 +1173,20 @@
         else glassBytes = b;        // декодируем при первом клике (AudioContext создаётся по жесту)
       }).catch(() => {});
     }
+    // поток звука видео для записи (видеооткрытка): берётся до общей громкости — не зависит от кнопки звука
+    function tap(el) {
+      const src = sources.get(el);
+      if (!ac || !src || !ac.createMediaStreamDestination) return null;
+      if (!taps.has(el)) { const d = ac.createMediaStreamDestination(); src.connect(d); taps.set(el, d); }
+      return taps.get(el).stream;
+    }
     function setOn(v) {
       on = v;
       try { localStorage.setItem(SOUND_KEY, v ? "on" : "off"); } catch (e) { /* не страшно */ }
       if (ac) ramp(master.gain, v ? 1 : 0, 0.25);
       fallback.forEach((el) => (el.muted = !v));
     }
-    return { get on() { return on; }, unlock, mediaVolume, noise, glass, preloadGlass, setOn };
+    return { get on() { return on; }, unlock, mediaVolume, noise, glass, preloadGlass, setOn, tap };
   })();
 
   // ---------- Белый шум (аналоговый «снег») на canvas ----------
@@ -1514,7 +1524,7 @@
     function startBuilder(my) {
       loadBuilder().then((m) => {
         if (run !== my || phase !== "debris") return;
-        if (!builder) builder = m.createBuilder({ video: debrisV, reduced: reduceMQ.matches });
+        if (!builder) builder = m.createBuilder({ video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV) });
         builder.start();
       }).catch(() => { /* без 3D-модуля остаётся живой фон */ });
     }

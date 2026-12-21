@@ -571,6 +571,13 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .builder__done .btn { flex: 1 1 auto; }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .42; cursor: default; box-shadow: none; }
 .btn--primary:disabled:hover { background: var(--amber); }
+/* запись открытки: кнопка заливается по мере записи */
+#bCard.is-recording, #bCard.is-recording:disabled {
+  opacity: 1;
+  background: linear-gradient(90deg, var(--amber) var(--p, 0%), rgba(242, 165, 65, .28) var(--p, 0%));
+  font-variant-numeric: tabular-nums;
+}
+#bShare.is-ready { border-color: var(--amber); box-shadow: 0 0 22px rgba(242, 165, 65, .35); }
 .builder__privacy { margin: 14px 0 0; font-size: 12px; line-height: 1.45; color: rgba(251, 243, 232, .5); }
 
 .scene__back { position: absolute; top: calc(var(--pad) * .6); left: calc(var(--pad) + 52px); z-index: 2; }

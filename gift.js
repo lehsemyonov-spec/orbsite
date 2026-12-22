@@ -61,6 +61,8 @@ export function createGift({ reduced, prepare, onNew }) {
   let list = [], chosen = null, card = null, shown = false, job = 0, busy = false, noteT = 0;
   if (!reduced) [to, subject, text].forEach(ink);
 
+  // открытка годится, если сферу после записи не перекрасили
+  const ready = (d) => (d && d.card && (d.card.color || "amber") === (d.color || "amber") ? d.card : null);
   const showErr = (t) => { err.textContent = t || ""; err.hidden = !t; };
   const say = (t) => { note.textContent = t; clearTimeout(noteT); };
   const letter = () => ({ to: to.value.trim(), subject: subject.value.trim() || SUBJECT, text: text.value.trim() });
@@ -71,9 +73,11 @@ export function createGift({ reduced, prepare, onNew }) {
     picker.replaceChildren(...list.map((d) => {
       const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span"), name = document.createElement("b");
       i.type = "radio"; i.name = "giftSphere"; i.checked = d === chosen;
-      i.addEventListener("change", () => { chosen = d; card = d.card || null; showErr(""); });
+      i.addEventListener("change", () => { chosen = d; card = ready(d); showErr(""); });
       name.textContent = d.name || "Без имени";
-      s.append(document.createElement("i"), name);
+      const orb = document.createElement("i");
+      orb.className = "orb orb--" + (d.color || "amber");
+      s.append(orb, name);
       l.append(i, s);
       return l;
     }));
@@ -177,7 +181,7 @@ export function createGift({ reduced, prepare, onNew }) {
   function show(items) {
     list = items.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     chosen = list.find((d) => chosen && d.id === chosen.id) || list[0] || null;
-    card = chosen && chosen.card ? chosen.card : null;
+    card = ready(chosen);
     job++;
     shown = true;
     showErr("");

@@ -1,10 +1,13 @@
+# В публикацию идёт только сам сайт: без исходников роликов, документации и инструментов
 [build]
-  publish = "."
+  command = "rm -rf dist && mkdir dist && cp -r index.html styles.css *.js assets fonts vendor dist/ && rm -rf dist/assets/src"
+  publish = "dist"
 
+# имена файлов без версий: после замены картинки посетители увидят новую не позже чем через сутки
 [[headers]]
   for = "/assets/*"
   [headers.values]
-    Cache-Control = "public, max-age=31536000, immutable"
+    Cache-Control = "public, max-age=86400"
 
 [[headers]]
   for = "/fonts/*"

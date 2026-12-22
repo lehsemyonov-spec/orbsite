@@ -3,6 +3,16 @@
 // дробят его, как настоящий хрусталь. Всё без картинок, кроме барана (assets/ram.webp).
 import * as THREE from "./vendor/three.module.min.js";
 
+// ---------- цвета сферы ----------
+// Всё тёплое в сфере считается янтарным и переводится в выбранный цвет матрицей tint (строки — R, G, B).
+export const COLORS = {
+  amber: { name: "Янтарная", tint: [1, 0, 0, 0, 1, 0, 0, 0, 1], snow: [1.9, 1.25, 0.5] },
+  azure: { name: "Голубая", tint: [0, 0.3, 0.1, 0.2, 1.1, 0, 0.95, 0.2, 0], snow: [1.1, 1.55, 1.9] },
+  emerald: { name: "Зелёная", tint: [0, 0.7, 0.1, 0.55, 0.6, 0, 0.1, 0.05, 0.5], snow: [1.25, 1.85, 1.0] },
+};
+export const colorOf = (id) => (COLORS[id] ? id : "amber");
+export const tintMatrix = (id) => new THREE.Matrix3().set(...COLORS[colorOf(id)].tint);
+
 // Добавляет свет, но не непрозрачность — фон под свечением не темнеет.
 export function glowBlend(m) {
   m.transparent = true; m.depthWrite = false;
@@ -40,11 +50,11 @@ export function makeShell(pieces, lite) {
     defines: lite ? { LITE: 1 } : {},
     transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
+    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
     vertexShader: `attribute vec3 aS; attribute vec3 aE; varying vec3 vP, vN, vS, vE;
       void main() { vP = position; vN = normal; vS = aS; vE = aE; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform vec3 uCam; uniform mat3 uRot; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost; uniform int uSteps;
+      uniform vec3 uCam; uniform mat3 uRot, uTint; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost; uniform int uSteps;
       varying vec3 vP, vN, vS, vE;
       // мягкий прямоугольный источник света в направлении c
       float box(vec3 d, vec3 c, vec2 s) {
@@ -75,7 +85,7 @@ export function makeShell(pieces, lite) {
         h = mix(h, vec3(1.9, 0.62, 0.09), smoothstep(0.4, 0.95, rib * (0.4 + 0.75 * w)));
         h = mix(h, vec3(0.42, 0.07, 0.04), 0.5 * w * (1.0 - rib));
         vec3 ice = (h.bgr * vec3(0.9, 0.7, 0.42) + vec3(0.02, 0.05, 0.14) * rib) * 0.42;
-        return vec4(mix(ice, h, uWarm), (rib * 2.6 + 0.13 * w) * m * mix(0.45, 1.0, uWarm));
+        return vec4(mix(ice, uTint * h, uWarm), (rib * 2.6 + 0.13 * w) * m * mix(0.45, 1.0, uWarm));
       }
       vec3 pal(float t) { return 0.5 + 0.5 * cos(6.2832 * (t + vec3(0.0, 0.33, 0.67))); }
       void main() {
@@ -104,12 +114,12 @@ export function makeShell(pieces, lite) {
           vec3 x = env(uRot * d);
           if (i == 0) o.r = x.r; else if (i == 1) o.g = x.g; else o.b = x.b;
         }
-        col += tr * o * mix(vec3(0.55, 0.75, 1.25), vec3(1.25, 0.72, 0.36), uWarm) * 0.16;
+        col += tr * o * mix(vec3(0.55, 0.75, 1.25), uTint * vec3(1.25, 0.72, 0.36), uWarm) * 0.16;
         float edge = pow(1.0 - max(-dot(V, up), 0.0), 2.2);
-        col += mix(vec3(0.10, 0.22, 0.80), vec3(0.95, 0.27, 0.04), uWarm) * edge * 0.5;
+        col += mix(vec3(0.10, 0.22, 0.80), uTint * vec3(0.95, 0.27, 0.04), uWarm) * edge * 0.5;
         col = mix(col, refl * 0.6, F) + refl * 0.05 * (1.0 - calm * 0.8);
         float wave = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(dot(P, vec3(2.3, 3.1, 1.7)) * 2.6 - uTime * 1.6), 3.0);
-        vec3 sc = mix(vec3(0.30, 0.72, 1.7), vec3(1.7, 0.72, 0.16), uWarm);
+        vec3 sc = mix(vec3(0.30, 0.72, 1.7), uTint * vec3(1.7, 0.72, 0.16), uWarm);
         col += seam * (sc * (wave * (0.3 + 0.8 * edge) * (1.0 - calm * 0.8) + uFlash)
           + pal(dot(P, vec3(1.3, 2.1, 0.7)) + c * 1.5) * (0.08 + 0.4 * edge) * (1.0 - calm * 0.85));
         col *= 1.0 + uBoost;
@@ -132,7 +142,7 @@ export function makeShell(pieces, lite) {
   return mesh;
 }
 
-// ---------- золотой снег ----------
+// ---------- снег ----------
 export function makeSnow(n) {
   const pos = new Float32Array(n * 3), seed = new Float32Array(n * 4).map(() => Math.random());
   const g = new THREE.BufferGeometry();
@@ -140,7 +150,7 @@ export function makeSnow(n) {
   g.setAttribute("aD", new THREE.BufferAttribute(seed, 4));
   const pts = new THREE.Points(g, glowBlend(new THREE.ShaderMaterial({
     depthTest: false,
-    uniforms: { uK: { value: 0 }, uScale: { value: 1 }, uTime: { value: 0 }, uCalm: { value: 0 } },
+    uniforms: { uK: { value: 0 }, uScale: { value: 1 }, uTime: { value: 0 }, uCalm: { value: 0 }, uCol: { value: new THREE.Vector3(...COLORS.amber.snow) } },
     vertexShader: `attribute vec4 aD; uniform float uScale, uTime, uCalm; varying float vA, vR, vB;
       void main() {
         vec4 m = modelViewMatrix * vec4(position, 1.0);
@@ -151,7 +161,7 @@ export function makeSnow(n) {
         gl_PointSize = uScale * (vB > 0.5 ? 0.076 + 0.036 * aD.z : 0.02 + 0.024 * aD.z) / -m.z;
         gl_Position = projectionMatrix * m;
       }`,
-    fragmentShader: `uniform float uK; varying float vA, vR, vB;
+    fragmentShader: `uniform float uK; uniform vec3 uCol; varying float vA, vR, vB;
       void main() {
         vec2 p = gl_PointCoord * 2.0 - 1.0; float r = length(p), a;
         if (vB > 0.5) {                                  // шестилучевая снежинка с веточками
@@ -162,7 +172,7 @@ export function makeSnow(n) {
           u = z - vec2(0.26, 0.0); a += smoothstep(0.06, 0.015, abs(u.y - u.x * 1.1)) * step(0.0, u.x) * step(u.x, 0.17);
           a = min(a, 1.0) * 1.1;
         } else a = pow(max(1.0 - r, 0.0), 2.2) * 1.7;
-        gl_FragColor = linearToOutputTexel(vec4(vec3(1.9, 1.25, 0.5) * a * vA * uK, 1.0));
+        gl_FragColor = linearToOutputTexel(vec4(uCol * a * vA * uK, 1.0));
       }`,
   })));
   pts.renderOrder = 5; pts.frustumCulled = false; pts.visible = false;

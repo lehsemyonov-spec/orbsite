@@ -1,7 +1,7 @@
 // «Мои сферы»: стеллаж. Картинка с восемью потухшими сферами, поверх — огонь в первых N местах,
 // по числу сохранённых сфер. Огонь настоящий (crystal.js) и мерцает; нажатие открывает сферу.
 import * as THREE from "./vendor/three.module.min.js";
-import { glowBlend, makeShell } from "./crystal.js";
+import { glowBlend, makeShell, tintMatrix } from "./crystal.js";
 import { shellFragments } from "./sphere.js";
 
 const gsap = window.gsap;
@@ -67,6 +67,11 @@ export function createShelf({ reduced, onOpen, onNew }) {
     }
     return {
       lamps, set,
+      paint(i, color) {
+        const l = lamps[i], m = tintMatrix(color);
+        l.shell.material.uniforms.uTint.value.copy(m);
+        l.halo.material.color.set("#ff8a2e").applyMatrix3(m); l.wood.material.color.set("#ffa04a").applyMatrix3(m);
+      },
       layout(W, H) {
         ren.setSize(W, H, false);
         cam.right = W; cam.bottom = -H; cam.updateProjectionMatrix();
@@ -124,6 +129,7 @@ export function createShelf({ reduced, onOpen, onNew }) {
     prev.disabled = page === 0; next.disabled = page === pages - 1;
     if (gl) {
       gl.set(part.length);
+      part.forEach((d, i) => gl.paint(i, d.color));
       gl.lamps.forEach((l, i) => {                          // загораются по очереди
         gsap.killTweensOf(l);
         l.hot = 0; l.k = instant ? 1 : 0;

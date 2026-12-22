@@ -41,11 +41,9 @@
       <header class="nav">
         <a class="nav__logo" href="#" aria-label="Родное — на главную">Родное</a>
         <nav class="nav__links" aria-label="Основная навигация">
-          <a href="#" class="link">Сферы</a>
+          <a href="#" class="link" data-throw>Сферы</a>
           <span class="nav__dot" aria-hidden="true">·</span>
-          <a href="#" class="link">Истории</a>
-          <span class="nav__dot" aria-hidden="true">·</span>
-          <a href="#" class="link">О нас</a>
+          <a href="#about" class="link" data-about>О нас</a>
           <span class="nav__dot nav__mine" aria-hidden="true" hidden>·</span>
           <a href="#" class="link nav__mine" id="navMine" hidden>Мои сферы</a>
         </nav>
@@ -63,12 +61,59 @@
           <button class="btn btn--primary" type="button" data-throw>Взять сферу</button>
           <button class="btn btn--ghost" type="button" data-throw>Узнать больше</button>
         </div>
+        <a href="#about" class="link hero__about" data-about>О нас</a>
       </div>
     </section>
 
     <!-- Клик по сфере или по руке: невидимые зоны поверх кадра -->
     <button class="hit hit--sphere" id="sphereHit" type="button" data-throw aria-label="Взять сферу"></button>
     <button class="hit hit--hand" id="handHit" type="button" data-throw aria-label="Взять сферу" tabindex="-1"></button>
+
+    <!-- «О нас» -->
+    <section class="about" id="about" aria-labelledby="aboutT" hidden>
+      <button class="btn btn--ghost btn--sm about__close" id="aboutClose" type="button">← Назад</button>
+      <div class="about__in">
+        <header class="about__head">
+          <h2 class="about__title" id="aboutT">Мы храним то, что&nbsp;обычно теряется</h2>
+          <p class="about__lead">Самые тёплые слова мы говорим близким на&nbsp;бегу: в&nbsp;сообщении, между делами. Через неделю их не&nbsp;найти. «Родное» даёт таким словам своё место.</p>
+        </header>
+        <img class="about__pic" src="assets/about-spheres.webp" width="1600" height="640" alt="Три хрустальные сферы: голубая, янтарная и зелёная, внутри каждой светится огонь" loading="lazy" decoding="async">
+
+        <div class="about__row">
+          <h3>Почему сфера</h3>
+          <div>
+            <p>Сферу хочется взять в&nbsp;руки. В&nbsp;детстве такой была новогодняя игрушка или шар со&nbsp;снегом: внутри маленький мир, и&nbsp;он только твой.</p>
+            <p>Мы сделали её цифровой, чтобы она не&nbsp;разбилась и&nbsp;за&nbsp;минуту добралась до&nbsp;человека в&nbsp;другом городе.</p>
+          </div>
+        </div>
+        <div class="about__row">
+          <h3>Что внутри</h3>
+          <dl class="about__sides">
+            <div><dt>Слова</dt><dd>Имя того, кому сфера, и&nbsp;то, что хочется ему сказать.</dd></div>
+            <div><dt>Воспоминание</dt><dd>Фотография или короткое видео, если захочешь добавить.</dd></div>
+            <div><dt>Баран</dt><dd>Знак 2027&nbsp;года: упрямый, тёплый и&nbsp;домашний.</dd></div>
+          </dl>
+        </div>
+        <div class="about__row">
+          <h3>Как это устроено</h3>
+          <div>
+            <p>Ты пишешь имя и&nbsp;слова, добавляешь снимок. Сфера собирается из&nbsp;осколков в&nbsp;космосе и&nbsp;загорается от&nbsp;света пульсара. Остаётся выбрать ей цвет и&nbsp;фон.</p>
+            <p>Готовую можно поставить на&nbsp;полку, скачать видеооткрыткой на&nbsp;десять секунд или отправить вместе с&nbsp;письмом.</p>
+          </div>
+        </div>
+        <div class="about__row">
+          <h3>Личное остаётся личным</h3>
+          <div>
+            <p>Имена, слова и&nbsp;фотографии хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим.</p>
+            <p>Поэтому на&nbsp;другом устройстве полка будет пустой, а&nbsp;очистка данных сайта её опустошит. Дорогие сферы лучше сразу сохранять открыткой.</p>
+          </div>
+        </div>
+        <footer class="about__foot">
+          <button class="btn btn--primary" type="button" id="aboutGo">Взять сферу</button>
+          <p>«Родное» — концепт. Бренд вымышлен.</p>
+        </footer>
+      </div>
+    </section>
 
     <!-- Состояние 4: финальное меню -->
     <section class="final" id="final" aria-label="Финальное меню" hidden>
@@ -85,7 +130,7 @@
           <li><button class="menu__item" type="button" data-scene="mine"><span class="menu__name">Мои сферы</span><span class="menu__desc">всё, что уже хранится</span></button></li>
         </ul>
       </div>
-      <p class="final__foot">«Родное» — концепт. Бренд вымышлен. Дизайн и&nbsp;разработка — [Имя], [год].</p>
+      <p class="final__foot">«Родное» — концепт. Бренд вымышлен. 2026.</p>
     </section>
 
     <!-- Сцены пунктов финального меню (data-scene). Видео каждой сцены создаёт её код в .scene__stage -->
@@ -193,12 +238,8 @@
             <button class="btn btn--primary btn--sm" type="submit" id="bNext" disabled>Далее</button>
           </div>
           <div class="builder__done" id="bDone" hidden>
-            <fieldset class="card-bg">
-              <legend>Фон открытки</legend>
-              <label><input type="radio" name="cardBg" value="none" data-card-bg checked><span><i class="card-bg__none"></i>Без фона</span></label>
-              <label><input type="radio" name="cardBg" value="space" data-card-bg><span><i class="card-bg__space"></i>Космос</span></label>
-              <label><input type="radio" name="cardBg" value="window" data-card-bg><span><i class="card-bg__window"></i>Окно</span></label>
-            </fieldset>
+            <fieldset class="colors" id="bColors"><legend>Цвет сферы</legend></fieldset>
+            <fieldset class="card-bg"><legend>Фон открытки</legend><div class="card-bg__list" id="bWalls"></div></fieldset>
             <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
             <button class="btn btn--ghost btn--sm builder__wide" type="button" id="bHome">Вернуться домой</button>
@@ -210,12 +251,8 @@
           <h2 class="builder__title">Ваша сфера</h2>
           <p class="builder__mine-for" id="bMineFor"></p>
           <div class="builder__done">
-            <fieldset class="card-bg">
-              <legend>Фон открытки</legend>
-              <label><input type="radio" name="mineBg" value="none" data-card-bg checked><span><i class="card-bg__none"></i>Без фона</span></label>
-              <label><input type="radio" name="mineBg" value="space" data-card-bg><span><i class="card-bg__space"></i>Космос</span></label>
-              <label><input type="radio" name="mineBg" value="window" data-card-bg><span><i class="card-bg__window"></i>Окно</span></label>
-            </fieldset>
+            <fieldset class="colors" id="mColors"><legend>Цвет сферы</legend></fieldset>
+            <fieldset class="card-bg"><legend>Фон открытки</legend><div class="card-bg__list" id="mWalls"></div></fieldset>
             <button class="btn btn--primary btn--sm" type="button" id="bMineCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bMineShare" hidden>Отправить</button>
           </div>
@@ -244,7 +281,7 @@
     <!-- «Вернуться домой»: ролик «пульсар → белый → главный экран» (homeFromSphere в main.js) -->
     <div class="home-flash" id="homeFlash" aria-hidden="true"><i class="home-flash__white"></i></div>
 
-    <!-- ВРЕМЕННО: пропустить текущую анимацию (для проверки шагов; потом уберём) -->
+    <!-- пропустить текущую анимацию: видна только на странице с ?dev -->
     <button class="btn btn--ghost btn--sm skip-anim" id="skipAnim" type="button" hidden>Пропустить анимацию</button>
 
     <!-- Удар: свет сферы → чёрный экран → трещины → падающие осколки -->

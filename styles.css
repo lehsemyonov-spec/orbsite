@@ -614,6 +614,28 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .shelf__pager .btn { padding: 0 16px; }
 .shelf .btn:disabled { opacity: .35; }
 .shelf.is-empty #shelfNew { background: var(--amber); border-color: var(--amber); color: #24160c; }
+/* ---------- «О нас» ---------- */
+.about {
+  position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain;
+  background: radial-gradient(ellipse 80% 60% at 50% 0, #2c1608, transparent 70%) no-repeat, #0d0704;
+}
+.about[hidden] { display: none; }
+.about__close { position: fixed; z-index: 1; top: calc(var(--pad) * .6); left: var(--pad); background: rgba(13, 7, 4, .92); }
+.about__in { max-width: 1040px; margin: 0 auto; padding: clamp(104px, 15vh, 150px) var(--pad) 64px; }
+.about__title { margin: 0; max-width: 15em; font: 500 clamp(40px, 5.6vw, 76px)/1.04 var(--serif); text-wrap: balance; }
+.about__lead { margin: 26px 0 0; max-width: 34em; font-size: clamp(17px, 1.5vw, 20px); line-height: 1.6; color: var(--text-2); }
+.about__pic { display: block; width: 100%; height: auto; margin: clamp(12px, 4vh, 40px) 0; mix-blend-mode: lighten; }
+.about__row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 16px 48px; padding: 38px 0; border-top: 1px solid rgba(251, 243, 232, .16); }
+.about__row h3 { margin: 0; font: 500 clamp(28px, 2.7vw, 36px)/1.15 var(--serif); }
+.about__row p, .about__sides dd { margin: 0; font-size: 17px; line-height: 1.62; color: var(--text-2); max-width: 36em; }
+.about__row p + p { margin-top: 14px; }
+.about__sides { margin: 0; }
+.about__sides div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 4px 20px; }
+.about__sides div + div { margin-top: 18px; }
+.about__sides dt { font: 600 22px/1.25 var(--serif); color: #ffd79c; }
+.about__foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 30px; padding-top: 38px; border-top: 1px solid rgba(251, 243, 232, .16); }
+.about__foot p { margin: 0; font-size: 14px; color: var(--text-2); }
+.hero__about { display: none; }
 /* ---------- «Подарить сферу»: письмо на листе из конверта ---------- */
 .gift {
   --ink: #3b2214; --ink-2: #7d5a3c; --line: rgba(110, 70, 35, .28); --hand: "Marck Script", "Segoe Print", cursive;
@@ -675,10 +697,12 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .gift__spheres label { position: relative; flex: 0 0 auto; cursor: pointer; }
 .gift__spheres input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .gift__spheres span { display: flex; align-items: center; gap: 9px; max-width: 220px; padding: 4px 16px 4px 5px; border-radius: 99px; border: 1px solid var(--line); transition: border-color .2s, background-color .2s; }
-.gift__spheres i { flex: 0 0 38px; height: 38px; border-radius: 50%; background: url("assets/sphere-icon.webp") center / cover; filter: brightness(.6) saturate(.8); transition: filter .2s, box-shadow .2s; }
+.gift__spheres i { flex: 0 0 38px; height: 38px; border-radius: 50%; filter: brightness(.6) saturate(.8); transition: filter .2s, box-shadow .2s; }
 .gift__spheres b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px/1.2 var(--serif); }
 .gift__spheres input:checked + span { border-color: #b3541e; background: rgba(255, 246, 224, .7); }
 .gift__spheres input:checked + span i { filter: none; box-shadow: 0 0 12px rgba(236, 124, 32, .85); }
+.gift__spheres input:checked + span .orb--azure { box-shadow: 0 0 12px rgba(50, 140, 235, .85); }
+.gift__spheres input:checked + span .orb--emerald { box-shadow: 0 0 12px rgba(40, 170, 90, .85); }
 .gift__spheres input:focus-visible + span, .gift__link:focus-visible, .gift__btn:focus-visible { outline: 2px solid #b3541e; outline-offset: 2px; }
 .gift__spheres input:disabled + span { cursor: default; }
 .gift__none { margin: 6px 0 4px; font-size: 16px; }
@@ -706,14 +730,26 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .gift__note { min-height: 2.8em; margin: 14px 0 0; font-size: 15px; line-height: 1.4; color: #7a3512; text-wrap: balance; }
 .gift__alt { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 26px; margin: 4px 0 0; }
 /* выбор фона открытки */
-.card-bg { flex: 1 1 100%; min-width: 0; margin: 0 0 4px; padding: 0; border: 0; display: flex; gap: 8px; }
+.card-bg, .colors { flex: 1 1 100%; min-width: 0; margin: 0 0 4px; padding: 0; border: 0; }
+.card-bg__list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: min(186px, 23vh); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(170, 195, 255, .4) transparent; }
+/* цвет сферы */
+.colors { display: flex; align-items: center; gap: 12px; }
+.colors legend { float: left; padding: 0; margin-right: auto; font-size: 13px; color: var(--text-2); }
+.colors label { position: relative; display: block; cursor: pointer; }
+.colors input { position: absolute; inset: -5px; width: 44px; height: 44px; margin: 0; opacity: 0; cursor: pointer; }
+.orb { background: url("assets/sphere-icon.webp") center / cover; }
+.orb--azure { background-image: url("assets/sphere-icon-azure.webp"); }
+.orb--emerald { background-image: url("assets/sphere-icon-emerald.webp"); }
+.colors .orb { display: block; width: 34px; height: 34px; border-radius: 50%; border: 2px solid transparent; background-origin: border-box; box-shadow: 0 0 0 1px rgba(170, 195, 255, .22); transition: box-shadow .2s ease; }
+.colors input:checked + .orb { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 4px var(--amber); }
+.colors input:focus-visible + .orb { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 5px #fff; }
+.colors input:disabled + .orb { opacity: .5; }
 .card-bg legend { padding: 0; margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
-.card-bg label { flex: 1 1 0; min-width: 0; position: relative; cursor: pointer; }
+.card-bg label { min-width: 0; position: relative; cursor: pointer; }
 .card-bg input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
 .card-bg span { display: block; padding: 4px 4px 7px; border-radius: 12px; border: 1px solid rgba(170, 195, 255, .22); font-size: 12px; text-align: center; white-space: nowrap; transition: border-color .2s ease; }
 .card-bg i { display: block; height: 38px; margin-bottom: 6px; border-radius: 8px; background: #000 center / cover; }
 .card-bg__space { background-image: radial-gradient(ellipse 60% 40% at 50% 78%, #fff 0 4%, #4a62ff 18%, transparent 75%), linear-gradient(#0a0838, #1a1f9c 78%, #070a2c 80%) !important; }
-.card-bg__window { background-image: url("assets/final-bg.webp") !important; background-position: 78% 50% !important; }
 .card-bg input:checked + span { border-color: var(--amber); }
 .card-bg input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
 .card-bg input:disabled + span { opacity: .5; }
@@ -812,6 +848,15 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .gift__done { padding: 18px; }
   .gift__steps li { flex-wrap: wrap; gap: 8px 12px; }
   .gift__btn { min-width: 0; flex: 1 1 100%; }
+  /* фоны — лентой, чтобы панель не росла */
+  .card-bg__list { display: flex; margin: 0 -18px; padding: 2px 18px; max-height: none; overflow: auto hidden; scrollbar-width: none; }
+  .card-bg__list::-webkit-scrollbar { display: none; }
+  .card-bg label { flex: 0 0 calc((100% - 16px) / 3); }
+  .about__row { grid-template-columns: minmax(0, 1fr); padding: 28px 0; }
+  .about__sides div { grid-template-columns: minmax(0, 1fr); }
+  .about__pic { width: calc(100% + 2 * var(--pad)); max-width: none; margin-left: calc(-1 * var(--pad)); }
+  .about__foot .btn { width: 100%; }
+  .hero__about { display: inline-block; margin-top: 12px; font-size: 15px; color: var(--text-2); text-decoration: underline; text-underline-offset: 4px; }
   .shelf__title { font-size: 30px; }
   .shelf__note { margin-top: 2px; font-size: 14px; }
   .builder__title { font-size: 28px; margin-bottom: 12px; }

@@ -2076,9 +2076,34 @@
   });
   // домик: из любой точки сцены — на главный экран
   $("#sceneHome").addEventListener("click", goHome);
+  // ---------- «О нас» ----------
+  const about = $("#about"), under = [$("#hero"), $("#sphereHit"), $("#handHit")];
+  let aboutFrom = null;
+  function openAbout(e) {
+    e.preventDefault();
+    if (state !== "hero" || !about.hidden) return;
+    aboutFrom = e.currentTarget;
+    about.hidden = false;
+    about.scrollTop = 0;
+    under.forEach((el) => { el.inert = true; });
+    gsap.fromTo(about, { autoAlpha: 0 }, { autoAlpha: 1, duration: reduceMQ.matches ? 0 : 0.45, ease: "power1.inOut", overwrite: true });
+    gsap.delayedCall(0.05, () => $("#aboutClose").focus({ preventScroll: true }));      // пока страница невидима, фокус не ставится
+  }
+  function closeAbout() {
+    if (about.hidden) return;
+    under.forEach((el) => { el.inert = false; });
+    gsap.to(about, { autoAlpha: 0, duration: reduceMQ.matches ? 0 : 0.35, ease: "power1.inOut", overwrite: true, onComplete: () => { about.hidden = true; } });
+    if (aboutFrom) aboutFrom.focus({ preventScroll: true });
+  }
+  document.querySelectorAll("[data-about]").forEach((el) => el.addEventListener("click", openAbout));
+  $("#aboutClose").addEventListener("click", closeAbout);
+  $("#aboutGo").addEventListener("click", () => { closeAbout(); startThrow(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAbout(); });
+
   $("#navMine").addEventListener("click", openMine);
   $("#navMineM").addEventListener("click", openMine);
-  // ВРЕМЕННО: «Пропустить анимацию» — видна, пока идёт анимация, которую можно пропустить
+  // «Пропустить анимацию» — только для проверки: страница, открытая с ?dev
+  const dev = new URLSearchParams(location.search).has("dev");
   const skipBtn = $("#skipAnim");
   skipBtn.addEventListener("click", () => {
     if (state === "throwing" || state === "impact") return skipToFinal();
@@ -2086,7 +2111,7 @@
     const sc = scenes[activeScene];
     if (sc && sc.skip) sc.skip();
   });
-  setInterval(() => {
+  if (dev) setInterval(() => {
     const sc = scenes[activeScene];
     const on = (state === "throwing" || state === "impact") || !!homing || !!(sc && sc.animating && sc.animating());
     if (skipBtn.hidden === on) skipBtn.hidden = !on;

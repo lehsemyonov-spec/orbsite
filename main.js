@@ -929,7 +929,7 @@
     const sx = r.x + SPHERE.x * r.w, sy = r.y + SPHERE.y * r.h, sr = SPHERE.r * r.w;
     const hw = HAND.w * r.w, hh = HAND.h * r.h, hx = r.x + HAND.x * r.w, hy = r.y + HAND.y * r.h;
     buildDecor($("#decorHero"), {
-      rects: [rectOf($(".nav__logo"), 18), rectOf($(".nav__links"), 18), rectOf($(".nav .btn"), 18),
+      rects: [rectOf($(".nav__logo"), 18), rectOf($(".nav__links"), 80), rectOf($("#navMineM"), 18),      // 80 — запас: «Мои сферы» появляются позже
         rectOf($(".hero__title"), 26), rectOf($(".hero__sub"), 22), rectOf($(".hero__actions"), 22),
         // рука и предплечье: от ладони вниз к краю кадра
         { x0: hx - hw * 0.62, y0: hy - hh * 0.78, x1: hx + hw * 0.8, y1: window.innerHeight + 10 },

@@ -282,7 +282,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 }
 .nav__dot { opacity: .5; }
 .nav__links [hidden] { display: none; }
-.nav__right { display: flex; gap: 10px; align-items: center; }
+.nav__right { min-height: 42px; display: flex; gap: 10px; align-items: center; }
 .nav__mine--m { display: none; }
 .link { position: relative; padding: 6px 2px; transition: color .3s ease, text-shadow .3s ease; }
 .link::after {

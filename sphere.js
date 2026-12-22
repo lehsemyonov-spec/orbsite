@@ -41,7 +41,7 @@ const LIMIT_VIDEO_S = 60;
 const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
 
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
-// onSaved — сфера сохранена (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
+// onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
 // onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена.
 export function createBuilder({ video, reduced, audio, store, onSaved, onHome, onNew, onDeleted }) {
   // ---------- DOM ----------
@@ -56,11 +56,11 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
   ["#bColors", "#mColors"].forEach((q) => fillColors($(q)));
   const bgInputs = [...root.querySelectorAll("[data-card-bg]")], colorInputs = [...root.querySelectorAll("[data-color]")];
   const backBtn = $("#bBack"), skipBtn = $("#bSkip"), nextBtn = $("#bNext");
-  const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare"), homeBtn = $("#bHome");
+  const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare"), homeBtn = $("#bHome"), addBtn = $("#bAdd"), readyErr = $("#bReadyErr");
   // «Ваша сфера»
   const mine = $("#bMine"), mineFor = $("#bMineFor"), mineCard = $("#bMineCard"), mineShare = $("#bMineShare");
   const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr");
-  let savedId = null, savedAt = 0;  // запись этой сферы в хранилище: при возврате на шаг и повторном зажигании обновляется она же
+  let savedId = null;             // запись в хранилище у сферы, открытой с полки; у новой её ещё нет
   let mode = "build";               // build — конструктор; view — сохранённая сфера на тёмном фоне главного экрана
 
   const lite = isNarrow();        // телефон: меньше осколков, стекло без преломления
@@ -734,7 +734,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       const ext = mime.includes("mp4") ? "mp4" : "webm";
       card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime, bg: kind, color: tone };
       cards[key] = card;
-      if (store) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
+      if (store && savedId) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
       resolve(card);
     };
     // оборот начинается с лицевой стороны (текст к зрителю)
@@ -823,22 +823,39 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     await setLevel(next - 1);
     busy = false;
     if (running) updateNext();
-    if (running && next === 4) persist();
   }
-  // готовая сфера сохраняется в браузере — для «Ваша сфера» на главном экране
-  async function persist() {
-    if (!store) return;
+  // «Добавить открытку в библиотеку»: сфера встаёт на полку «Мои сферы», дальше — домой через пульсар
+  let adding = false;
+  async function addToShelf() {
+    if (step !== 4 || mode !== "build" || rec || busy || adding) return;
+    adding = true;
+    showError("");
+    const createdAt = Date.now(), id = createdAt.toString(36) + Math.random().toString(36).slice(2, 7);
     try {
-      if (!savedId) { savedAt = Date.now(); savedId = savedAt.toString(36) + Math.random().toString(36).slice(2, 7); }
       await store.put({
-        id: savedId,
+        id, createdAt, color, bg: cardBg,
         name: nameIn.value.trim(), text: textIn.value.trim(),
         mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null,
-        color, card: null, createdAt: savedAt,
+        card,                                      // если открытку уже записали; иначе запишется с полки
       });
-      if (onSaved) onSaved();
-    } catch (e) { /* хранилище недоступно — сфера живёт до закрытия страницы */ }
+    } catch (e) { showError("Не получилось сохранить: в браузере нет места или он закрыт для записи. Скачай открытку."); return; }
+    finally { adding = false; }
+    if (!running) return;
+    if (onSaved) onSaved();
+    onHome();
   }
+  addBtn.addEventListener("click", addToShelf);
+  // выход без сохранения — в два нажатия; true — ещё не выходим, ждём подтверждения
+  let leaveT = 0;
+  function holdLeave() {
+    if (!running || mode !== "build" || step !== 4 || homeBtn.classList.contains("is-confirm")) return false;
+    homeBtn.classList.add("is-confirm");
+    homeBtn.textContent = "Не сохранять?";
+    clearTimeout(leaveT);
+    leaveT = setTimeout(resetLeave, 4000);
+    return true;
+  }
+  function resetLeave() { clearTimeout(leaveT); homeBtn.classList.remove("is-confirm"); homeBtn.textContent = "Вернуться домой"; }
 
   // файл: тип, размер, длительность, превью
   fileIn.addEventListener("change", async () => {
@@ -863,7 +880,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     }
     updateNext();
   });
-  function showError(t) { const el = mode === "view" ? mineErr : errEl; el.textContent = t; el.hidden = !t; }
+  function showError(t) { const el = mode === "view" ? mineErr : step === 4 ? readyErr : errEl; el.textContent = t; el.hidden = !t; }
 
   // «Скачать открытку» / «Отправить»: сначала запись (с прогрессом), потом файл
   function setCardLabels(p) {
@@ -875,7 +892,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     sb.textContent = "Отправить";
     cb.disabled = sb.disabled = recNow;
     [...bgInputs, ...colorInputs].forEach((i) => { i.disabled = recNow; });
-    homeBtn.disabled = mineNew.disabled = mineDel.disabled = recNow;
+    homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = recNow;
   }
   async function ensureCard() {
     showError("");
@@ -917,7 +934,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     const c = await ensureCard();
     if (c && running) download(c);
   });
-  homeBtn.addEventListener("click", () => { if (step === 4 && !rec && onHome) onHome(); });
+  homeBtn.addEventListener("click", () => { if (step === 4 && !rec && onHome && !holdLeave()) onHome(); });
   mineNew.addEventListener("click", () => { if (mode === "view" && !rec && onNew) onNew(); });
   // удаление — в два нажатия (в артефакте confirm() недоступен)
   let delT = 0;
@@ -1008,7 +1025,9 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
       resetDel();
       if (gl) backdrop = bgTex;                  // снова живой фон петли обломков (на телефоне — DOM-видео)
     }
-    homeBtn.disabled = false;
+    homeBtn.disabled = addBtn.disabled = false;
+    resetLeave();
+    readyErr.hidden = true;
     if (gl && S.d) { camera.position.z = S.d; camera.updateMatrixWorld(); }
   }
   window.addEventListener("resize", () => { if (running) layout(); });
@@ -1041,12 +1060,13 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     form.hidden = true;
     mine.hidden = false;
     resetDel();
-    savedId = data.id; savedAt = data.createdAt;
+    savedId = data.id;
     mineFor.textContent = data.name ? `Для: ${data.name}` : "";
     mineShare.hidden = !(isNarrow() && navigator.canShare);
     nameIn.value = data.name || "";
     textIn.value = data.text || "";
     setColor(data.color, true);
+    if (data.bg) setCardBg(data.bg);
     if (data.card) {
       const kind = data.card.bg || "space";     // до выбора фона открытки писались на фоне космоса
       cards[`${kind} ${colorOf(data.card.color)}`] = data.card;
@@ -1091,7 +1111,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     requestAnimationFrame(wait);
   }
   return {
-    start, reset, skip, showSaved, flyHome,
+    start, reset, skip, showSaved, flyHome, holdLeave,
     // открытка показанной сферы для письма: сохранённая или новая запись
     record: async (onProgress) => {
       const img = card ? null : await loadWall();

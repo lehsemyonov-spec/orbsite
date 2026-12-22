@@ -763,6 +763,9 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .card-bg input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
 .card-bg input:disabled + span { opacity: .5; }
 .builder__wide { flex: 1 1 100%; }
+.builder__done .builder__add { flex: 1 1 100%; margin-top: 0; }
+#bAdd { border-color: var(--amber); color: #ffe2b0; }
+#bHome.is-confirm { border-color: #ff8a7a; color: #ffd0c8; }
 .builder__mine-for { margin: -6px 0 18px; font-size: 16px; color: var(--text-2); }
 .builder__mine .builder__nav .btn:first-child { margin-right: auto; }
 .builder__mine[hidden], .builder__panel[hidden] { display: none; }
@@ -842,6 +845,7 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
     border-radius: 20px;
   }
   .builder__steps { margin-bottom: 10px; }
+  .builder__panel.is-ready .builder__steps { display: none; }
   .shelf__head { top: calc(var(--pad) * .6 + 50px); }      /* под кнопками */
   .gift__sheet, .gift__env { top: 68px; bottom: max(14px, env(safe-area-inset-bottom)); width: calc(100vw - 24px); max-height: none; }
   .gift__sheet { margin-left: calc((100vw - 24px) / -2); }

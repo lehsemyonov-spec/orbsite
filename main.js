@@ -1282,6 +1282,7 @@
       startBuilder(my);
     }
     const flyHome = (d) => builder.flyHome(d);
+    const holdLeave = () => phase === "debris" && !!builder && builder.holdLeave();
     // текст поверх города: по вертикали ровно посередине между верхом экрана и пульсаром
     // (отступ сверху до заголовка = отступ от кнопки до пульсара)
     function placeCopy() {
@@ -1543,7 +1544,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, flyHome };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, flyHome, holdLeave };
   })();
 
   // ---------- События ----------
@@ -1556,7 +1557,8 @@
     closeScene();
   });
   // домик: из любой точки сцены — на главный экран
-  $("#sceneHome").addEventListener("click", goHome);
+  // у готовой, но не добавленной сферы первый раз только переспрашиваем (кнопка «Вернуться домой»)
+  $("#sceneHome").addEventListener("click", () => { const sc = scenes[activeScene]; if (!(sc && sc.holdLeave && sc.holdLeave())) goHome(); });
   // ---------- окно входа ----------
   const login = $("#login"), nickIn = $("#loginNick"), passIn = $("#loginPass"), loginErr = $("#loginErr"), forgot = $("#loginForgot");
   let renew = false, entering = false;
@@ -1658,7 +1660,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (e.target && e.target.closest && e.target.closest("input, textarea")) return;   // печатают в форме — не закрываем
-    if (state === "scene-ready") closeScene();
+    if (state === "scene-ready") { const sc = scenes[activeScene]; if (!(sc.holdLeave && sc.holdLeave())) closeScene(); }
     else goBack();
   });
   document.querySelectorAll('a[href="#"]').forEach((a) => a.addEventListener("click", (e) => e.preventDefault()));

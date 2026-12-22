@@ -929,7 +929,7 @@
     const sx = r.x + SPHERE.x * r.w, sy = r.y + SPHERE.y * r.h, sr = SPHERE.r * r.w;
     const hw = HAND.w * r.w, hh = HAND.h * r.h, hx = r.x + HAND.x * r.w, hy = r.y + HAND.y * r.h;
     buildDecor($("#decorHero"), {
-      rects: [rectOf($(".nav__logo"), 18), rectOf($(".nav__links"), 80), rectOf($("#navMineM"), 18),      // 80 — запас: «Мои сферы» появляются позже
+      rects: [rectOf($(".nav__logo"), 18), rectOf($(".nav__links"), 80), rectOf($("#navMineM"), 18), rectOf($("#navLogin"), 18),      // 80 — запас: «Мои сферы» появляются позже
         rectOf($(".hero__title"), 26), rectOf($(".hero__sub"), 22), rectOf($(".hero__actions"), 22),
         // рука и предплечье: от ладони вниз к краю кадра
         { x0: hx - hw * 0.62, y0: hy - hh * 0.78, x1: hx + hw * 0.8, y1: window.innerHeight + 10 },
@@ -1462,8 +1462,36 @@
       },
     });
   }
+  // ---------- Условный вход ----------
+  // Сервера нет: ники и отпечатки паролей лежат в localStorage. Это не защита, а способ развести полки на одном устройстве.
+  const account = (() => {
+    const KEY = "rodnoe-account";
+    let d = { nick: "", users: {} };
+    try { d = { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) { /* хранилище закрыто — вход до перезагрузки */ }
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* то же */ } };
+    const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    async function print(pass, salt) {
+      if (!window.crypto || !crypto.subtle) return "";      // страница открыта не по https — пароль не проверяем
+      const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveBits"]);
+      return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256));
+    }
+    return {
+      get nick() { return d.nick; },
+      clean: (v) => v.trim().replace(/^(https?:\/\/)?t\.me\//i, "").replace(/^@/, "").toLowerCase(),
+      // true — вошли; false — ник есть, пароль другой. renew — задать новый пароль
+      async enter(nick, pass, renew) {
+        const u = Object.hasOwn(d.users, nick) ? d.users[nick] : null;
+        if (u && !renew) { const p = await print(pass, u.salt); if (p && u.hash && p !== u.hash) return false; }
+        else { const salt = hex(crypto.getRandomValues(new Uint8Array(12))); d.users[nick] = { salt, hash: await print(pass, salt) }; }
+        d.nick = nick; save();
+        return true;
+      },
+      leave() { d.nick = ""; save(); },
+    };
+  })();
+
   // ---------- Сферы в браузере (IndexedDB) ----------
-  // { id, name, text, mediaKind, mediaBlob, card: { blob, name, type, bg } | null, createdAt }
+  // { id, owner — ник или нет (без входа), name, text, color, mediaKind, mediaBlob, card: { blob, name, type, bg } | null, createdAt }
   const sphereStore = (() => {
     const DB = "rodnoe", ST = "sphere", OLD = "current";     // OLD — ключ единственной сферы до появления стеллажа
     let dbp = null;
@@ -1492,15 +1520,18 @@
     }).then((db) => migrate(db).then(() => db)).catch((e) => { dbp = null; throw e; }));
     const tx = async (mode, fn) => run(await open(), mode, fn);
     return {
-      list: () => tx("readonly", (st) => st.getAll()),
-      count: () => tx("readonly", (st) => st.count()),
-      put: (v) => tx("readwrite", (st) => st.put(v, v.id)),
+      list: () => tx("readonly", (st) => st.getAll()).then((all) => all.filter((v) => (v.owner || "") === account.nick)),
+      put: (v) => tx("readwrite", (st) => st.put({ ...v, owner: account.nick }, v.id)),
+      // сферы, собранные без входа, переходят к вошедшему
+      adopt: () => tx("readwrite", (st) => {
+        st.getAll().onsuccess = (e) => e.target.result.forEach((v) => { if (!v.owner) st.put({ ...v, owner: account.nick }, v.id); });
+      }),
       patch: (id, f) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { if (e.target.result) st.put({ ...e.target.result, ...f }, id); }; }),
       del: (id) => tx("readwrite", (st) => st.delete(id)),
     };
   })();
   function showMineLinks(on) { document.querySelectorAll(".nav__mine").forEach((el) => { el.hidden = !on; }); }
-  const updateMineLinks = () => sphereStore.count().then((n) => showMineLinks(n > 0)).catch(() => showMineLinks(false));
+  const updateMineLinks = () => sphereStore.list().then((l) => showMineLinks(l.length > 0)).catch(() => showMineLinks(false));
   updateMineLinks();
 
   // «Мои сферы» с главного экрана
@@ -2076,6 +2107,61 @@
   });
   // домик: из любой точки сцены — на главный экран
   $("#sceneHome").addEventListener("click", goHome);
+  // ---------- окно входа ----------
+  const login = $("#login"), nickIn = $("#loginNick"), passIn = $("#loginPass"), loginErr = $("#loginErr"), forgot = $("#loginForgot");
+  let renew = false, entering = false;
+  const loginError = (t) => { loginErr.textContent = t; loginErr.hidden = !t; };
+  function showNick() { $("#navLogin").textContent = account.nick ? "@" + account.nick : "Войти"; }
+  function openLogin() {
+    if (state !== "hero") return;
+    const on = !!account.nick;
+    renew = false;
+    loginError("");
+    forgot.hidden = true;
+    passIn.value = "";
+    $("#loginPassL").textContent = "Пароль";
+    $("#loginT").textContent = on ? "@" + account.nick : "Твоя полка";
+    $("#loginText").textContent = on ? "Новые сферы сохраняются на этой полке. Если выйти, они никуда не денутся: войди снова под тем же ником."
+      : "Введи ник, и сферы будут храниться под ним. Если ник новый, для него появится новая полка.";
+    $("#loginFields").hidden = on;
+    $("#loginGo").textContent = on ? "Выйти" : "Войти";
+    login.showModal();
+  }
+  $("#navLogin").addEventListener("click", openLogin);
+  $("#loginClose").addEventListener("click", () => login.close());
+  login.addEventListener("click", (e) => { if (e.target === login) login.close(); });      // нажатие мимо окна
+  login.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
+  forgot.addEventListener("click", () => {
+    renew = true;
+    forgot.hidden = true;
+    loginError("");
+    $("#loginPassL").textContent = "Новый пароль";
+    passIn.value = "";
+    passIn.focus();
+  });
+  nickIn.addEventListener("input", () => { renew = false; forgot.hidden = true; loginError(""); $("#loginPassL").textContent = "Пароль"; });
+  $("#loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (entering) return;
+    if (account.nick) account.leave();
+    else {
+      const nick = account.clean(nickIn.value);
+      if (!/^[a-z0-9_]{3,32}$/.test(nick)) { loginError("Ник пишется латиницей, цифрами и «_», от 3 знаков."); nickIn.focus(); return; }
+      if (!passIn.value) { loginError("Придумай пароль, подойдёт любой."); passIn.focus(); return; }
+      entering = true;
+      try {
+        if (!await account.enter(nick, passIn.value, renew)) { loginError("Для этого ника пароль другой."); forgot.hidden = false; passIn.focus(); return; }
+        await sphereStore.adopt().catch(() => {});
+      } catch (x) { loginError("Войти не получилось. Попробуй ещё раз."); return; }
+      finally { entering = false; }
+    }
+    passIn.value = "";
+    showNick();
+    updateMineLinks();
+    login.close();
+  });
+  showNick();
+
   // ---------- «О нас» ----------
   const about = $("#about"), under = [$("#hero"), $("#sphereHit"), $("#handHit")];
   let aboutFrom = null;

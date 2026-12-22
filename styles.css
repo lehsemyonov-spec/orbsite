@@ -614,6 +614,23 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .shelf__pager .btn { padding: 0 16px; }
 .shelf .btn:disabled { opacity: .35; }
 .shelf.is-empty #shelfNew { background: var(--amber); border-color: var(--amber); color: #24160c; }
+/* ---------- условный вход ---------- */
+.nav__login { max-width: 190px; display: block; overflow: hidden; text-overflow: ellipsis; line-height: calc(var(--h) - 2px); }
+.login {
+  width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid rgba(242, 165, 65, .28); border-radius: 22px;
+  color: var(--text); background: #1a0f08; box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+}
+.login::backdrop { background: rgba(6, 3, 1, .68); }
+.login [hidden] { display: none; }
+.login__form { padding: 28px 28px 24px; }
+.login__title { margin: 0; font: 500 36px/1.1 var(--serif); overflow-wrap: anywhere; }
+.login__text { margin: 12px 0 20px; font-size: 15px; line-height: 1.5; color: var(--text-2); }
+.login__field { display: block; margin-top: 14px; }
+.login__field span { display: block; margin-bottom: 7px; font-size: 13px; color: var(--text-2); }
+.login__field .builder__input { background: rgba(255, 240, 220, .06); border-color: rgba(251, 243, 232, .24); }
+.login__hint { margin: 12px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.login__link { padding: 8px 0 0; border: 0; background: none; font: 500 14px/1.4 var(--sans); color: #ffd79c; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.login__nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 24px; }
 /* ---------- «О нас» ---------- */
 .about {
   position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain;
@@ -856,6 +873,8 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .about__sides div { grid-template-columns: minmax(0, 1fr); }
   .about__pic { width: calc(100% + 2 * var(--pad)); max-width: none; margin-left: calc(-1 * var(--pad)); }
   .about__foot .btn { width: 100%; }
+  .nav__login { max-width: 128px; padding: 0 14px; }
+  .nav__mine--m { padding: 0 14px; }
   .hero__about { display: inline-block; margin-top: 12px; font-size: 15px; color: var(--text-2); text-decoration: underline; text-underline-offset: 4px; }
   .shelf__title { font-size: 30px; }
   .shelf__note { margin-top: 2px; font-size: 14px; }

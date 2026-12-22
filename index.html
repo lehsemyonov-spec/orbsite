@@ -50,6 +50,7 @@
         <div class="nav__right">
           <!-- на телефоне ссылки скрыты — «Мои сферы» отдельной кнопкой -->
           <button class="btn btn--ghost btn--sm nav__mine nav__mine--m" id="navMineM" type="button" hidden>Мои сферы</button>
+          <button class="btn btn--ghost btn--sm nav__login" id="navLogin" type="button">Войти</button>
         </div>
       </header>
 
@@ -67,6 +68,25 @@
     <!-- Клик по сфере или по руке: невидимые зоны поверх кадра -->
     <button class="hit hit--sphere" id="sphereHit" type="button" data-throw aria-label="Взять сферу"></button>
     <button class="hit hit--hand" id="handHit" type="button" data-throw aria-label="Взять сферу" tabindex="-1"></button>
+
+    <!-- Условный вход: ник и пароль хранятся только в этом браузере -->
+    <dialog class="login" id="login" aria-labelledby="loginT">
+      <form class="login__form" id="loginForm" novalidate>
+        <h2 class="login__title" id="loginT">Твоя полка</h2>
+        <p class="login__text" id="loginText">Введи ник, и сферы будут храниться под ним. Если ник новый, для него появится новая полка.</p>
+        <div id="loginFields">
+          <label class="login__field"><span>Ник в Telegram</span><input class="builder__input" id="loginNick" type="text" maxlength="60" autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="@nick"></label>
+          <label class="login__field"><span id="loginPassL">Пароль</span><input class="builder__input" id="loginPass" type="password" maxlength="60" autocomplete="current-password"></label>
+          <p class="login__hint">Вход условный и работает только в этом браузере. Придумай простой пароль, не от Telegram.</p>
+        </div>
+        <p class="builder__error" id="loginErr" role="alert" hidden></p>
+        <button class="login__link" id="loginForgot" type="button" hidden>Забыл пароль, задать новый</button>
+        <div class="login__nav">
+          <button class="btn btn--ghost btn--sm" type="button" id="loginClose">Закрыть</button>
+          <button class="btn btn--primary btn--sm" type="submit" id="loginGo">Войти</button>
+        </div>
+      </form>
+    </dialog>
 
     <!-- «О нас» -->
     <section class="about" id="about" aria-labelledby="aboutT" hidden>
@@ -103,7 +123,7 @@
         <div class="about__row">
           <h3>Личное остаётся личным</h3>
           <div>
-            <p>Имена, слова и&nbsp;фотографии хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим.</p>
+            <p>Имена, слова и&nbsp;фотографии хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим. Ник и&nbsp;пароль тоже остаются здесь: они нужны, чтобы у&nbsp;каждого на&nbsp;этом устройстве была своя полка.</p>
             <p>Поэтому на&nbsp;другом устройстве полка будет пустой, а&nbsp;очистка данных сайта её опустошит. Дорогие сферы лучше сразу сохранять открыткой.</p>
           </div>
         </div>

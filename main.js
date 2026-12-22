@@ -928,6 +928,7 @@
   }
   function closeScene() {
     if (state !== "scene-ready") return;
+    if (!sceneOpener) return goHome();               // пришли прямо с главного экрана — туда и возвращаемся
     const sc = scenes[activeScene];
     setState("scene-out");
     sc.fadeOut(0.5);
@@ -1018,7 +1019,13 @@
   updateMineLinks();
 
   // «Мои сферы» с главного экрана
-  function openMine(e) {
+  // галерея дизайнов: с главного экрана — собрать такую, из конструктора и с полки — примерить на свою
+  let designsMod = null, designs = null, nextColor = null;
+  function openDesigns(opts) {
+    if (!designsMod) designsMod = import("./designs.js").catch((e) => { designsMod = null; throw e; });
+    designsMod.then((m) => { if (!designs) designs = m.createDesigns({ reduced: reduceMQ.matches }); designs.open(opts); }).catch(() => { if (opts.closed) opts.closed(); });
+  }
+  function openMine(e, screen = "openShelf") {
     if (e) e.preventDefault();
     if (state !== "hero") return;
     setTimeout(() => showHero("main"), 600);
@@ -1030,7 +1037,7 @@
     updateSoundBtn();
     sceneEl.hidden = false;
     gsap.fromTo(sceneEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, ease: "power1.inOut", onComplete: () => { if (activeScene) stage.style.visibility = "hidden"; } });
-    scenes.create.openShelf();
+    scenes.create[screen]();
   }
   // главный экран сразу (под белой вспышкой): без угасания финала
   // главный экран: main — обычный, thanks — поздравление после сохранения сферы
@@ -1197,6 +1204,8 @@
     function ensureBuilder(m) {
       if (!builder) builder = m.createBuilder({
         video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV), store: sphereStore,
+        initial: () => { const c = nextColor; nextColor = null; return c || "amber"; },
+        onGallery: (current, pick, closed) => openDesigns({ current, pick, closed, text: "Нажми на сферу, чтобы примерить её на своё поздравление" }),
         fast: () => seen.has("sphere"), onReady: () => seen.add("sphere"),
         onSaved: updateMineLinks,
         onHome: homeFromSphere,
@@ -1283,7 +1292,7 @@
     // «Создать сферу» не в первый раз: без НЛО и полёта, сразу в конструктор
     function startShort() {
       preload();
-      origin = "menu";
+      origin = sceneOpener ? "menu" : "home";
       intoBuilder(0.6);
       setState("scene-ready");
     }
@@ -1388,6 +1397,7 @@
       if (phase === "debris") {
         if (builder && builder.step > 1) { builder.back(); return true; }
         if (origin === "menu") return false;
+        if (origin === "home") { goHome(); return true; }
         if (origin) { origin(); return true; }
         const my = ++run;
         if (builder) builder.reset();
@@ -1592,7 +1602,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, flyHome, holdLeave };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, startShort, flyHome, holdLeave };
   })();
 
   // ---------- События ----------
@@ -1663,7 +1673,7 @@
   showNick();
 
   // ---------- после сохранения сферы ----------
-  $("#thanksShelf").addEventListener("click", openMine);
+  $("#thanksShelf").addEventListener("click", (e) => openMine(e));
   $(".nav__logo").addEventListener("click", (e) => { e.preventDefault(); if (state === "hero") showHero("main"); });
   $("#replay").addEventListener("click", () => { seen.clear(); goBack(); });
 
@@ -1691,8 +1701,13 @@
   $("#aboutGo").addEventListener("click", () => { closeAbout(); startThrow(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAbout(); });
 
-  $("#navMine").addEventListener("click", openMine);
-  $("#navMineM").addEventListener("click", openMine);
+  $("#navDesigns").addEventListener("click", (e) => {
+    e.preventDefault();
+    if (state !== "hero") return;
+    openDesigns({ text: "Нажми на сферу, чтобы собрать такую", pick: (id) => { nextColor = id; if (seen.has("create")) openMine(null, "startShort"); else startThrow(); } });
+  });
+  $("#navMine").addEventListener("click", (e) => openMine(e));
+  $("#navMineM").addEventListener("click", (e) => openMine(e));
   // «Пропустить анимацию» — только для проверки: страница, открытая с ?dev
   const dev = new URLSearchParams(location.search).has("dev");
   const skipBtn = $("#skipAnim");

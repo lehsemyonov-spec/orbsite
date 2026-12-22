@@ -9,7 +9,7 @@
 // «Назад» на шагах 2 и 3 возвращает сферу в состояние того шага; введённое сохраняется.
 // Ничего никуда не отправляется: имя, текст и файл живут только в памяти страницы.
 import * as THREE from "./vendor/three.module.min.js";
-import { glowBlend, makeShell, makeSnow, makeRam, makeGlow, COLORS, colorOf, tintMatrix } from "./crystal.js";
+import { glowBlend, makeShell, makeSnow, makeRam, makeGlow, COLORS, colorOf, tintMatrix, styleOf } from "./crystal.js";
 import { fillWalls, wallOf } from "./walls.js";
 import { saveFile } from "./save.js";
 
@@ -43,7 +43,7 @@ const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.inn
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
 // fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
 // onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена.
-export function createBuilder({ video, reduced, audio, store, fast, onReady, onSaved, onHome, onNew, onDeleted }) {
+export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -53,8 +53,8 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
   const nameIn = $("#bName"), textIn = $("#bText"), countEl = $("#bCount");
   const fileIn = $("#bFile"), preview = $("#bPreview"), errEl = $("#bError");
   ["#bWalls", "#mWalls"].forEach((q) => fillWalls($(q)));
-  ["#bColors", "#mColors"].forEach((q) => fillColors($(q)));
-  const bgInputs = [...root.querySelectorAll("[data-card-bg]")], colorInputs = [...root.querySelectorAll("[data-color]")];
+  ["#bOrbs", "#mOrbs"].forEach((q) => fillColors($(q)));
+  const bgInputs = [...root.querySelectorAll("[data-card-bg]")], colorInputs = [...root.querySelectorAll("[data-color]")], galleryBtns = [...root.querySelectorAll("[data-gallery]")];
   const backBtn = $("#bBack"), skipBtn = $("#bSkip"), nextBtn = $("#bNext");
   const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare"), homeBtn = $("#bHome"), addBtn = $("#bAdd"), readyErr = $("#bReadyErr");
   // «Ваша сфера»
@@ -338,9 +338,11 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
     if (!gl) return;
     if (tintTw) tintTw.kill();
     const cur = shell.material.uniforms.uTint.value, a = cur.clone().elements.slice(), b = tintMatrix(color).elements;
+    const ys = shell.material.uniforms.uStyle.value, y0 = ys.toArray(), y1 = styleOf(color);
     const sn = snow.material.uniforms.uCol.value, s0 = sn.toArray(), s1 = COLORS[color].snow, st = { k: 0 };
     const apply = () => {
       for (let i = 0; i < 9; i++) cur.elements[i] = a[i] + (b[i] - a[i]) * st.k;
+      ys.set(...y0.map((v, i) => v + (y1[i] - v) * st.k));
       sn.set(...s0.map((v, i) => v + (s1[i] - v) * st.k));
       rimC.copy(RIM_WARM).applyMatrix3(cur); seamC.copy(SEAM_WARM).applyMatrix3(cur);
       dust.pts.material.uniforms.uCol.value.setRGB(1, 0.78, 0.42).applyMatrix3(cur);
@@ -479,8 +481,9 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
   }
 
   // ---------- кадр ----------
+  let paused = false;             // поверх открыта галерея дизайнов
   let raf = 0, last = 0, spin = 0, tilt = 0, vel = 0.12, drag = null, readyT = 0;
-  const tmpQ = new THREE.Quaternion(), qI = new THREE.Quaternion(), tmpV = new V3(), tmpC = new THREE.Color();
+  const tmpQ = new THREE.Quaternion(), qI = new THREE.Quaternion(), tmpV = new V3(), tmpC = new THREE.Color(), tmpR = new THREE.Color();
   function placeFrag(f) {
     const e = f.p;
     const u = 1 - e;
@@ -498,6 +501,7 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);
+    if (paused) return;
     const dt = Math.min(0.05, (now - (last || now)) / 1000);
     last = now;
     const t = now / 1000;
@@ -527,6 +531,9 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
       textTex.needsUpdate = true;
     }
     // орбитальные кольца
+    // у радужной сферы кольца и ореол переливаются
+    const rb = shell.material.uniforms.uStyle.value.x;
+    if (rb > 0) { tmpR.setHSL((t * 0.06) % 1, 0.9, 0.66); rimC.lerp(tmpR, rb); seamC.lerp(tmpR, rb); }
     tmpC.copy(SEAM_COLD).lerp(seamC, glass.warm);
     for (const r of rings.children) {
       const u = r.material.uniforms;
@@ -645,11 +652,17 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
     [shareBtn, mineShare].forEach((b) => b.classList.toggle("is-ready", !!card));
   }
   bgInputs.forEach((i) => i.addEventListener("change", () => { if (i.checked && !rec) setCardBg(i.value); }));
-  colorInputs.forEach((i) => i.addEventListener("change", () => {
-    if (!i.checked || rec) return;
-    setColor(i.value);
+  function pickColor(id) {
+    if (rec) return;
+    setColor(id);
     pickCard();
     if (store && savedId) store.patch(savedId, { color }).catch(() => {});
+  }
+  colorInputs.forEach((i) => i.addEventListener("change", () => { if (i.checked) pickColor(i.value); }));
+  galleryBtns.forEach((b) => b.addEventListener("click", () => {
+    if (rec || !onGallery) return;
+    paused = true;
+    onGallery(color, pickColor, () => { paused = false; last = 0; });
   }));
   // картинка выбранного фона; для чёрного и космоса — null
   function loadWall() {
@@ -894,7 +907,7 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
     cb.classList.toggle("is-recording", recNow);
     sb.textContent = "Отправить";
     cb.disabled = sb.disabled = recNow;
-    [...bgInputs, ...colorInputs].forEach((i) => { i.disabled = recNow; });
+    [...bgInputs, ...colorInputs, ...galleryBtns].forEach((i) => { i.disabled = recNow; });
     homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = recNow;
   }
   async function ensureCard() {
@@ -983,6 +996,7 @@ export function createBuilder({ video, reduced, audio, store, fast, onReady, onS
     if (running) return;
     running = true;
     root.hidden = false;
+    if (initial) setColor(initial(), true);        // дизайн, выбранный в галерее на главном экране
     // окно — сразу, живой фон под ним — следом
     gsap.set(root, { autoAlpha: 1 });
     gsap.fromTo(form, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: "power1.out" });

@@ -41,7 +41,7 @@
       <header class="nav">
         <a class="nav__logo" href="#" aria-label="Родное — на главную">Родное</a>
         <nav class="nav__links" aria-label="Основная навигация">
-          <a href="#" class="link" data-throw>Сферы</a>
+          <a href="#" class="link" id="navDesigns">Сферы</a>
           <span class="nav__dot" aria-hidden="true">·</span>
           <a href="#about" class="link" data-about>О нас</a>
           <span class="nav__dot nav__mine" aria-hidden="true" hidden>·</span>
@@ -94,6 +94,16 @@
           <button class="btn btn--primary btn--sm" type="submit" id="loginGo">Войти</button>
         </div>
       </form>
+    </dialog>
+
+    <!-- Галерея дизайнов сферы (designs.js) -->
+    <dialog class="designs" id="designs" aria-labelledby="designsT">
+      <button class="btn btn--ghost btn--sm designs__close" id="designsClose" type="button">← Назад</button>
+      <div class="designs__in">
+        <h2 class="designs__title" id="designsT">Дизайны сферы</h2>
+        <p class="designs__hint" id="designsHint"></p>
+        <div class="designs__grid" id="designsGrid"><canvas class="designs__gl" id="designsGl" aria-hidden="true"></canvas></div>
+      </div>
     </dialog>
 
     <!-- «О нас» -->
@@ -264,7 +274,7 @@
             <button class="btn btn--primary btn--sm" type="submit" id="bNext" disabled>Далее</button>
           </div>
           <div class="builder__done" id="bDone" hidden>
-            <fieldset class="colors" id="bColors"><legend>Цвет сферы</legend></fieldset>
+            <fieldset class="colors"><legend>Дизайн</legend><div class="colors__list" id="bOrbs"></div><button class="colors__all" type="button" data-gallery>Все</button></fieldset>
             <fieldset class="card-bg"><legend>Фон открытки</legend><div class="card-bg__list" id="bWalls"></div></fieldset>
             <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
@@ -279,7 +289,7 @@
           <h2 class="builder__title">Ваша сфера</h2>
           <p class="builder__mine-for" id="bMineFor"></p>
           <div class="builder__done">
-            <fieldset class="colors" id="mColors"><legend>Цвет сферы</legend></fieldset>
+            <fieldset class="colors"><legend>Дизайн</legend><div class="colors__list" id="mOrbs"></div><button class="colors__all" type="button" data-gallery>Все</button></fieldset>
             <fieldset class="card-bg"><legend>Фон открытки</legend><div class="card-bg__list" id="mWalls"></div></fieldset>
             <button class="btn btn--primary btn--sm" type="button" id="bMineCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bMineShare" hidden>Отправить</button>

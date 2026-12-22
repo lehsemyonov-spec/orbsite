@@ -3,15 +3,20 @@
 // дробят его, как настоящий хрусталь. Всё без картинок, кроме барана (assets/ram.webp).
 import * as THREE from "./vendor/three.module.min.js";
 
-// ---------- цвета сферы ----------
-// Всё тёплое в сфере считается янтарным и переводится в выбранный цвет матрицей tint (строки — R, G, B).
+// ---------- дизайны сферы ----------
+// Всё тёплое в сфере считается янтарным и переводится в цвет дизайна матрицей tint (строки — R, G, B).
+// style — доли особых рисунков внутри: радуга, северное сияние, звёздная ночь (см. fire). trial — пробный дизайн.
 export const COLORS = {
-  amber: { name: "Янтарная", tint: [1, 0, 0, 0, 1, 0, 0, 0, 1], snow: [1.9, 1.25, 0.5] },
-  azure: { name: "Голубая", tint: [0, 0.3, 0.1, 0.2, 1.1, 0, 0.95, 0.2, 0], snow: [1.1, 1.55, 1.9] },
-  emerald: { name: "Зелёная", tint: [0, 0.7, 0.1, 0.55, 0.6, 0, 0.1, 0.05, 0.5], snow: [1.25, 1.85, 1.0] },
+  amber: { name: "Янтарная", about: "Живой огонь", tint: [1, 0, 0, 0, 1, 0, 0, 0, 1], snow: [1.9, 1.25, 0.5] },
+  azure: { name: "Голубая", about: "Зимнее небо", tint: [0, 0.3, 0.1, 0.2, 1.1, 0, 0.95, 0.2, 0], snow: [1.1, 1.55, 1.9] },
+  emerald: { name: "Зелёная", about: "Еловый лес", tint: [0, 0.7, 0.1, 0.55, 0.6, 0, 0.1, 0.05, 0.5], snow: [1.25, 1.85, 1.0] },
+  rainbow: { name: "Радужная", about: "Все цвета сразу, и они текут", trial: true, style: [1, 0, 0], tint: [0.9, 0.1, 0.1, 0.5, 0.4, 0.2, 0.95, 0.1, 0.2], snow: [1.7, 1.7, 1.8] },
+  aurora: { name: "Северное сияние", about: "Зелёные и лиловые ленты в ночи", trial: true, style: [0, 1, 0], tint: [0.1, 0.35, 0.1, 0.7, 0.5, 0, 0.55, 0.3, 0.3], snow: [1.1, 1.8, 1.6] },
+  night: { name: "Звёздная ночь", about: "Туманность и мерцающие звёзды", trial: true, style: [0, 0, 1], tint: [0.5, 0.3, 0.1, 0.3, 0.45, 0.1, 1.0, 0.3, 0.2], snow: [1.5, 1.5, 1.9] },
 };
 export const colorOf = (id) => (COLORS[id] ? id : "amber");
 export const tintMatrix = (id) => new THREE.Matrix3().set(...COLORS[colorOf(id)].tint);
+export const styleOf = (id) => COLORS[colorOf(id)].style || [0, 0, 0];
 
 // Добавляет свет, но не непрозрачность — фон под свечением не темнеет.
 export function glowBlend(m) {
@@ -50,11 +55,11 @@ export function makeShell(pieces, lite) {
     defines: lite ? { LITE: 1 } : {},
     transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
+    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uStyle: val(new THREE.Vector3()), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
     vertexShader: `attribute vec3 aS; attribute vec3 aE; varying vec3 vP, vN, vS, vE;
       void main() { vP = position; vN = normal; vS = aS; vE = aE; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform vec3 uCam; uniform mat3 uRot, uTint; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost; uniform int uSteps;
+      uniform vec3 uCam; uniform mat3 uRot, uTint; uniform vec3 uStyle; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost; uniform int uSteps;
       varying vec3 vP, vN, vS, vE;
       // мягкий прямоугольный источник света в направлении c
       float box(vec3 d, vec3 c, vec2 s) {
@@ -73,9 +78,14 @@ export function makeShell(pieces, lite) {
         c += vec3(0.7, 0.9, 2.4) * box(d, normalize(vec3(0.1, -0.8, 0.7)), vec2(0.5, 0.09));
         return c;
       }
+      vec3 pal(float t) { return 0.5 + 0.5 * cos(6.2832 * (t + vec3(0.0, 0.33, 0.67))); }
+      // чистый спектр: ярче и насыщеннее pal, без серого
+      vec3 spec(float t) { vec3 c = clamp(abs(fract(t + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); return c * c * (3.0 - 2.0 * c); }
+      // тёплый свет в цвете дизайна; t — где мы на радуге
+      vec3 warm(vec3 c, float t) { return mix(uTint * c, (spec(t) * 0.92 + 0.08) * max(c.r, max(c.g, c.b)), uStyle.x); }
       // шёлковые завихрения: пространство складывается синусами — дёшево и на телефоне
       vec4 fire(vec3 p) {
-        float r = length(p), a = 1.5 * (1.0 - r) + uTime * 0.12;
+        vec3 p0 = p; float r = length(p), a = 1.5 * (1.0 - r) + uTime * 0.12;
         p.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * p.xz;
         vec3 q = p * 1.45 + vec3(0.3, -uTime * 0.05, 0.7); float f = 1.0;
         for (int i = 0; i < 5; i++) { q += 0.62 / f * sin(q.yzx * f * 1.75 + vec3(1.7, 0.4, 2.6) * float(i) + uTime * 0.17); f *= 1.52; }
@@ -85,9 +95,30 @@ export function makeShell(pieces, lite) {
         h = mix(h, vec3(1.9, 0.62, 0.09), smoothstep(0.4, 0.95, rib * (0.4 + 0.75 * w)));
         h = mix(h, vec3(0.42, 0.07, 0.04), 0.5 * w * (1.0 - rib));
         vec3 ice = (h.bgr * vec3(0.9, 0.7, 0.42) + vec3(0.02, 0.05, 0.14) * rib) * 0.42;
-        return vec4(mix(ice, uTint * h, uWarm), (rib * 2.6 + 0.13 * w) * m * mix(0.45, 1.0, uWarm));
+        vec3 col = uTint * h; float den = rib * 2.6 + 0.13 * w;
+        if (uStyle.x > 0.001) {                              // радуга: цвет плывёт вдоль завихрений
+          float t = q.x * 0.24 + q.y * 0.17 + p0.y * 0.34 + p0.x * 0.16 - uTime * 0.045;
+          vec3 sp = spec(t); sp *= mix(1.0, 0.72, sp.g); vec3 c = sp * (0.05 + 0.98 * smoothstep(0.0, 0.6, rib)) + spec(t + 0.1) * 0.07 * w + (sp + 0.35) * 0.45 * smoothstep(0.7, 1.0, rib);
+          col = mix(col, c, uStyle.x); den = mix(den, rib * 2.5 + 0.26 * w, uStyle.x);
+        }
+        if (uStyle.y > 0.001) {                              // сияние: тонкие вертикальные занавеси
+          float s = p0.x * 2.3 + 0.9 * sin(p0.z * 2.6 + uTime * 0.21) + 0.45 * sin(p0.x * 5.1 - uTime * 0.33 + p0.z * 3.0);
+          float k = pow(1.0 - abs(sin(s * 1.6)), 8.0), ray = 0.6 + 0.4 * sin(s * 23.0 + p0.y * 1.5), up = smoothstep(-0.62, -0.28, p0.y + 0.16 * sin(s * 2.0)) * smoothstep(1.0, 0.1, p0.y);
+          vec3 c = mix(vec3(0.10, 1.75, 0.62), vec3(0.95, 0.16, 1.45), smoothstep(-0.25, 0.62, p0.y + 0.15 * sin(s))) * k * ray * up * 2.0 + vec3(0.001, 0.007, 0.022) + vec3(0.002, 0.014, 0.022) * w;
+          col = mix(col, c, uStyle.y); den = mix(den, k * up * 2.4 + 0.5, uStyle.y);
+        }
+        if (uStyle.z > 0.001) {                              // ночь: туманность, звёзды — отдельно
+          float neb = pow(v, 8.0); vec3 c = mix(vec3(0.003, 0.004, 0.026), mix(vec3(0.09, 0.07, 0.62), vec3(0.95, 0.14, 0.60), smoothstep(0.4, 0.95, w)), neb) + vec3(1.0, 0.75, 1.0) * pow(rib, 3.0) * 0.45;
+          col = mix(col, c, uStyle.z); den = mix(den, neb * 0.8 + 0.42, uStyle.z);
+        }
+        return vec4(mix(ice, col, uWarm), den * m * mix(0.45, 1.0, uWarm));
       }
-      vec3 pal(float t) { return 0.5 + 0.5 * cos(6.2832 * (t + vec3(0.0, 0.33, 0.67))); }
+      // звёзды в глубине: по одной в клетке объёма, у каждой свой цвет и ритм
+      vec3 stars(vec3 p, float n) {
+        vec3 g = floor(p * n), f = fract(p * n) - 0.5; vec3 r = fract(sin(vec3(dot(g, vec3(127.1, 311.7, 74.7)), dot(g, vec3(269.5, 183.3, 246.1)), dot(g, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+        float d = length(f - (r - 0.5) * 0.6), tw = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (0.8 + 2.5 * r.y) + r.x * 40.0), 2.0);
+        return mix(vec3(0.75, 0.85, 1.3), vec3(1.3, 1.0, 0.75), r.z) * step(0.5, r.x) * tw * (pow(max(1.0 - d * 6.0, 0.0), 2.0) * 3.2 + pow(max(1.0 - d * 2.4, 0.0), 4.0) * 0.22);
+      }
       void main() {
         vec3 P = vP, V = normalize(P - uCam), up = normalize(P), N = normalize(mix(vN, vS, 0.35));
         float e = min(vE.x, min(vE.y, vE.z)), wE = fwidth(e) * 0.7 + 0.007;
@@ -105,6 +136,11 @@ export function makeShell(pieces, lite) {
           float d = 1.0 - exp(-f.a * st * 4.6);
           col += tr * d * f.rgb * 1.05; tr *= 1.0 - d * 0.9;
         }
+        if (uStyle.z > 0.001) {
+          vec3 st3 = vec3(0.0);
+          for (int i = 1; i < 5; i++) st3 += stars(P + T * L * (0.16 * float(i) + 0.08), 5.0 + 1.3 * float(i));
+          col += st3 * uStyle.z * uWarm * 1.5;
+        }
         col *= 1.0 - calm * 0.95; tr *= 1.0 - calm * 0.93;
         // дальняя стенка: красный, зелёный и синий преломляются чуть по-разному — радужный отлив
         vec3 Q = normalize(P + T * L), nb = -normalize(floor(Q * 4.5 + 0.5)), o = vec3(0.0);
@@ -114,12 +150,12 @@ export function makeShell(pieces, lite) {
           vec3 x = env(uRot * d);
           if (i == 0) o.r = x.r; else if (i == 1) o.g = x.g; else o.b = x.b;
         }
-        col += tr * o * mix(vec3(0.55, 0.75, 1.25), uTint * vec3(1.25, 0.72, 0.36), uWarm) * 0.16;
+        col += tr * o * mix(vec3(0.55, 0.75, 1.25), warm(vec3(1.25, 0.72, 0.36), Q.y * 0.4 + Q.x * 0.3), uWarm) * mix(0.16, 0.08, uStyle.y + uStyle.z);
         float edge = pow(1.0 - max(-dot(V, up), 0.0), 2.2);
-        col += mix(vec3(0.10, 0.22, 0.80), uTint * vec3(0.95, 0.27, 0.04), uWarm) * edge * 0.5;
+        col += mix(vec3(0.10, 0.22, 0.80), warm(vec3(0.95, 0.27, 0.04), up.y * 0.42 + up.x * 0.2 - uTime * 0.03), uWarm) * edge * mix(0.5, 0.2, uStyle.y + uStyle.z);
         col = mix(col, refl * 0.6, F) + refl * 0.05 * (1.0 - calm * 0.8);
         float wave = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(dot(P, vec3(2.3, 3.1, 1.7)) * 2.6 - uTime * 1.6), 3.0);
-        vec3 sc = mix(vec3(0.30, 0.72, 1.7), uTint * vec3(1.7, 0.72, 0.16), uWarm);
+        vec3 sc = mix(vec3(0.30, 0.72, 1.7), warm(vec3(1.7, 0.72, 0.16), dot(P, vec3(0.35, 0.5, 0.2)) - uTime * 0.05), uWarm);
         col += seam * (sc * (wave * (0.3 + 0.8 * edge) * (1.0 - calm * 0.8) + uFlash)
           + pal(dot(P, vec3(1.3, 2.1, 0.7)) + c * 1.5) * (0.08 + 0.4 * edge) * (1.0 - calm * 0.85));
         col *= 1.0 + uBoost;
@@ -140,6 +176,12 @@ export function makeShell(pieces, lite) {
     m.uniformsNeedUpdate = true;
   };
   return mesh;
+}
+
+// сразу надеть дизайн на кристалл (без перехода)
+export function dress(shell, id) {
+  shell.material.uniforms.uTint.value.copy(tintMatrix(id));
+  shell.material.uniforms.uStyle.value.fromArray(styleOf(id));
 }
 
 // ---------- снег ----------

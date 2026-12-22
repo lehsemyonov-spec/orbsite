@@ -1,7 +1,7 @@
 // «Мои сферы»: стеллаж. Картинка с восемью потухшими сферами, поверх — огонь в первых N местах,
 // по числу сохранённых сфер. Огонь настоящий (crystal.js) и мерцает; нажатие открывает сферу.
 import * as THREE from "./vendor/three.module.min.js";
-import { glowBlend, makeShell, tintMatrix } from "./crystal.js";
+import { glowBlend, makeShell, tintMatrix, dress } from "./crystal.js";
 import { shellFragments } from "./sphere.js";
 
 const gsap = window.gsap;
@@ -12,6 +12,70 @@ const TALL = { w: 1024, h: 1536, x: [369, 652.5], y: [[387, 525], [656, 791], [9
 const PER = 8;
 const isNarrow = () => window.matchMedia("(max-width: 760px), (max-aspect-ratio: 4/5)").matches;      // как в styles.css
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
+
+// ---------- живые сферы на одном холсте: стеллаж и галерея дизайнов ----------
+// places — [{ x, y, r, plank }] в px холста; plank — кромка полки под сферой (нет — без отсвета на дереве)
+export function makeLamps(canvas, reduced) {
+  let ren;
+  try { ren = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" }); } catch (e) { return null; }
+  ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 0, -1, -1000, 1000);
+  const pieces = shellFragments(34, 2, 0.055), lamps = [], q = new THREE.Quaternion();
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  // плавный спад без видимого края
+  for (let i = 0; i <= 10; i++) gr.addColorStop(i / 10, `rgba(255,255,255,${Math.pow(1 - i / 10, 2.6).toFixed(3)})`);
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const soft = new THREE.CanvasTexture(c);
+  const glow = (col, order) => { const s = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: soft, color: col, opacity: 0, depthTest: false }))); s.renderOrder = order; scene.add(s); return s; };
+  function set(n) {
+    while (lamps.length > n) { const l = lamps.pop(); scene.remove(l.shell, l.halo, l.wood); l.shell.geometry.dispose(); [l.shell, l.halo, l.wood].forEach((o) => o.material.dispose()); }
+    while (lamps.length < n) {
+      const shell = makeShell(pieces, true), i = lamps.length, u = shell.material.uniforms;
+      shell.visible = true;
+      shell.rotation.set(0.12, i * 1.9 + 0.6, 0);
+      u.uWarm.value = 1; u.uSteps.value = 24;      // сферы маленькие — можно подробнее
+      // камера смотрит на каждую сферу прямо, где бы она ни стояла
+      shell.onBeforeRender = () => {
+        q.copy(shell.quaternion).invert();
+        u.uCam.value.set(0, 0, 30).applyQuaternion(q);
+        u.uRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(shell.quaternion));
+        shell.material.uniformsNeedUpdate = true;
+      };
+      scene.add(shell);
+      lamps.push({ shell, halo: glow("#ff8a2e", 1), wood: glow("#ffa04a", 2), k: 0, hot: 0, ph: i * 1.37 });
+    }
+  }
+  return {
+    lamps, set,
+    paint(i, color) {
+      const l = lamps[i], m = tintMatrix(color);
+      dress(l.shell, color);
+      l.halo.material.color.set("#ff8a2e").applyMatrix3(m); l.wood.material.color.set("#ffa04a").applyMatrix3(m);
+    },
+    layout(W, H, places) {
+      ren.setSize(W, H, false);
+      cam.right = W; cam.bottom = -H; cam.updateProjectionMatrix();
+      lamps.forEach((l, i) => {
+        const p = places[i];
+        l.shell.position.set(p.x, -p.y, 0); l.shell.scale.setScalar(p.r);
+        l.halo.position.set(p.x, -p.y, -500); l.halo.scale.setScalar(p.r * 5.2);
+        l.wood.position.set(p.x, -(p.plank || 1e5) + p.r * 0.1, 500); l.wood.scale.set(p.r * 4.4, p.r * 0.85, 1);
+      });
+    },
+    draw(t, dt) {
+      for (const l of lamps) {
+        // мерцание: спокойное разгорание и угасание, у каждой сферы своё; под курсором горит ровно и ярче
+        const w = reduced ? 0.6 : Math.pow(0.5 + 0.5 * Math.sin(t * 2.1 + l.ph), 1.6), b = w + (1.15 - w) * l.hot, u = l.shell.material.uniforms;
+        u.uTime.value = t + l.ph * 9; u.uK.value = l.k; u.uBoost.value = -0.62 + 1.05 * b;
+        if (!reduced) l.shell.rotation.y += dt * 0.16;
+        l.halo.material.opacity = l.k * (0.12 + 0.5 * b); l.wood.material.opacity = l.k * (0.1 + 0.4 * b);
+      }
+      ren.render(scene, cam);
+    },
+    dispose() { set(0); soft.dispose(); ren.dispose(); },
+  };
+}
 
 export function createShelf({ reduced, onOpen, onNew }) {
   const root = $("#shelf"), canvas = $("#shelfGl"), spots = $("#shelfSpots"), note = $("#shelfNote");
@@ -30,71 +94,9 @@ export function createShelf({ reduced, onOpen, onNew }) {
       b.style.setProperty("--name-y", p.plank - p.y + s / 2 + "px");
       b.style.setProperty("--name-w", M.r * k * 2.5 + "px");
     });
-    if (gl) gl.layout(W, H);
+    if (gl) gl.layout(W, H, places);
   }
 
-  // ---------- огонь ----------
-  function makeGl() {
-    let ren;
-    try { ren = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" }); } catch (e) { return null; }
-    ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 0, -1, -1000, 1000);
-    const pieces = shellFragments(34, 2, 0.055), lamps = [], q = new THREE.Quaternion();
-    const c = document.createElement("canvas"); c.width = c.height = 128;
-    const g = c.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    // плавный спад без видимого края
-    for (let i = 0; i <= 10; i++) gr.addColorStop(i / 10, `rgba(255,255,255,${Math.pow(1 - i / 10, 2.6).toFixed(3)})`);
-    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-    const soft = new THREE.CanvasTexture(c);
-    const glow = (col, order) => { const s = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: soft, color: col, opacity: 0, depthTest: false }))); s.renderOrder = order; scene.add(s); return s; };
-    function set(n) {
-      while (lamps.length > n) { const l = lamps.pop(); scene.remove(l.shell, l.halo, l.wood); l.shell.geometry.dispose(); [l.shell, l.halo, l.wood].forEach((o) => o.material.dispose()); }
-      while (lamps.length < n) {
-        const shell = makeShell(pieces, true), i = lamps.length, u = shell.material.uniforms;
-        shell.visible = true;
-        shell.rotation.set(0.12, i * 1.9 + 0.6, 0);
-        u.uWarm.value = 1; u.uSteps.value = 24;      // сферы маленькие — можно подробнее
-        // камера смотрит на каждую сферу прямо, где бы она ни стояла
-        shell.onBeforeRender = () => {
-          q.copy(shell.quaternion).invert();
-          u.uCam.value.set(0, 0, 30).applyQuaternion(q);
-          u.uRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(shell.quaternion));
-          shell.material.uniformsNeedUpdate = true;
-        };
-        scene.add(shell);
-        lamps.push({ shell, halo: glow("#ff8a2e", 1), wood: glow("#ffa04a", 2), k: 0, hot: 0, ph: i * 1.37 });
-      }
-    }
-    return {
-      lamps, set,
-      paint(i, color) {
-        const l = lamps[i], m = tintMatrix(color);
-        l.shell.material.uniforms.uTint.value.copy(m);
-        l.halo.material.color.set("#ff8a2e").applyMatrix3(m); l.wood.material.color.set("#ffa04a").applyMatrix3(m);
-      },
-      layout(W, H) {
-        ren.setSize(W, H, false);
-        cam.right = W; cam.bottom = -H; cam.updateProjectionMatrix();
-        lamps.forEach((l, i) => {
-          const p = places[i];
-          l.shell.position.set(p.x, -p.y, 0); l.shell.scale.setScalar(p.r);
-          l.halo.position.set(p.x, -p.y, -500); l.halo.scale.setScalar(p.r * 5.2);
-          l.wood.position.set(p.x, -p.plank + p.r * 0.1, 500); l.wood.scale.set(p.r * 4.4, p.r * 0.85, 1);
-        });
-      },
-      draw(t, dt) {
-        for (const l of lamps) {
-          // мерцание: спокойное разгорание и угасание, у каждой сферы своё; под курсором горит ровно и ярче
-          const w = reduced ? 0.6 : Math.pow(0.5 + 0.5 * Math.sin(t * 2.1 + l.ph), 1.6), b = w + (1.15 - w) * l.hot, u = l.shell.material.uniforms;
-          u.uTime.value = t + l.ph * 9; u.uK.value = l.k; u.uBoost.value = -0.62 + 1.05 * b;
-          if (!reduced) l.shell.rotation.y += dt * 0.16;
-          l.halo.material.opacity = l.k * (0.12 + 0.5 * b); l.wood.material.opacity = l.k * (0.1 + 0.4 * b);
-        }
-        ren.render(scene, cam);
-      },
-      dispose() { set(0); soft.dispose(); ren.dispose(); },
-    };
-  }
   function frame(now) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -161,7 +163,7 @@ export function createShelf({ reduced, onOpen, onNew }) {
     root.hidden = false;
     gsap.set(root, { scale: 1 });
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, ease: "power1.inOut" });
-    if (!gl) gl = makeGl();
+    if (!gl) gl = makeLamps(canvas, reduced);
     root.classList.toggle("no-gl", !gl);                    // без WebGL мерцает простое свечение из CSS
     fill();
     cancelAnimationFrame(raf);

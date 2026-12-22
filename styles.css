@@ -453,15 +453,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .scene__video--city { --scene-focus: 50% 50%; }
 /* полёт к пульсару и петля обломков: фокус на пульсаре (по центру кадра по горизонтали) */
 .scene__video--fly, .scene__video--debris { --scene-focus: 50% 50%; }
-.scene__noise { opacity: 0; image-rendering: pixelated; pointer-events: none; }
-/* кинескоп поверх шума: тонкие строки развёртки и мягкая виньетка (гаснет вместе с шумом) */
-.scene__crt {
-  position: absolute; inset: 0;
-  pointer-events: none; opacity: 0;
-  background:
-    radial-gradient(ellipse 75% 70% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, .55) 100%),
-    repeating-linear-gradient(to bottom, rgba(0, 0, 0, .26) 0 1px, rgba(0, 0, 0, 0) 1px 3px);
-}
+.scene__noise { opacity: 0; pointer-events: none; }
 /* Текст поверх города: сверху по центру, в тёмном небе над пульсаром */
 .scene__copy {
   position: absolute; z-index: 1;

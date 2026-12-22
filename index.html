@@ -54,14 +54,22 @@
         </div>
       </header>
 
-      <div class="hero__copy">
+      <div class="hero__copy" id="heroMain">
         <h1 class="hero__title">Всё родное помещается в&nbsp;ладони</h1>
         <p class="hero__sub">Голоса близких, запах дома, вечерние разговоры. Мы превращаем тёплые воспоминания в&nbsp;сферы, которые можно держать в&nbsp;руках.</p>
         <div class="hero__actions">
           <button class="btn btn--primary" type="button" data-throw>Взять сферу</button>
-          <button class="btn btn--ghost" type="button" data-throw>Узнать больше</button>
+          <button class="btn btn--ghost" type="button" data-about>Узнать больше</button>
         </div>
-        <a href="#about" class="link hero__about" data-about>О нас</a>
+      </div>
+      <!-- после «Добавить открытку в библиотеку» -->
+      <div class="hero__copy" id="heroThanks" hidden>
+        <h2 class="hero__title">Поздравляю вас!</h2>
+        <p class="hero__sub">Вы&nbsp;только что собрали уникальное поздравление, которое можете отправить другому и&nbsp;увидеть, как теплота сферы на&nbsp;этом экране отражается в&nbsp;его душе!</p>
+        <div class="hero__actions">
+          <button class="btn btn--ghost" type="button" data-about>Узнать больше</button>
+          <button class="btn btn--primary" type="button" id="thanksShelf">Смотреть сферу</button>
+        </div>
       </div>
     </section>
 
@@ -149,7 +157,7 @@
           <li><button class="menu__item" type="button" data-scene="mine"><span class="menu__name">Мои сферы</span><span class="menu__desc">всё, что уже хранится</span></button></li>
         </ul>
       </div>
-      <p class="final__foot">«Родное» — концепт. Бренд вымышлен. 2026.</p>
+      <p class="final__foot">«Родное» — концепт. Бренд вымышлен. 2026. <button class="final__replay" id="replay" type="button" hidden>Показать сцены заново</button></p>
     </section>
 
     <!-- Сцены пунктов финального меню (data-scene). Видео каждой сцены создаёт её код в .scene__stage -->

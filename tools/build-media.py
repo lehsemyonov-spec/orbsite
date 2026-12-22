@@ -165,8 +165,9 @@ def build_fly_tone():
     # кадр n-k получает долю (FLY_BLEND+1-k)/(FLY_BLEND+1) — прилетели → живой фон без скачка
     first = n - FLY_BLEND
     blend = "A+(B-A)*clip((N-%d)/%d,0,1)" % (first - 1, FLY_BLEND + 1)
-    fc = ("[0:v]%s[t];[1:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/%d/TB[d];"
-          "[t][d]blend=all_expr='%s':shortest=1[v]" % (vf, FPS, blend))
+    # последние 6 кадров исходника сами дёргаются (обломки возникают рывком) — держим кадр перед ними
+    fc = ("[0:v]trim=end_frame=%d,tpad=stop_mode=clone:stop=6,%s[t];[1:v]trim=end_frame=1,loop=loop=-1:size=1,setpts=N/%d/TB[d];"
+          "[t][d]blend=all_expr='%s':shortest=1[v]" % (n - 6, vf, FPS, blend))
     run(["ffmpeg", "-v", "error", "-y", "-i", src, "-i", os.path.join(OUT, "debris-loop.mp4"),
          "-filter_complex", fc, "-map", "[v]", "-map", "0:a", "-c:v", "libx264", "-preset", "slow", "-crf", "14",
          "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", os.path.join(OUT, "fly-to-pulsar.mp4")])
@@ -181,7 +182,7 @@ DEBRIS_CLEAN = (8, 108)      # [с, по) — чистые кадры исход
 DEBRIS_SLOW = 3              # во сколько раз замедляем
 DEBRIS_HOLD = 0.3            # кадр «застывший», если отличается от предыдущего меньше, чем 0,3 медианы
 AUDIO_XF = 0.3               # с: кроссфейд конца звука в начало
-FLY_BLEND = 6                # кадров хвоста fly-to-pulsar, сводимых к первому кадру петли
+FLY_BLEND = 18               # кадров хвоста fly-to-pulsar, сводимых к первому кадру петли: камера уже стоит, обломки проступают плавно
 
 
 def pcm_read(path, start, rate=48000):

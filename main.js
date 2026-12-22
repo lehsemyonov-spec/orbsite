@@ -153,11 +153,24 @@
     });
   }
 
+  // ---------- Что уже видели ----------
+  // Большие сцены показываем один раз: throw — бросок сферы, create — НЛО, город и полёт, sphere — сборка (потом
+  // идёт быстрее), home — ролик домой. Дальше на их месте короткие переходы; «Показать сцены заново» сбрасывает.
+  const seen = (() => {
+    const KEY = "rodnoe-seen";
+    let d = {};
+    try { d = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { /* хранилище закрыто — помним до перезагрузки */ }
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* то же */ } $("#replay").hidden = !Object.keys(d).length; };
+    save();
+    return { has: (k) => !!d[k], add(k) { if (!d[k]) { d[k] = 1; save(); } }, clear() { d = {}; save(); } };
+  })();
+
   // ---------- Бросок ----------
   async function startThrow() {
     if (state !== "hero") return; // повторные клики игнорируются
     setState("throwing"); // текст, затемнение слева, зерно и подсветка гаснут сразу (CSS по состоянию)
-    if (reduceMQ.matches) return reducedFinal();
+    setTimeout(() => showHero("main"), 400);        // экран поздравления показываем один раз
+    if (reduceMQ.matches || seen.has("throw")) return reducedFinal();
 
     loadThrow();
     await Promise.all([whenReady(loopV), throwReady, seekThrow(0)]);
@@ -259,7 +272,7 @@
   function revealFinal(delay = 0) {
     gsap.to(finalItems(), {
       autoAlpha: 1, y: 0, duration: 0.6, ease: "power2.out", stagger: 0.05, delay,
-      onComplete: () => { setState("final"); $("#back").focus({ preventScroll: true }); preloadScenes(); },
+      onComplete: () => { setState("final"); seen.add("throw"); $("#back").focus({ preventScroll: true }); preloadScenes(); },
     });
   }
 
@@ -269,9 +282,12 @@
     applyDrift(driftAt(99, 4.25));
     setState("impact");
     finalEl.hidden = false;
-    gsap.fromTo(finalEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8, ease: "power1.inOut" });
+    const D = reduceMQ.matches ? 0.8 : 0.55;
+    body.dataset.grain = "off";
+    if (!reduceMQ.matches && !flakes.length) startSnow();
+    gsap.fromTo(finalEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: D, ease: "power1.inOut" });
     gsap.set(finalItems(), { autoAlpha: 1, y: 0 });
-    gsap.delayedCall(0.8, () => { setState("final"); preloadScenes(); });
+    gsap.delayedCall(D, () => { setState("final"); seen.add("throw"); preloadScenes(); });
   }
 
   // ---------- Назад: снова статичный кадр ----------
@@ -590,7 +606,7 @@
     const hw = HAND.w * r.w, hh = HAND.h * r.h, hx = r.x + HAND.x * r.w, hy = r.y + HAND.y * r.h;
     buildDecor($("#decorHero"), {
       rects: [rectOf($(".nav__logo"), 18), rectOf($(".nav__links"), 80), rectOf($("#navMineM"), 18), rectOf($("#navLogin"), 18),      // 80 — запас: «Мои сферы» появляются позже
-        rectOf($(".hero__title"), 26), rectOf($(".hero__sub"), 22), rectOf($(".hero__actions"), 22),
+        ...[[".hero__title", 26], [".hero__sub", 22], [".hero__actions", 22]].map(([q, p]) => rectOf($(".hero__copy:not([hidden]) " + q), p)),
         // рука и предплечье: от ладони вниз к краю кадра
         { x0: hx - hw * 0.62, y0: hy - hh * 0.78, x1: hx + hw * 0.8, y1: window.innerHeight + 10 },
         { x0: hx - hw * 1.15, y0: hy + hh * 0.05, x1: hx + hw * 0.2, y1: window.innerHeight + 10 }],
@@ -1005,6 +1021,7 @@
   function openMine(e) {
     if (e) e.preventDefault();
     if (state !== "hero") return;
+    setTimeout(() => showHero("main"), 600);
     activeScene = "create";
     sceneOpener = null;
     body.dataset.scene = "create";
@@ -1016,6 +1033,13 @@
     scenes.create.openShelf();
   }
   // главный экран сразу (под белой вспышкой): без угасания финала
+  // главный экран: main — обычный, thanks — поздравление после сохранения сферы
+  function showHero(kind) {
+    if ($("#heroThanks").hidden === (kind !== "thanks")) return;
+    $("#heroMain").hidden = kind === "thanks";
+    $("#heroThanks").hidden = kind !== "thanks";
+    layoutDecor();
+  }
   function resetHeroNow() {
     loopV.pause(); loopV.playbackRate = 1; loopV.currentTime = 0;
     throwV.pause(); throwV.currentTime = 0;
@@ -1042,10 +1066,11 @@
     $("#homeFlash").prepend(homeV);
     sound.mediaVolume(homeV, 0);
   }
-  function homeFromSphere() {
+  // thanks — сферу добавили в библиотеку: дома ждёт поздравление
+  function homeFromSphere(thanks) {
     if (state !== "scene-ready" || !activeScene) return;
     const sc = scenes[activeScene], hf = $("#homeFlash"), white = hf.querySelector(".home-flash__white");
-    const film = !reduceMQ.matches && homeV && homeV.readyState >= 2;      // ролик не загрузился — просто через белый
+    const film = !reduceMQ.matches && !seen.has("home") && homeV && homeV.readyState >= 2;      // ролик не загрузился — просто через белый
     let swapped = false, over = false, raf = 0, guard = 0;
     setState("scene-out");
     hf.classList.add("is-on");
@@ -1061,6 +1086,8 @@
       delete body.dataset.scene;
       activeScene = null;
       resetHeroNow();
+      showHero(thanks === true ? "thanks" : "main");
+      if (film) seen.add("home");
     };
     const finish = (dur) => {
       if (over) return;
@@ -1081,8 +1108,9 @@
     };
     homing = { skip: () => finish(0.2) };
     if (!film) {
-      sc.fadeOut(0.6);
-      gsap.to(white, { opacity: 1, duration: 0.6, ease: "power1.in", onComplete: () => finish(0.9) });
+      sc.flyHome(0.75);
+      sc.fadeOut(0.8);
+      gsap.to(white, { opacity: 1, duration: 0.45, delay: 0.4, ease: "power1.in", onComplete: () => finish(0.8) });
       return;
     }
     sc.flyHome(0.95);
@@ -1169,6 +1197,7 @@
     function ensureBuilder(m) {
       if (!builder) builder = m.createBuilder({
         video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV), store: sphereStore,
+        fast: () => seen.has("sphere"), onReady: () => seen.add("sphere"),
         onSaved: updateMineLinks,
         onHome: homeFromSphere,
         onNew: newFromMine,
@@ -1248,17 +1277,26 @@
     }
     function newSphere() {
       if (phase !== "shelf" && phase !== "gift") return;
-      const from = phase === "gift" ? gift : shelf;
+      (phase === "gift" ? gift : shelf).fade();
+      intoBuilder(0);
+    }
+    // «Создать сферу» не в первый раз: без НЛО и полёта, сразу в конструктор
+    function startShort() {
+      preload();
+      origin = "menu";
+      intoBuilder(0.6);
+      setState("scene-ready");
+    }
+    function intoBuilder(fade) {
       preloadNext();
       const my = ++run;
       loadBuilder().catch(() => {});
       debrisV.currentTime = 0;
-      gsap.set(debrisV, { opacity: 1 });
+      gsap.fromTo(debrisV, { opacity: fade ? 0 : 1 }, { opacity: 1, duration: fade, ease: "power1.inOut" });
       tryPlay(debrisV);
       sound.mediaVolume(debrisV, 1, 0.6);
       if (builder) builder.reset();
       phase = "debris";
-      from.fade();
       startBuilder(my);
     }
     function openSaved(data) {
@@ -1294,6 +1332,7 @@
       createCopy.style.top = top.toFixed(1) + "px";
     }
     function showCopy() {
+      warmBuilder();
       createCopy.hidden = false;
       placeCopy();
       gsap.set(createCopy, { autoAlpha: 1 });
@@ -1348,6 +1387,7 @@
       if (phase === "mine") { openShelf(); return true; }
       if (phase === "debris") {
         if (builder && builder.step > 1) { builder.back(); return true; }
+        if (origin === "menu") return false;
         if (origin) { origin(); return true; }
         const my = ++run;
         if (builder) builder.reset();
@@ -1364,6 +1404,7 @@
       return false;                                         // город — выход в меню (как раньше)
     }
     function start() {
+      if (seen.has("create")) return startShort();
       preload();
       const my = ++run;
       cityLive = false;
@@ -1459,6 +1500,11 @@
     }
 
     // «Собрать сферу»: текст уходит, город доигрывает свой круг, на его первом кадре — полёт к пульсару
+    // конструктор готовим, пока читают текст над городом: к концу полёта окно должно появиться сразу
+    function warmBuilder() {
+      const my = run;
+      gsap.delayedCall(1, () => { if (run === my && debrisV) loadBuilder().then((m) => { if (run === my) ensureBuilder(m); }).catch(() => {}); });
+    }
     function toPulsar() {
       if (state !== "scene-ready" || activeScene !== "create" || phase !== "city") return;
       const my = run;
@@ -1466,17 +1512,19 @@
       setState("scene");                          // «Назад» прячется, повторные клики игнорируются
       gsap.to(createCopy, { autoAlpha: 0, duration: 0.4, ease: "power1.inOut", onComplete: () => { if (run === my) createCopy.hidden = true; } });
       preloadNext();
-      loadBuilder().catch(() => {});
+      loadBuilder().then((m) => { if (run === my) ensureBuilder(m); }).catch(() => {});
       [flyV, debrisV].forEach((v) => { gsap.set(v, { opacity: 0 }); if (v.currentTime) v.currentTime = 0; });
       cityV.loop = false;
       atVideoEnd(cityV, CITY_DUR, my, () => {
         handOff(cityV, flyV, 0.06);
-        atVideoEnd(flyV, FLY_DUR, my, () => {
-          handOff(flyV, debrisV, 0.3);
+        // окно конструктора появляется, пока камера долетает, — к смене роликов оно уже на месте
+        atVideoEnd(flyV, FLY_DUR - 1.1, my, () => {
           phase = "debris";
           setState("scene-ready");
+          seen.add("create");
           startBuilder(my);
         });
+        atVideoEnd(flyV, FLY_DUR, my, () => handOff(flyV, debrisV, 0.3));
       });
     }
     // cb — ровно в момент, когда закончился бы последний кадр ролика (по времени кадра, не по таймеру сцены)
@@ -1613,6 +1661,11 @@
     login.close();
   });
   showNick();
+
+  // ---------- после сохранения сферы ----------
+  $("#thanksShelf").addEventListener("click", openMine);
+  $(".nav__logo").addEventListener("click", (e) => { e.preventDefault(); if (state === "hero") showHero("main"); });
+  $("#replay").addEventListener("click", () => { seen.clear(); goBack(); });
 
   // ---------- «О нас» ----------
   const about = $("#about"), under = [$("#hero"), $("#sphereHit"), $("#handHit")];

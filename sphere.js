@@ -41,9 +41,9 @@ const LIMIT_VIDEO_S = 60;
 const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
 
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
-// onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
+// fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
 // onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена.
-export function createBuilder({ video, reduced, audio, store, onSaved, onHome, onNew, onDeleted }) {
+export function createBuilder({ video, reduced, audio, store, fast, onReady, onSaved, onHome, onNew, onDeleted }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -820,8 +820,11 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     busy = true;
     updateNext();
     showStep(next);
+    if (fast && fast()) gsap.globalTimeline.timeScale(1.8);      // сборку уже видели — быстрее
     await setLevel(next - 1);
+    gsap.globalTimeline.timeScale(1);
     busy = false;
+    if (running && next === 4 && onReady) onReady();
     if (running) updateNext();
   }
   // «Добавить открытку в библиотеку»: сфера встаёт на полку «Мои сферы», дальше — домой через пульсар
@@ -842,7 +845,7 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     finally { adding = false; }
     if (!running) return;
     if (onSaved) onSaved();
-    onHome();
+    onHome(true);
   }
   addBtn.addEventListener("click", addToShelf);
   // выход без сохранения — в два нажатия; true — ещё не выходим, ждём подтверждения
@@ -980,7 +983,10 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     if (running) return;
     running = true;
     root.hidden = false;
-    gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.7, ease: "power1.inOut" });
+    // окно — сразу, живой фон под ним — следом
+    gsap.set(root, { autoAlpha: 1 });
+    gsap.fromTo(form, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: "power1.out" });
+    gsap.fromTo(canvas, { opacity: 0 }, { opacity: 1, duration: 0.6, delay: 0.3, ease: "power1.inOut" });
     showStep(1);
     layout();
     if (gl) { last = 0; raf = requestAnimationFrame(frame); }
@@ -1014,7 +1020,9 @@ export function createBuilder({ video, reduced, audio, store, onSaved, onHome, o
     level = 0;
     step = 1;
     savedId = null;
-    gsap.killTweensOf([away, form]);
+    gsap.globalTimeline.timeScale(1);
+    gsap.killTweensOf([away, form, canvas]);
+    canvas.style.opacity = "";
     gsap.set(form, { clearProps: "opacity,visibility" });
     away.k = 0;
     if (gl) { world.position.set(0, 0, 0); world.scale.setScalar(1); }

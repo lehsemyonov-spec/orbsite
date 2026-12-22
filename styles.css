@@ -302,9 +302,10 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   position: absolute;
   left: var(--pad);
   top: 50%;
-  transform: translateY(-46%);
+  transform: translateY(-61%);
   width: min(620px, 46vw);
 }
+.hero__copy[hidden] { display: none; }
 .hero__title {
   margin: 0 0 24px;
   font-family: var(--serif);
@@ -417,6 +418,9 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .menu__item:hover::after { opacity: 1; transform: translate(0, -50%); }
 .menu__item:active .menu__name { color: var(--amber); }
 
+.final__replay { margin-left: 10px; padding: 4px 0; border: 0; background: none; font: inherit; color: rgba(251, 243, 232, .78); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.final__replay:hover { color: #ffe2b8; }
+.final__replay[hidden] { display: none; }
 .final__foot {
   position: absolute;
   left: var(--pad);
@@ -644,7 +648,6 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .about__sides dt { font: 600 22px/1.25 var(--serif); color: #ffd79c; }
 .about__foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 30px; padding-top: 38px; border-top: 1px solid rgba(251, 243, 232, .16); }
 .about__foot p { margin: 0; font-size: 14px; color: var(--text-2); }
-.hero__about { display: none; }
 /* ---------- «Подарить сферу»: письмо на листе из конверта ---------- */
 .gift {
   --ink: #3b2214; --ink-2: #7d5a3c; --line: rgba(110, 70, 35, .28); --hand: "Marck Script", "Segoe Print", cursive;
@@ -871,7 +874,6 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .about__foot .btn { width: 100%; }
   .nav__login { max-width: 128px; padding: 0 14px; }
   .nav__mine--m { padding: 0 14px; }
-  .hero__about { display: inline-block; margin-top: 12px; font-size: 15px; color: var(--text-2); text-decoration: underline; text-underline-offset: 4px; }
   .shelf__title { font-size: 30px; }
   .shelf__note { margin-top: 2px; font-size: 14px; }
   .builder__title { font-size: 28px; margin-bottom: 12px; }
@@ -912,6 +914,7 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .menu__name { font-size: 27px; }
   .menu__desc { font-size: 14px; }
   .menu__desc::before { content: ""; }
+  .final__replay { margin-left: 0; }
   .final__foot { font-size: 11px; bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
 

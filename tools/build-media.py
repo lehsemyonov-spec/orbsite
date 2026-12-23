@@ -377,6 +377,14 @@ def build_throw(tmp):
          "-c:v", "libwebp", "-quality", "85", os.path.join(OUT, "throw-last.webp")])
 
 
+# ---------- обложки роликов ----------
+# Первый кадр каждого ролика: без обложки Android, пока ролик грузится, рисует серую заглушку с треугольником.
+def build_posters():
+    for name in [n for n, _ in SCENE_CLIPS] + ["debris-loop", "throw-edit"]:
+        run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(OUT, name + ".webm"), "-frames:v", "1",
+             "-c:v", "libwebp", "-quality", "82", os.path.join(OUT, name + ".webp")])
+
+
 if __name__ == "__main__":
     tmp = os.path.join(ROOT, ".media-tmp")
     os.makedirs(tmp, exist_ok=True)
@@ -402,3 +410,4 @@ if __name__ == "__main__":
         build_loop(tmp)
     if "throw" in what:
         build_throw(tmp)
+    build_posters()

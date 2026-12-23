@@ -52,7 +52,57 @@
   const setState = (s) => { state = s; body.dataset.state = s; };
   const rnd = (a, b) => a + Math.random() * (b - a);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const tryPlay = (v) => { const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+
+  // ---------- Запуск видео ----------
+  // На телефоне ролик может не грузиться заранее (мобильная сеть), а запуск не из нажатия браузер вправе запретить.
+  // Поэтому первое же нажатие «разблокирует» каждый ролик: беззвучный play → pause, заодно начинается загрузка.
+  const clips = new Set([loopV, throwV]);
+  const priming = new Map();     // ролик → его muted до разблокировки
+  const primed = new WeakSet();
+  const blocked = new Map();     // запуск запретили → muted, который вернём по следующему нажатию
+  function endPrime(v) {
+    if (!priming.has(v)) return false;
+    v.muted = priming.get(v);
+    priming.delete(v);
+    return true;
+  }
+  function tryPlay(v) {
+    endPrime(v);                 // ролик понадобился по-настоящему — разблокировка его уже не остановит
+    primed.add(v);
+    const p = v.play();
+    if (p && p.catch) p.catch((e) => {
+      if (e.name !== "NotAllowedError") return;
+      blocked.set(v, v.muted);
+      v.muted = true;            // без звука запуск обычно разрешён; звук вернёт следующее нажатие
+      const q = v.play();
+      if (q && q.catch) q.catch(() => {});
+    });
+  }
+  document.addEventListener("click", () => {
+    blocked.forEach((muted, v) => {
+      v.muted = muted;
+      if (v.paused && !v.ended && +getComputedStyle(v).opacity > 0) tryPlay(v);
+    });
+    blocked.clear();
+    clips.forEach((v) => {
+      if (primed.has(v) || !v.paused || !v.currentSrc) return;
+      primed.add(v);
+      priming.set(v, v.muted);
+      v.muted = true;
+      const p = v.play();
+      if (p && p.then) p.then(() => { if (endPrime(v)) { v.pause(); v.currentTime = 0; } }, () => endPrime(v));
+    });
+  }, true);
+  // ролик застрял (не загрузился, не запустился) — через STALL секунд сцена идёт дальше без него
+  const STALL = 7;
+  function onStall(v, alive, cb) {
+    let t = v.currentTime, still = 0;
+    const id = setInterval(() => {
+      if (!alive()) return clearInterval(id);
+      if (document.hidden || v.currentTime !== t) { t = v.currentTime; still = 0; return; }
+      if ((still += 0.5) >= STALL) { clearInterval(id); cb(); }
+    }, 500);
+  }
 
   // ---------- Видео: загрузка (без автозапуска — до клика статичный кадр) ----------
   const canWebm = !!throwV.canPlayType('video/webm; codecs="vp9"');
@@ -194,6 +244,7 @@
     gsap.fromTo(throwV, { opacity: 0 }, { opacity: 1, duration: XFADE, ease: "none", onComplete: () => loopV.pause() });
     cancelAnimationFrame(driftRaf);
     driftRaf = requestAnimationFrame(driftLoop);
+    onStall(throwV, () => state === "throwing", impact);
   }
   throwV.addEventListener("ended", () => { if (state === "throwing") impact(); });
 
@@ -888,9 +939,11 @@
     v.setAttribute("aria-hidden", "true");
     v.preload = "auto";
     v.loop = !!loop;
+    v.poster = `assets/${name}.webp`;                 // первый кадр ролика: иначе, пока он грузится, Android рисует серую заглушку
     v.src = sceneSrc(name);
     sceneStage.insertBefore(v, $("#noise"));          // все видео под стеклом и шумом
     v.load();
+    clips.add(v);
     return v;
   }
   function preloadScenes() {
@@ -1439,6 +1492,7 @@
       const pc = cityV.play();
       if (pc && pc.then) pc.then(() => { if (!cityLive) cityV.pause(); }).catch(() => {});
       tryPlay(ufoV);
+      onStall(ufoV, () => run === my && state === "scene" && !ufoV.ended, () => { ufoV.pause(); onUfoEnd(); });
       // НЛО проявляется поверх финального экрана: тот же кадр и то же кадрирование, меню в это время гаснет
       tl = gsap.timeline().to(ufoV, { opacity: 1, duration: 0.35, ease: "power1.inOut" }, 0.12);
       // узкий экран: в кадре только окно — к прилёту НЛО камера плавно панорамирует на него
@@ -1542,6 +1596,7 @@
       let done = false;
       const fire = () => { if (done || run !== my) return; done = true; v.removeEventListener("ended", fire); cb(); };
       v.addEventListener("ended", fire);          // запасной путь
+      onStall(v, () => !done && run === my, fire);
       const last = dur - 1.5 / 24;
       if ("requestVideoFrameCallback" in v) {
         const tick = (_now, meta) => {

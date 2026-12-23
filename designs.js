@@ -1,5 +1,6 @@
-// Галерея дизайнов сферы: все варианты из COLORS живьём, на одном холсте. Нажатие — выбор.
+// Галерея: все дизайны из COLORS живьём, на одном холсте, в выбранной форме (shapes.js). Нажатие — выбор обоих.
 import { COLORS } from "./crystal.js";
+import { SHAPES, shapeOf } from "./shapes.js";
 import { makeLamps } from "./shelf.js";
 
 const gsap = window.gsap;
@@ -10,7 +11,7 @@ const PAD = 56;                                  // px: холст шире се
 export function createDesigns({ reduced }) {
   const root = $("#designs"), grid = $("#designsGrid"), canvas = $("#designsGl"), hint = $("#designsHint");
   const ids = Object.keys(COLORS);
-  let gl = null, raf = 0, last = 0, onPick = null, onClose = null;
+  let gl = null, raf = 0, last = 0, form = "sphere", onPick = null, onClose = null;
 
   const cards = ids.map((id, i) => {
     const c = COLORS[id], b = document.createElement("button"), text = [["b", c.name], ["span", c.about]];
@@ -21,10 +22,25 @@ export function createDesigns({ reduced }) {
     const heat = (v) => { const l = gl && gl.lamps[i]; if (l) gsap.to(l, { hot: v, duration: 0.3, overwrite: "auto" }); };
     b.addEventListener("pointerenter", () => heat(1)); b.addEventListener("pointerleave", () => heat(CALM));
     b.addEventListener("focus", () => heat(1)); b.addEventListener("blur", () => heat(CALM));
-    b.addEventListener("click", () => { const f = onPick; root.close(); if (f) f(id); });
+    b.addEventListener("click", () => { const f = onPick; root.close(); if (f) f(id, form); });
     grid.append(b);
     return { b, slot, i };
   });
+  const forms = Object.entries(SHAPES).map(([id, f]) => {
+    const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span");
+    i.type = "radio"; i.name = "designsForm"; i.value = id;
+    s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.icon}</svg>`;
+    s.append(f.name);
+    i.addEventListener("change", () => { form = id; paint(); });
+    l.append(i, s);
+    return l;
+  });
+  $("#designsForms").append(...forms);
+  function paint() {
+    if (!gl) return;
+    ids.forEach((id, i) => gl.paint(i, id, form));
+    layout();
+  }
   function layout() {
     if (!gl || !root.open) return;
     const g = grid.getBoundingClientRect();
@@ -48,7 +64,9 @@ export function createDesigns({ reduced }) {
   window.addEventListener("resize", layout);
 
   // current — что выбрано сейчас; text — подсказка под заголовком
-  function open({ current, text, pick, closed }) {
+  function open({ current, form: now, text, pick, closed }) {
+    form = shapeOf(now);
+    forms.forEach((l) => { l.firstChild.checked = l.firstChild.value === form; });
     onPick = pick; onClose = closed || null;
     hint.textContent = text;
     cards.forEach(({ b }, i) => { if (ids[i] === current) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
@@ -58,7 +76,7 @@ export function createDesigns({ reduced }) {
     root.classList.toggle("no-gl", !gl);                    // без WebGL остаются картинки
     if (!gl) return;
     gl.set(ids.length);
-    ids.forEach((id, i) => { gl.paint(i, id); const l = gl.lamps[i]; l.k = 0; l.hot = CALM; gsap.to(l, { k: 1, duration: 0.7, delay: 0.1 + i * 0.09, ease: "sine.inOut" }); });
+    ids.forEach((id, i) => { gl.paint(i, id, form); const l = gl.lamps[i]; l.k = 0; l.hot = CALM; gsap.to(l, { k: 1, duration: 0.7, delay: 0.1 + i * 0.09, ease: "sine.inOut" }); });
     layout();
     last = 0;
     raf = requestAnimationFrame(frame);

@@ -742,13 +742,56 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .gift__btn:hover { background: #96451a; }
 .gift__note { min-height: 2.8em; margin: 14px 0 0; font-size: 15px; line-height: 1.4; color: #7a3512; text-wrap: balance; }
 .gift__alt { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 26px; margin: 4px 0 0; }
+.gift__from { display: flex; align-items: baseline; gap: 12px; width: min(380px, 100%); margin-top: 22px; border-bottom: 1px solid var(--line); font-size: 16px; }
+.gift__from span { flex: 0 0 auto; color: var(--ink-2); }
+.gift .gift__from input { flex: 1 1 0; }
+.gift__acts { display: grid; gap: 10px; width: min(380px, 100%); margin-top: 22px; }
+.gift__acts [hidden] { display: none; }
+/* вид сферы: вкладки и плитки */
+.look { flex: 1 1 100%; min-width: 0; margin-bottom: 4px; }
+.look__tabs { display: flex; gap: 4px; margin-bottom: 10px; padding: 3px; border-radius: 99px; background: rgba(4, 7, 22, .5); }
+.look__tabs button { flex: 1 1 0; height: 34px; padding: 0 4px; border: 0; border-radius: 99px; background: none; font: 500 14px/1 var(--sans); color: var(--text-2); cursor: pointer; transition: color .2s, background-color .2s; }
+.look__tabs button:hover { color: var(--text); }
+.look__tabs [aria-selected="true"] { background: rgba(170, 195, 255, .18); color: var(--text); }
+.look__tabs button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+.look__pane { min-height: 80px; }
+.look__pane[hidden] { display: none; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tiles label { position: relative; min-width: 0; cursor: pointer; }
+.tiles input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tiles span { display: block; height: 100%; padding: 8px 2px; border-radius: 12px; border: 1px solid rgba(170, 195, 255, .22); font-size: 12px; line-height: 1.2; text-align: center; transition: border-color .2s, background-color .2s; }
+.tiles i { display: grid; place-items: center; height: 34px; margin-bottom: 5px; border-radius: 8px; background: center / cover no-repeat; }
+.tiles svg, .designs__forms svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.tiles input:checked + span { border-color: var(--amber); background: rgba(242, 165, 65, .1); color: #ffe2b0; }
+.tiles input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
+.tiles input:disabled + span { opacity: .5; }
+.builder__forms { margin-top: 14px; }
+.builder__forms > span { display: block; margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
+.designs__forms { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+.designs__forms label { position: relative; cursor: pointer; }
+.designs__forms input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.designs__forms span { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px 0 12px; border: 1px solid rgba(251, 243, 232, .28); border-radius: 99px; font-size: 15px; }
+.designs__forms input:checked + span { border-color: var(--amber); background: rgba(242, 165, 65, .12); color: #ffe2b0; }
+.designs__forms input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
+/* подарок глазами получателя */
+.reveal { --hand: "Marck Script", "Segoe Print", cursive; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.reveal[hidden], .reveal [hidden] { display: none; }
+.reveal__hit { position: absolute; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.reveal__hit:focus-visible { outline: 1px solid rgba(190, 220, 255, .45); outline-offset: 6px; }
+.reveal__copy { position: absolute; left: var(--pad); top: 50%; transform: translateY(-50%); width: min(480px, 40vw); max-height: calc(100% - 200px); display: flex; flex-direction: column; pointer-events: auto; }
+.reveal__from { margin: 0 0 14px; font-size: 17px; color: #b9d3f2; }
+.reveal__title { margin: 0; font: 500 clamp(40px, 4.8vw, 70px)/1.06 var(--serif); overflow-wrap: anywhere; text-wrap: balance; outline: none; }
+.reveal__hint { margin: 20px 0 0; font-size: 18px; line-height: 1.55; color: var(--text-2); text-wrap: balance; }
+.reveal__letter { margin: 20px 0 0; font: 400 clamp(23px, 1.9vw, 28px)/1.4 var(--hand); color: #ffe2b0; white-space: pre-wrap; overflow-wrap: anywhere; flex: 0 1 auto; min-height: 84px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(251, 243, 232, .3) transparent; }
+.reveal__acts { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.scene.is-dark { background: #07060a; }
 /* выбор фона открытки */
 .card-bg, .colors { flex: 1 1 100%; min-width: 0; margin: 0 0 4px; padding: 0; border: 0; }
 .card-bg__list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: min(186px, 23vh); overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(170, 195, 255, .4) transparent; }
 /* дизайн сферы */
 .colors { display: flex; align-items: center; gap: 10px; }
 .colors legend { float: left; padding: 0; font-size: 13px; color: var(--text-2); }
-.colors__list { flex: 1 1 0; min-width: 0; display: flex; justify-content: flex-end; gap: 7px; padding: 5px 4px; }
+.colors__list { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: repeat(5, max-content); gap: 9px 14px; padding: 5px 4px; }
 .colors label { position: relative; display: block; flex: 0 0 auto; cursor: pointer; }
 .colors input { position: absolute; inset: -4px; width: 37px; height: 40px; margin: 0; opacity: 0; cursor: pointer; }
 .colors__all { flex: 0 0 auto; height: 30px; padding: 0 12px; border: 1px solid rgba(251, 243, 232, .4); border-radius: 99px; background: none; font: 500 13px/1 var(--sans); color: var(--text); cursor: pointer; }
@@ -761,6 +804,9 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .orb--rainbow { background-image: url("assets/sphere-icon-rainbow.webp"); }
 .orb--aurora { background-image: url("assets/sphere-icon-aurora.webp"); }
 .orb--night { background-image: url("assets/sphere-icon-night.webp"); }
+.orb--galaxy { background-image: url("assets/sphere-icon-galaxy.webp"); }
+.orb--tree { background-image: url("assets/sphere-icon-tree.webp"); }
+.orb--pearl { background-image: url("assets/sphere-icon-pearl.webp"); }
 .colors .orb { display: block; width: 29px; height: 29px; border-radius: 50%; border: 2px solid transparent; background-origin: border-box; box-shadow: 0 0 0 1px rgba(170, 195, 255, .22); transition: box-shadow .2s ease; }
 .colors input:checked + .orb { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 4px var(--amber); }
 .colors input:focus-visible + .orb { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 5px #fff; }
@@ -902,10 +948,23 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .nav__login { max-width: 128px; padding: 0 14px; }
   .nav__mine--m { padding: 0 14px; }
   .colors { gap: 6px; }
-  .colors__list { gap: 5px; }
   .colors .orb { width: 27px; height: 27px; }
   .colors__all { padding: 0 10px; }
   .designs__in { padding-top: 76px; }
+  .look__tabs { margin-bottom: 8px; }
+  .tiles span { padding: 6px 2px; }
+  .tiles i { height: 28px; margin-bottom: 3px; }
+  .tiles svg { width: 25px; height: 25px; }
+  .builder__forms { margin-top: 10px; }
+  .builder__forms > span { margin-bottom: 6px; }
+  .designs__forms { gap: 6px; }
+  .designs__forms span { height: 40px; padding: 0 13px 0 8px; font-size: 14px; }
+  .reveal__copy { left: var(--pad); right: var(--pad); width: auto; top: max(var(--under, 55%), 50%); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); max-height: none; transform: none; text-align: center; }
+  .reveal__title { font-size: clamp(34px, 9.5vw, 44px); }
+  .reveal__hint { margin-top: 12px; font-size: 17px; }
+  .reveal__letter { margin-top: 10px; }
+  .reveal__acts { flex-direction: column; gap: 8px; margin-top: 14px; }
+  .reveal__acts .btn { --h: 46px; }
   .designs__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 10px -8px 0; }
   .design em { top: 6px; right: 6px; }
   .design b { font-size: 21px; }

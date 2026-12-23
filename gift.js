@@ -1,7 +1,9 @@
 // «Подарить сферу»: письмо на листе из конверта. Кому, тема и текст набираются рукописным шрифтом,
 // буквы проступают, как чернила; к письму выбирается сфера. Сервера нет: открывается почта человека
 // с готовым письмом, видеооткрытку он прикрепляет сам (на телефоне — «Поделиться», видео уже внутри).
+// «Подарить ссылкой» — без видео: всё нужное лежит в самой ссылке (link.js), получатель разбивает лёд (reveal.js).
 import { saveFile } from "./save.js";
+import { pack } from "./link.js";
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -53,7 +55,8 @@ function ink(field) {
 }
 
 // prepare(sphere, onProgress) — видеооткрытка сферы: сохранённая или новая запись, 10 с
-export function createGift({ reduced, prepare, onNew }) {
+// onLook(sphere) — показать подарок глазами получателя
+export function createGift({ reduced, prepare, onNew, onLook }) {
   const root = $("#gift"), sheet = $("#giftSheet"), form = $("#giftForm"), done = $("#giftDone");
   const to = $("#giftTo"), subject = $("#giftSubject"), text = $("#giftText"), count = $("#giftCount");
   const picker = $("#giftSpheres"), none = $("#giftNone"), send = $("#giftSend"), err = $("#giftErr");
@@ -61,8 +64,9 @@ export function createGift({ reduced, prepare, onNew }) {
   let list = [], chosen = null, card = null, shown = false, job = 0, busy = false, noteT = 0;
   if (!reduced) [to, subject, text].forEach(ink);
 
-  // открытка годится, если сферу после записи не перекрасили
-  const ready = (d) => (d && d.card && (d.card.color || "amber") === (d.color || "amber") ? d.card : null);
+  // открытка годится, если сферу после записи не изменили
+  const look = (d) => [d.color || "amber", d.form || "sphere", d.figure || "ram"].join();
+  const ready = (d) => (d && d.card && look(d.card) === look(d) ? d.card : null);
   const showErr = (t) => { err.textContent = t || ""; err.hidden = !t; };
   const say = (t) => { note.textContent = t; clearTimeout(noteT); };
   const letter = () => ({ to: to.value.trim(), subject: subject.value.trim() || SUBJECT, text: text.value.trim() });
@@ -87,10 +91,10 @@ export function createGift({ reduced, prepare, onNew }) {
   }
   function setBusy(on, p = 0) {
     busy = on;
-    send.disabled = on || !list.length;
+    send.disabled = linkBtn.disabled = on || !list.length;
     send.classList.toggle("is-recording", on);
     send.style.setProperty("--p", (p * 100).toFixed(1) + "%");
-    send.textContent = on ? `Готовим открытку… ${Math.round(p * 100)} %` : "Отправить";
+    send.textContent = on ? `Готовим открытку… ${Math.round(p * 100)} %` : "Отправить письмом";
     picker.querySelectorAll("input").forEach((i) => { i.disabled = on; });
   }
   text.addEventListener("input", () => { count.textContent = text.value.length > 800 ? `${text.value.length} / 1000` : ""; });
@@ -124,6 +128,34 @@ export function createGift({ reduced, prepare, onNew }) {
     if (withText && l.text) q.push(`body=${encodeURIComponent(l.text.replace(/\r?\n/g, "\r\n"))}`);
     return `mailto:${encodeURIComponent(l.to).replace(/%40/g, "@")}?${q.join("&")}`;
   }
+  // ---------- подарок по ссылке ----------
+  const linkBtn = $("#giftLink"), linkBox = $("#giftLinkBox"), from = $("#giftFrom"), linkNote = $("#giftLinkNote"), linkCopy = $("#giftLinkCopy"), linkShare = $("#giftLinkShare");
+  const framed = window.self !== window.top;          // страница внутри чужой (предпросмотр): её адрес никому не отправить
+  const gift = () => ({ name: chosen.name, text: chosen.text, color: chosen.color, form: chosen.form, figure: chosen.figure, from: from.value.trim(), letter: text.value.trim() });
+  const makeLink = async () => location.href.split("#")[0] + "#" + await pack(gift());
+  linkBtn.addEventListener("click", () => {
+    if (busy || !chosen) return;
+    linkCopy.hidden = framed;
+    linkShare.hidden = framed || !(navigator.share && window.matchMedia("(pointer: coarse)").matches);
+    linkNote.textContent = framed ? "Это предпросмотр сайта. Отправить ссылку можно будет, когда сайт переедет на свой адрес."
+      : chosen.mediaKind ? "Фото и видео в ссылку не помещаются: сфера придёт без них." : "";
+    openBox(linkBox, framed ? $("#giftLinkLook") : linkCopy);
+  });
+  linkCopy.addEventListener("click", async () => { linkNote.textContent = await copy(await makeLink(), linkBox) ? "Ссылка скопирована. Отправь её в любой мессенджер" : "Не получилось скопировать"; });
+  linkShare.addEventListener("click", async () => {
+    try { await navigator.share({ title: SUBJECT, text: chosen.name ? `${chosen.name}, это тебе` : SUBJECT, url: await makeLink() }); }
+    catch (e) { if (!e || e.name !== "AbortError") linkNote.textContent = "Поделиться не вышло. Скопируй ссылку"; }
+  });
+  $("#giftLinkLook").addEventListener("click", () => onLook({ ...chosen, ...gift() }));
+  $("#giftLinkEdit").addEventListener("click", closeDone);
+  function openBox(box, focus) {
+    form.inert = true;
+    box.hidden = false;
+    if (reduced) gsap.set(box, { autoAlpha: 1 });
+    else gsap.fromTo(box, { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.45, ease: "power2.out" });
+    focus.focus({ preventScroll: true });
+  }
+
   let longText = false;
   function openDone() {
     const l = letter(), share = canShare();
@@ -132,26 +164,23 @@ export function createGift({ reduced, prepare, onNew }) {
     $("#giftDoneTo").textContent = l.to ? `Для: ${l.to}` : "";
     shareBtn.parentElement.hidden = !share;
     say("");
-    form.inert = true;
-    done.hidden = false;
-    if (reduced) gsap.set(done, { autoAlpha: 1 });
-    else gsap.fromTo(done, { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.45, ease: "power2.out" });
-    (share ? shareBtn : saveBtn).focus({ preventScroll: true });
+    openBox(done, share ? shareBtn : saveBtn);
   }
   function closeDone() {
-    if (done.hidden) return false;
-    done.hidden = true;
+    if (done.hidden && linkBox.hidden) return false;
+    const back = done.hidden ? linkBtn : send;
+    done.hidden = linkBox.hidden = true;
     form.inert = false;
-    send.focus({ preventScroll: true });
+    back.focus({ preventScroll: true });
     return true;
   }
   $("#giftEdit").addEventListener("click", closeDone);
-  async function copy(t) {
+  async function copy(t, box = done) {
     try { await navigator.clipboard.writeText(t); return true; }
     catch (e) {
       const a = Object.assign(document.createElement("textarea"), { value: t });
       a.style.cssText = "position:fixed;opacity:0";
-      done.append(a); a.select();
+      box.append(a); a.select();
       let ok = false;
       try { ok = document.execCommand("copy"); } catch (x) { /* нельзя */ }
       a.remove();
@@ -185,7 +214,7 @@ export function createGift({ reduced, prepare, onNew }) {
     job++;
     shown = true;
     showErr("");
-    done.hidden = true;
+    done.hidden = linkBox.hidden = true;
     form.inert = false;
     fill();
     gsap.killTweensOf([root, sheet]);
@@ -193,7 +222,7 @@ export function createGift({ reduced, prepare, onNew }) {
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, ease: "power1.inOut" });
     if (reduced) gsap.set(sheet, { y: 0 });
     else gsap.fromTo(sheet, { y: 90 }, { y: 0, duration: 0.9, ease: "power3.out", delay: 0.1 });      // лист выходит из конверта
-    if (window.matchMedia("(pointer: fine)").matches) gsap.delayedCall(0.6, () => { if (shown && done.hidden) to.focus({ preventScroll: true }); });
+    if (window.matchMedia("(pointer: fine)").matches) gsap.delayedCall(0.6, () => { if (shown && done.hidden && linkBox.hidden) to.focus({ preventScroll: true }); });
   }
   function hide() {                                // набранный текст остаётся: можно сходить за сферой и вернуться
     shown = false; job++;
@@ -202,5 +231,5 @@ export function createGift({ reduced, prepare, onNew }) {
     root.hidden = true;
   }
   function fade() { if (shown) { job++; gsap.to(root, { autoAlpha: 0, duration: 0.5, onComplete: hide }); } }
-  return { show, hide, fade, closeDone };
+  return { show, hide, fade, closeDone, openLink: () => linkBtn.click() };
 }

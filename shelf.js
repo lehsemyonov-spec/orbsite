@@ -1,7 +1,8 @@
 // «Мои сферы»: стеллаж. Картинка с восемью потухшими сферами, поверх — огонь в первых N местах,
 // по числу сохранённых сфер. Огонь настоящий (crystal.js) и мерцает; нажатие открывает сферу.
 import * as THREE from "./vendor/three.module.min.js";
-import { glowBlend, makeShell, tintMatrix, dress } from "./crystal.js";
+import { glowBlend, makeShell, makeParts, tintMatrix, dress } from "./crystal.js";
+import { SHAPES, shapeOf } from "./shapes.js";
 import { shellFragments } from "./sphere.js";
 
 const gsap = window.gsap;
@@ -20,7 +21,7 @@ export function makeLamps(canvas, reduced) {
   try { ren = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" }); } catch (e) { return null; }
   ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 0, -1, -1000, 1000);
-  const pieces = shellFragments(34, 2, 0.055), lamps = [], q = new THREE.Quaternion();
+  const cuts = {}, lamps = [], q = new THREE.Quaternion();
   const c = document.createElement("canvas"); c.width = c.height = 128;
   const g = c.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
   // плавный спад без видимого края
@@ -28,28 +29,47 @@ export function makeLamps(canvas, reduced) {
   g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   const soft = new THREE.CanvasTexture(c);
   const glow = (col, order) => { const s = new THREE.Sprite(glowBlend(new THREE.SpriteMaterial({ map: soft, color: col, opacity: 0, depthTest: false }))); s.renderOrder = order; scene.add(s); return s; };
+  function drop(l) {
+    scene.remove(l.shell);
+    for (const o of [l.shell, l.parts]) if (o) { o.geometry.dispose(); o.material.dispose(); }
+  }
+  // стекло нужной формы на место прежнего
+  function build(l, i, form) {
+    if (l.form === form) return;
+    const old = l.shell;
+    if (old) drop(l);
+    const pieces = cuts[form] || (cuts[form] = shellFragments(34, 2, 0.055, form));
+    const shell = l.shell = makeShell(pieces, true, form), u = shell.material.uniforms;
+    l.form = form; l.parts = makeParts(form, shell);
+    if (l.parts) shell.add(l.parts);
+    shell.visible = true;
+    // плоские формы и барашек смотрят на зрителя и лишь покачиваются, шар крутится
+    shell.rotation.set(SHAPES[form].flat ? 0.05 : 0.12, SHAPES[form].flat ? 0 : i * 1.9 + 0.6, 0);
+    if (old) { shell.position.copy(old.position); shell.scale.copy(old.scale); }
+    u.uWarm.value = 1; u.uSteps.value = 24;      // сферы маленькие — можно подробнее
+    // камера смотрит на каждую сферу прямо, где бы она ни стояла
+    shell.onBeforeRender = () => {
+      q.copy(shell.quaternion).invert();
+      u.uCam.value.set(0, 0, 30).applyQuaternion(q);
+      u.uRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(shell.quaternion));
+      shell.material.uniformsNeedUpdate = true;
+    };
+    if (l.parts) l.parts.onBeforeRender = () => { shell.onBeforeRender(); l.parts.material.uniformsNeedUpdate = true; };
+    scene.add(shell);
+  }
   function set(n) {
-    while (lamps.length > n) { const l = lamps.pop(); scene.remove(l.shell, l.halo, l.wood); l.shell.geometry.dispose(); [l.shell, l.halo, l.wood].forEach((o) => o.material.dispose()); }
+    while (lamps.length > n) { const l = lamps.pop(); drop(l); scene.remove(l.halo, l.wood); l.halo.material.dispose(); l.wood.material.dispose(); }
     while (lamps.length < n) {
-      const shell = makeShell(pieces, true), i = lamps.length, u = shell.material.uniforms;
-      shell.visible = true;
-      shell.rotation.set(0.12, i * 1.9 + 0.6, 0);
-      u.uWarm.value = 1; u.uSteps.value = 24;      // сферы маленькие — можно подробнее
-      // камера смотрит на каждую сферу прямо, где бы она ни стояла
-      shell.onBeforeRender = () => {
-        q.copy(shell.quaternion).invert();
-        u.uCam.value.set(0, 0, 30).applyQuaternion(q);
-        u.uRot.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(shell.quaternion));
-        shell.material.uniformsNeedUpdate = true;
-      };
-      scene.add(shell);
-      lamps.push({ shell, halo: glow("#ff8a2e", 1), wood: glow("#ffa04a", 2), k: 0, hot: 0, ph: i * 1.37 });
+      const i = lamps.length, l = { halo: glow("#ff8a2e", 1), wood: glow("#ffa04a", 2), k: 0, hot: 0, ph: i * 1.37 };
+      build(l, i, "sphere");
+      lamps.push(l);
     }
   }
   return {
     lamps, set,
-    paint(i, color) {
+    paint(i, color, form) {
       const l = lamps[i], m = tintMatrix(color);
+      build(l, i, shapeOf(form));
       dress(l.shell, color);
       l.halo.material.color.set("#ff8a2e").applyMatrix3(m); l.wood.material.color.set("#ffa04a").applyMatrix3(m);
     },
@@ -58,7 +78,8 @@ export function makeLamps(canvas, reduced) {
       cam.right = W; cam.bottom = -H; cam.updateProjectionMatrix();
       lamps.forEach((l, i) => {
         const p = places[i];
-        l.shell.position.set(p.x, -p.y, 0); l.shell.scale.setScalar(p.r);
+        const f = SHAPES[l.form], k = p.r * (l.form === "sphere" ? 1 : p.plank ? 0.8 : 0.92);
+        l.shell.position.set(p.x, -p.y + k * 0.5 * ((f.low || 1) - 1), 0); l.shell.scale.setScalar(k);
         l.halo.position.set(p.x, -p.y, -500); l.halo.scale.setScalar(p.r * 5.2);
         l.wood.position.set(p.x, -(p.plank || 1e5) + p.r * 0.1, 500); l.wood.scale.set(p.r * 4.4, p.r * 0.85, 1);
       });
@@ -68,7 +89,7 @@ export function makeLamps(canvas, reduced) {
         // мерцание: спокойное разгорание и угасание, у каждой сферы своё; под курсором горит ровно и ярче
         const w = reduced ? 0.6 : Math.pow(0.5 + 0.5 * Math.sin(t * 2.1 + l.ph), 1.6), b = w + (1.15 - w) * l.hot, u = l.shell.material.uniforms;
         u.uTime.value = t + l.ph * 9; u.uK.value = l.k; u.uBoost.value = -0.62 + 1.05 * b;
-        if (!reduced) l.shell.rotation.y += dt * 0.16;
+        if (!reduced) { if (SHAPES[l.form].flat) l.shell.rotation.y = 0.42 * Math.sin(t * 0.5 + l.ph); else l.shell.rotation.y += dt * 0.16; }
         l.halo.material.opacity = l.k * (0.12 + 0.5 * b); l.wood.material.opacity = l.k * (0.1 + 0.4 * b);
       }
       ren.render(scene, cam);
@@ -131,7 +152,7 @@ export function createShelf({ reduced, onOpen, onNew }) {
     prev.disabled = page === 0; next.disabled = page === pages - 1;
     if (gl) {
       gl.set(part.length);
-      part.forEach((d, i) => gl.paint(i, d.color));
+      part.forEach((d, i) => gl.paint(i, d.color, d.form));
       gl.lamps.forEach((l, i) => {                          // загораются по очереди
         gsap.killTweensOf(l);
         l.hot = 0; l.k = instant ? 1 : 0;

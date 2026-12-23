@@ -1073,10 +1073,25 @@
 
   // «Мои сферы» с главного экрана
   // галерея дизайнов: с главного экрана — собрать такую, из конструктора и с полки — примерить на свою
-  let designsMod = null, designs = null, nextColor = null;
+  let designsMod = null, designs = null, nextColor = null, nextForm = null;
   function openDesigns(opts) {
     if (!designsMod) designsMod = import("./designs.js").catch((e) => { designsMod = null; throw e; });
     designsMod.then((m) => { if (!designs) designs = m.createDesigns({ reduced: reduceMQ.matches }); designs.open(opts); }).catch(() => { if (opts.closed) opts.closed(); });
+  }
+  // пришли по ссылке-подарку
+  const forgetLink = () => { if (location.hash.startsWith("#gift-")) history.replaceState(null, "", location.pathname + location.search); };
+  async function openGiftLink() {
+    if (!location.hash.startsWith("#gift-") || state !== "hero") return;
+    activeScene = "create"; sceneOpener = null;
+    body.dataset.scene = "create";
+    setState("scene");
+    updateSoundBtn();
+    sceneEl.hidden = false;
+    gsap.set(sceneEl, { autoAlpha: 1 });
+    sceneEl.classList.add("is-dark");                  // до сферы — темнота
+    stage.style.visibility = "hidden";
+    try { scenes.create.openReveal(await (await import("./link.js")).unpack(location.hash), false); }
+    catch (e) { forgetLink(); setState("scene-ready"); goHome(); }
   }
   function openMine(e, screen = "openShelf") {
     if (e) e.preventDefault();
@@ -1194,6 +1209,7 @@
   function goHome() {
     if (!activeScene || state === "scene-out") return;
     const sc = scenes[activeScene];
+    forgetLink();
     setState("scene-out");
     sc.fadeOut(0.4);
     showFinalContent();
@@ -1257,8 +1273,8 @@
     function ensureBuilder(m) {
       if (!builder) builder = m.createBuilder({
         video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV), store: sphereStore,
-        initial: () => { const c = nextColor; nextColor = null; return c || "amber"; },
-        onGallery: (current, pick, closed) => openDesigns({ current, pick, closed, text: "Нажми на сферу, чтобы примерить её на своё поздравление" }),
+        initial: () => { const l = { color: nextColor || "amber", form: nextForm || "sphere" }; nextColor = nextForm = null; return l; },
+        onGallery: (current, pick, closed) => openDesigns({ current: current.color, form: current.form, pick, closed, text: "Нажми на сферу, чтобы примерить её на своё поздравление" }),
         fast: () => seen.has("sphere"), onReady: () => seen.add("sphere"),
         onSaved: updateMineLinks,
         onHome: homeFromSphere,
@@ -1304,9 +1320,9 @@
       phase = "gift";
       origin = openGift;
       if (!giftMod) giftMod = import("./gift.js").catch((e) => { giftMod = null; throw e; });
-      Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
+      const shown = Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "gift") return;
-        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, prepare: giftCard, onNew: newSphere });
+        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, prepare: giftCard, onNew: newSphere, onLook: (d) => openReveal(d, true) });
         gift.show(list);
         gsap.delayedCall(0.55, () => {
           if (run !== my || phase !== "gift") return;
@@ -1315,7 +1331,49 @@
         });
       }).catch(() => { if (run === my && phase === "gift") closeScene(); });
       setState("scene-ready");
+      return shown;
     }
+    // ---- подарок по ссылке: сфера во льду (reveal.js). preview — смотрит сам даритель, из письма ----
+    let revealMod = null, reveal = null, gifted = null;
+    function openReveal(data, preview) {
+      const my = ++run;
+      phase = "reveal";
+      gifted = { ...data, preview };
+      if (!revealMod) revealMod = import("./reveal.js").catch((e) => { revealMod = null; throw e; });
+      preloadNext();
+      Promise.all([loadBuilder(), revealMod]).then(async ([m, r]) => {
+        if (run !== my) return;
+        const b = ensureBuilder(m);
+        if (!reveal) reveal = r.createReveal({ reduced: reduceMQ.matches, onHit: iceHit, onKeep: keepGift, onAnswer: answerGift, onClose: closePreview });
+        await b.showSaved(data, reveal.struck);
+        if (run !== my) return;
+        if (preview && gift) gift.fade();
+        reveal.show(b, data, preview);
+        setState("scene-ready");
+      }).catch(() => { if (run === my) { if (preview) closePreview(); else { setState("scene-ready"); goHome(); } } });
+    }
+    function iceHit(n, last) {
+      sound.unlock();
+      sound.glass(0);
+      if (n === 1) { debrisV.currentTime = 0; tryPlay(debrisV); sound.mediaVolume(debrisV, 0.35, 1.5); }      // тихий эмбиент
+      if (last) sound.mediaVolume(debrisV, 1, 1.5);
+    }
+    async function keepGift() {
+      const { name, text, color, form, figure, from, letter } = gifted, createdAt = Date.now();
+      await sphereStore.put({ id: createdAt.toString(36) + Math.random().toString(36).slice(2, 7), createdAt, name, text, color, form, figure, from, letter, bg: "none", mediaKind: null, mediaBlob: null, card: null });
+      updateMineLinks();
+      forgetLink();
+      reveal.hide();
+      openShelf();
+    }
+    // ответный подарок — со всеми сценами, как в первый раз
+    function answerGift() {
+      forgetLink();
+      reset();
+      setState("scene");
+      start();
+    }
+    function closePreview() { if (reveal) reveal.hide(); openGift().then(() => { if (phase === "gift") gift.openLink(); }); }
     async function giftCard(data, onProgress) {
       const my = ++run, gone = () => { if (run !== my) throw new Error("cancelled"); };
       preloadNext();
@@ -1440,13 +1498,14 @@
       } else if (phase === "debris" && builder) builder.skip();
     }
     // анимация, которую можно пропустить
-    const animating = () => activeScene === "create" && ((state === "scene" && !["shelf", "gift", "mine"].includes(phase)) || (phase === "debris" && !!builder && builder.busy));
+    const animating = () => activeScene === "create" && ((state === "scene" && !["shelf", "gift", "mine", "reveal"].includes(phase)) || (phase === "debris" && !!builder && builder.busy));
     // «← Назад»: на шаг назад — шаг конструктора, с первого шага к городу, с города — в меню
     function back() {
       if (state !== "scene-ready") return false;
       if (phase === "shelf") { if (sceneOpener) return false; goHome(); return true; }     // откуда пришли: меню или главный экран
       if (phase === "gift") return !!gift && gift.closeDone();       // «письмо готово» → письмо → меню
       if (phase === "mine") { openShelf(); return true; }
+      if (phase === "reveal") { if (gifted.preview) closePreview(); else goHome(); return true; }
       if (phase === "debris") {
         if (builder && builder.step > 1) { builder.back(); return true; }
         if (origin === "menu") return false;
@@ -1640,6 +1699,8 @@
       origin = null;
       if (shelf) shelf.hide();
       if (gift) gift.hide();
+      if (reveal) reveal.hide();
+      sceneEl.classList.remove("is-dark");
       if (builder) builder.reset();
       gsap.killTweensOf([createCopy, ...createCopy.children]);
       gsap.set(createCopy, { autoAlpha: 0 });
@@ -1657,7 +1718,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, startShort, flyHome, holdLeave };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openReveal, startShort, flyHome, holdLeave };
   })();
 
   // ---------- События ----------
@@ -1759,7 +1820,7 @@
   $("#navDesigns").addEventListener("click", (e) => {
     e.preventDefault();
     if (state !== "hero") return;
-    openDesigns({ text: "Нажми на сферу, чтобы собрать такую", pick: (id) => { nextColor = id; if (seen.has("create")) openMine(null, "startShort"); else startThrow(); } });
+    openDesigns({ text: "Нажми на сферу, чтобы собрать такую", pick: (id, form) => { nextColor = id; nextForm = form; if (seen.has("create")) openMine(null, "startShort"); else startThrow(); } });
   });
   $("#navMine").addEventListener("click", (e) => openMine(e));
   $("#navMineM").addEventListener("click", (e) => openMine(e));
@@ -1800,4 +1861,6 @@
   loopV.addEventListener("loadedmetadata", () => { placeHits(); layoutDecor(); });
   placeHits();
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(layoutDecor);
+  openGiftLink();
+  window.addEventListener("hashchange", openGiftLink);
 })();

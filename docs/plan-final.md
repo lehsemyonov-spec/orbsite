@@ -55,8 +55,8 @@
 - Сделано пробно и пока открыто всем: «Радужная», «Северное сияние», «Звёздная ночь» (`trial` в `COLORS`), галерея.
 - Другие идеи: «живой конверт» — ссылка, по которой получатель сам разбивает сферу (нужен сервер); общая сфера от
   нескольких друзей; сезонные наборы; сфера на заказ; открытка в 4K и вертикальная; печать кадра.
-- Галерея 3D-форм вместо шара: баран, конь, леденец, домик, ёлочная игрушка, сердце (идея пользователя, ждёт решения).
-  Проще всего формы-оболочки: снег, фото и огонь остаются внутри, меняется стекло и его осколки.
+- Галерея форм — сделаны сердце, леденец, барашек (`shapes.js`). Дизайны ещё три: галактика, ёлка, перламутр.
+- Подарок по ссылке — сделан без сервера; фото в ссылку не помещается, для него нужен сервер (Netlify Functions + Blobs).
 - Ещё: наборы по поводам; голос и музыка внутри; свои фото-фоны; дольше ролик и без подписи; доставка в назначенный час;
   адвент-календарь; настоящий шар или фигурка на заказ; корпоративные открытки с логотипом; чаевые; промокоды партнёров.
 - В коде: пометка `pack` у записи в `COLORS` / `WALLS` и список открытых наборов у человека.
@@ -86,7 +86,15 @@ Light and mood: match the attached image. Winter night, deep dark tones, soft wa
 No text, no logos, no people, no hands, no glass balls, no spheres.
 ```
 
-Сцены: ночной зимний лес с тропинкой; камин с тлеющими углями; ёлка с тёплой гирляндой сбоку; северное сияние
+Сцены (англ., вместо [СЦЕНА]) и имена файлов:
+
+- `fireplace` — a stone fireplace with glowing embers at the left edge, a wool blanket on an armchair at the right edge, the wall between them lost in darkness
+- `tree` — a dark living room at night, part of a Christmas tree with warm string lights at the right edge, wrapped gifts in the bottom corner, a frosted window far left
+- `forest` — a snowy pine forest at night, tall firs at both edges, a narrow path and tiny warm cabin lights far away at the bottom, dark empty sky in the center
+- `aurora` — a quiet frozen lake at night, faint green and violet northern lights near the top edges, dark mountains low at the bottom, calm dark sky in the center
+- `street` — an old town street in falling snow at night, glowing street lamps and shop windows at both edges, the middle of the street dissolving into dark blue fog
+
+Запас: ночной зимний лес с тропинкой; камин с тлеющими углями; ёлка с тёплой гирляндой сбоку; северное сияние
 над снежным полем; заснеженная улица старого города с фонарями; деревянный стол с мандаринами и еловыми ветками.
 
 Общее для картинок: 1536×1024 (горизонтальная) и 1024×1536 (вертикальная), PNG. Главное — в средних 60 % ширины
@@ -150,6 +158,22 @@ A square image, 1024x1024: the face of a ram, strictly frontal and symmetrical, 
 The background is pure flat black #000000 with no gradient, no stars and no vignette. The whole head with horns fits inside a centered circle covering 80% of the image, with nothing touching the edges.
 
 Elegant, festive, premium, clean lines readable at a small size. No text, no zodiac symbols, no frame, no body, no realistic fur.
+```
+
+### 4а. Другие фигурки (`assets/figures/`)
+
+Приложить готового барана (`assets/ram.webp`) как образец линий. Вместо [ФИГУРКА]:
+
+- `cat` — a cat curled up asleep in a ball, seen from the front, tail wrapped around its paws, tiny calm smile
+- `house` — a small cozy wooden house with a snowy roof, a glowing window and a curl of smoke rising from the chimney
+- `bird` — a plump bullfinch sitting on a rowan branch with a cluster of berries, body turned slightly to the side
+
+```
+A square image, 1024x1024: [ФИГУРКА]. Match the style of the attached ram image exactly: a futuristic constellation hologram made of thin glowing golden lines and small bright star points forming a faceted geometric pattern, with the key details slightly brighter. Warm gold and amber only.
+
+The background is pure flat black #000000 with no gradient, no stars and no vignette. The whole figure fits inside a centered circle covering 80% of the image, with nothing touching the edges.
+
+Elegant, festive, premium, clean lines readable at a small size. No text, no frame, no realistic fur or textures, no solid fills, no ground, no shadow.
 ```
 
 ### 5. Конверт, горизонтальный и вертикальный

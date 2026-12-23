@@ -328,6 +328,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       S.cx = Math.max(S.W / 2, pr.right + 28 + S.r * 1.45);
       if (S.cx + S.r * 1.2 > S.W) S.cx = S.W / 2;
     }
+    S.cx -= S.r * (SHAPES[form].shift || 0);
     S.cy -= S.r * 0.5 * Math.max(0, (SHAPES[form].low || 1) - 1.1);      // форма с палочкой ниже шара — поднимаем
     if (!gl) return;
     renderer.setSize(S.W, S.H, false);

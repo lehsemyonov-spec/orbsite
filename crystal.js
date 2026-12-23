@@ -260,7 +260,7 @@ export function makeParts(form, shell) {
   const make = SHAPES[shapeOf(form)].parts;
   if (!make) return null;
   const u = shell.material.uniforms, m = new THREE.ShaderMaterial({
-    transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uCam: u.uCam, uRot: u.uRot, uK: u.uK, uWarm: u.uWarm, uTint: u.uTint, uBoost: u.uBoost, uTime: u.uTime },
     vertexShader: `attribute vec3 aC; varying vec3 vP, vN, vC; void main() { vP = position; vN = normal; vC = aC; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec3 uCam; uniform mat3 uRot, uTint; uniform float uK, uWarm, uBoost, uTime; varying vec3 vP, vN, vC;
@@ -271,6 +271,7 @@ export function makeParts(form, shell) {
         vec3 g = mix(vec3(0.10, 0.17, 0.5) * max(vC.r, 0.5), uTint * vC, uWarm);
         float lit = max(dot(uRot * N, normalize(vec3(-0.5, 0.8, 0.6))), 0.0);
         vec3 col = g * (0.10 + 0.95 * lit * lit + 0.07 * sin(uTime * 1.3 + vP.y * 6.0)) + g * pow(1.0 - c, 2.0) * 0.8 + env(uRot * reflect(V, N)) * (0.06 + 0.5 * F);
+        col = mix(col, g * 0.42, step(2.8, vC.r));             // светящиеся линии: ровный свет без теней
         col *= 1.0 + uBoost;
         col = mix(col, col * (1.0 + col / 6.0) / (1.0 + col * 0.55), 0.75);
         gl_FragColor = vec4(linearToOutputTexel(vec4(col, 1.0)).rgb * uK, uK);

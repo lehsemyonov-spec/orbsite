@@ -399,10 +399,34 @@ def build_hand_mask():
     out.save(os.path.join(OUT, "hand-mask.webp"), quality=60, alpha_quality=90)
 
 
+# ---------- рука для подарка во льду ----------
+def build_hand_up():
+    """hand-up.webp: рука с главного экрана, повёрнутая почти вертикально, на чёрном (night.js складывает её с фоном)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    im = Image.open(os.path.join(OUT, "hero.webp")).convert("RGB")
+    a = np.asarray(im, float)
+    y, x = np.mgrid[0:H, 0:W]
+    m = (np.asarray(im.filter(ImageFilter.GaussianBlur(1.2)), float)[..., 0] > 78) & (y > H * .47) & (x < W * .8) & (np.hypot(x - .6875 * W, y - .33 * H) > 178)
+    seen, todo = np.zeros_like(m), [(int(H * .8), int(W * .5))]
+    while todo:
+        j, i = todo.pop()
+        if 0 <= j < H and 0 <= i < W and m[j, i] and not seen[j, i]:
+            seen[j, i] = True
+            todo += [(j + 1, i), (j - 1, i), (j, i + 1), (j, i - 1)]
+    k = Image.fromarray((seen * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(1.6))
+    fade = np.clip((H - 1 - y) / 105, 0, 1)                # у нижнего края кадра предплечье уходит в темноту: срез не виден
+    a *= (np.asarray(k, float) / 255 * fade * fade * (3 - 2 * fade))[..., None]
+    big = Image.new("RGB", (2200, 2200))
+    big.paste(Image.fromarray(a.astype(np.uint8)), (1100 - 690, 1100 - 560))
+    big.rotate(38, Image.BICUBIC).crop((900, 840, 1360, 1500)).save(os.path.join(OUT, "hand-up.webp"), quality=88)
+
+
 # ---------- обложки роликов ----------
 # Первый кадр каждого ролика: без обложки Android, пока ролик грузится, рисует серую заглушку с треугольником.
 def build_posters():
     build_hand_mask()
+    build_hand_up()
     for name in [n for n, _ in SCENE_CLIPS] + ["debris-loop", "throw-edit"]:
         run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(OUT, name + ".webm"), "-frames:v", "1",
              "-c:v", "libwebp", "-quality", "82", os.path.join(OUT, name + ".webp")])

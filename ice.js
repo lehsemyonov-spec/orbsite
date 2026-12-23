@@ -6,7 +6,7 @@ import { shellFragments } from "./sphere.js";
 const V3 = THREE.Vector3, K = 1.07;              // корка чуть больше стекла
 export function makeIce(form, lite) {
   const group = new THREE.Group(), time = { value: 0 };
-  const pieces = shellFragments(lite ? 26 : 38, lite ? 2 : 3, 0.13, form).map((pc) => {
+  const pieces = shellFragments(lite ? 26 : 38, lite ? 5 : 8, 0.13, form).map((pc) => {
     // край куска светится по трещине: для наружных граней — расстояние до шва
     const n = pc.geo.attributes.position.count, e = new Float32Array(n * 3).fill(1), rim = new Set();
     const key = (a) => `${a.x.toFixed(3)},${a.y.toFixed(3)},${a.z.toFixed(3)};`;

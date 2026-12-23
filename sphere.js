@@ -14,6 +14,7 @@ import { SHAPES, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { makeIce } from "./ice.js";
+import { createNight } from "./night.js";
 import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
@@ -23,8 +24,6 @@ const V3 = THREE.Vector3;
 
 // --- кадр петли обломков (доли кадра 1344×768) ---
 const PULSAR = { x: 0.505, y: 0.79 };
-// сфера в ладони на главном экране (доли кадра; как SPHERE в main.js)
-const HERO_SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };
 // обломки и кристаллы на горизонте в ролике — отсюда «тянутся» осколки
 const DEBRIS_SPOTS = [{ x: 0.366, y: 0.74 }, { x: 0.40, y: 0.74 }, { x: 0.634, y: 0.73 }, { x: 0.677, y: 0.71 }, { x: 0.70, y: 0.735 }];
 
@@ -311,12 +310,11 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       S.cx = (left + right) / 2; S.cy = (top + bottom) / 2;
       S.r = Math.max(60, Math.min((right - left) / 2 / 1.42, (bottom - top) / 2 / (narrow ? 1.2 : 1.45), 330));
     } else if (mode === "view") {
-      // подарок во льду — на месте сферы с главного экрана, в ладони (кадр 1344×768, кадрирование как у главного экрана)
-      const vw = 1344, vh = 768, k = Math.max(S.W / vw, S.H / vh);
-      const [fx, fy] = isNarrow() ? [0.74, 0.4] : [0.5, 0.5];
-      S.cx = (S.W - vw * k) * fx + HERO_SPHERE.x * vw * k;
-      S.cy = (S.H - vh * k) * fy + HERO_SPHERE.y * vh * k;
-      S.r = HERO_SPHERE.r * vw * k * (form !== "sphere" && isNarrow() ? 0.9 : 1.04);
+      // подарок во льду — над раскрытой ладонью (night.js), справа от текста; на телефоне сверху по центру
+      const narrow = isNarrow(), left = narrow ? 0 : Math.max(S.W * 0.44, 420), low = SHAPES[form].low || 1;
+      S.cx = (left + S.W) / 2;
+      S.r = Math.max(70, Math.min((S.W - left) / 2 / 1.42, S.H * (narrow ? 0.155 : 0.235), 330)) * (low > 1.2 ? 0.88 : 1);
+      S.cy = narrow ? 74 + S.r * 1.2 : Math.max(S.r * 1.22, S.H * 0.31);
     } else if (isNarrow()) {
       // зона над формой (форма снизу, не выше 58 % экрана) — не зависит от высоты текущего шага
       const top = 70, bottom = Math.max(top + 160, S.H * 0.42 - 10);
@@ -678,7 +676,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       world.scale.setScalar(Math.max(0.001, 1 - away.k));
     }
     snow.material.uniforms.uScale.value = snowScale(renderer.getPixelRatio() * S.H, camera);
-    if (viewWall && !(rec && rec.show)) viewWall.update(renderer, t);
+    if (!(rec && rec.show)) { if (viewWall) viewWall.update(renderer, t); else if (night) night.update(renderer, t, glass.warm, rimC); }
     if (rec && rec.show) { /* экран закрыт роликом — рисуем только его */ }
     else if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
     else { scene.background = backdrop; renderer.render(scene, camera); scene.background = null; }
@@ -1192,17 +1190,18 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   }
   window.addEventListener("resize", () => { if (running) layout(); });
   // ---------- «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
-  // фон окна «Ваша сфера» — выбранный фон открытки, живой; у «Чёрного» — спокойный тёмный с отсветом сверху
-  let viewWall = null, viewKey = "", viewTex = null;
-  function dropView() { if (viewWall) viewWall.dispose(); else if (viewTex) viewTex.dispose(); viewWall = viewTex = null; viewKey = ""; }
+  // фон окна «Ваша сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней добавляется рука
+  let viewWall = null, viewKey = "", viewTex = null, night = null;
+  function dropView() { if (viewWall) viewWall.dispose(); else if (viewTex) viewTex.dispose(); if (night) night.dispose(); viewWall = viewTex = night = null; viewKey = ""; }
   async function viewBackdrop(fade) {
-    if (onHit) return drawHeroBg();
     if (!gl) return;
-    const w = wallOf(cardBg);
+    const w = onHit ? { id: "gift" } : wallOf(cardBg);
     if (viewKey !== w.id) {
       let img = null;
-      try { img = await loadWall(); } catch (e) { showError(e.userText || ""); return; }
-      if (mode !== "view" || onHit || wallOf(cardBg) !== w || viewKey === w.id) return;
+      if (w.src) {
+        try { img = await loadWall(); } catch (e) { showError(e.userText || ""); return; }
+        if (mode !== "view" || onHit || wallOf(cardBg) !== w || viewKey === w.id) return;
+      }
       dropView();
       viewKey = w.id;
       if (img) {
@@ -1212,45 +1211,14 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       } else if (w.id === "space") {
         backdrop = viewTex = new THREE.VideoTexture(video);
         viewTex.colorSpace = THREE.SRGBColorSpace;
-      } else if (w.id === "none") {
-        const c = document.createElement("canvas"), g = c.getContext("2d");
-        c.width = 640; c.height = 360;
-        const gr = g.createRadialGradient(400, 130, 20, 400, 150, 470);
-        gr.addColorStop(0, "#1b1730"); gr.addColorStop(0.45, "#0f0d1c"); gr.addColorStop(1, "#06050a");
-        g.fillStyle = gr; g.fillRect(0, 0, 640, 360);
-        backdrop = viewTex = new THREE.CanvasTexture(c);
-        viewTex.colorSpace = THREE.SRGBColorSpace;
+      } else if (w.id === "none" || onHit) {
+        night = createNight({ hand: !!onHit, small: lite, still: reduced });
+        backdrop = night.texture;
       } else backdrop = new THREE.Color(w.color);
     }
+    if (night) night.layout(S.W, S.H, { x: S.cx, y: S.cy, r: S.r }, SHAPES[form].low || 1);
     if (viewWall) coverTexture(viewWall.texture, viewWall, S.W / S.H, viewWall.at);
     else if (viewTex && w.id === "space") coverTexture(viewTex, video, S.W / S.H);
-  }
-  let heroImg = null, heroCanvas = null, heroTex = null;
-  function drawHeroBg() {
-    if (!heroCanvas) {
-      heroCanvas = document.createElement("canvas");
-      heroTex = new THREE.CanvasTexture(heroCanvas);
-      heroTex.colorSpace = THREE.SRGBColorSpace;
-    }
-    const k = Math.min(1, 1600 / S.W);
-    heroCanvas.width = Math.round(S.W * k); heroCanvas.height = Math.round(S.H * k);
-    const g = heroCanvas.getContext("2d");
-    g.fillStyle = "#07060a"; g.fillRect(0, 0, heroCanvas.width, heroCanvas.height);
-    if (heroImg && heroImg.complete && heroImg.naturalWidth) {
-      const iw = heroImg.naturalWidth, ih = heroImg.naturalHeight, kk = Math.max(heroCanvas.width / iw, heroCanvas.height / ih);
-      const fx = isNarrow() ? 0.74 : 0.5, fy = isNarrow() ? 0.4 : 0.5;          // как кадрирование главного экрана
-      g.drawImage(heroImg, (heroCanvas.width - iw * kk) * fx, (heroCanvas.height - ih * kk) * fy, iw * kk, ih * kk);
-      g.fillStyle = "rgba(5, 4, 10, .82)";                                      // тёмный фон
-      g.fillRect(0, 0, heroCanvas.width, heroCanvas.height);
-      if (form !== "sphere") {                                                  // шар с главного экрана не должен выглядывать из-за другой формы
-        const x = (heroCanvas.width - iw * kk) * fx + HERO_SPHERE.x * iw * kk, y = (heroCanvas.height - ih * kk) * fy + HERO_SPHERE.y * ih * kk, r = HERO_SPHERE.r * iw * kk * 1.5;
-        const gr = g.createRadialGradient(x, y, r * 0.72, x, y, r);
-        gr.addColorStop(0, "rgba(5, 4, 9, 1)"); gr.addColorStop(1, "rgba(5, 4, 9, 0)");
-        g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
-      }
-    }
-    heroTex.needsUpdate = true;
-    backdrop = heroTex;
   }
   // frozen — подарок по ссылке: та же сфера, но холодная и во льду, без панели (см. hit)
   let ice = null, taps = 0, onHit = null;
@@ -1281,7 +1249,6 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       catch (e) { media = null; }
     }
     if (!running || mode !== "view") return;
-    if (frozen && !heroImg) { heroImg = new Image(); heroImg.onload = () => { if (mode === "view" && onHit) drawHeroBg(); }; heroImg.src = "assets/hero.webp"; }
     root.hidden = false;
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });
     step = 4;
@@ -1317,6 +1284,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       gsap.fromTo(shell.material.uniforms.uFlash, { value: last ? 4 : 1.6 }, { value: 0, duration: last ? 1.6 : 0.8, ease: "power2.out" });
       if (last) {
         const old = ice;
+        if (night && isNarrow()) gsap.to(night, { hand: 0.3, duration: 1.4, delay: 0.6 });      // на телефоне письмо ложится поверх руки
         old.burst(d, reduced).then(() => { if (ice === old) { old.dispose(); ice = null; } });
         level = 3; readyT = 0;
         setText(true); setMediaSide();

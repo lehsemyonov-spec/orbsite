@@ -816,11 +816,12 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .reveal[hidden], .reveal [hidden] { display: none; }
 .reveal__hit { position: absolute; padding: 0; border: 0; border-radius: 50%; background: none; pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .reveal__hit:focus-visible { outline: 1px solid rgba(190, 220, 255, .45); outline-offset: 6px; }
-.reveal__copy { position: absolute; left: var(--pad); top: 50%; transform: translateY(-50%); width: min(480px, 40vw); max-height: calc(100% - 200px); display: flex; flex-direction: column; pointer-events: auto; }
-.reveal__from { margin: 0 0 14px; font-size: 17px; color: #b9d3f2; }
-.reveal__title { margin: 0; font: 500 clamp(40px, 4.8vw, 70px)/1.06 var(--serif); overflow-wrap: anywhere; text-wrap: balance; outline: none; }
-.reveal__hint { margin: 20px 0 0; font-size: 18px; line-height: 1.55; color: var(--text-2); text-wrap: balance; }
-.reveal__letter { margin: 20px 0 0; font: 400 clamp(23px, 1.9vw, 28px)/1.4 var(--hand); color: #ffe2b0; white-space: pre-wrap; overflow-wrap: anywhere; flex: 0 1 auto; min-height: 84px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(251, 243, 232, .3) transparent; }
+.reveal__copy { position: absolute; left: var(--pad); top: 50%; transform: translateY(-50%); width: min(620px, 42vw); max-height: calc(100% - 180px); display: flex; flex-direction: column; pointer-events: auto; text-shadow: 0 0 6px rgba(6, 7, 18, .8), 0 0 22px rgba(6, 7, 18, .9); }
+.reveal__acts { text-shadow: none; }
+.reveal__from { margin: 0 0 18px; font-size: clamp(20px, 1.9vw, 26px); color: #b9d3f2; }
+.reveal__title { margin: 0; font: 500 clamp(54px, 6.4vw, 104px)/1.02 var(--serif); overflow-wrap: anywhere; text-wrap: balance; outline: none; }
+.reveal__hint { margin: 26px 0 0; font-size: clamp(20px, 1.9vw, 26px); line-height: 1.5; color: var(--text-2); text-wrap: balance; }
+.reveal__letter { margin: 20px 0 0; font: 400 clamp(26px, 2.3vw, 36px)/1.38 var(--hand); color: #ffe2b0; white-space: pre-wrap; overflow-wrap: anywhere; flex: 0 1 auto; min-height: 84px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(251, 243, 232, .3) transparent; }
 .reveal__acts { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .scene.is-dark { background: #07060a; }
 /* выбор фона открытки */
@@ -1000,9 +1001,11 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .builder__forms > span { margin-bottom: 6px; }
   .designs__forms { gap: 6px; }
   .designs__forms span { height: 40px; padding: 0 13px 0 8px; font-size: 14px; }
-  .reveal__copy { left: var(--pad); right: var(--pad); width: auto; top: max(var(--under, 55%), 50%); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); max-height: none; transform: none; text-align: center; }
-  .reveal__title { font-size: clamp(34px, 9.5vw, 44px); }
-  .reveal__hint { margin-top: 12px; font-size: 17px; }
+  .reveal__copy { left: var(--pad); right: var(--pad); width: auto; top: var(--under, 45%); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); max-height: none; transform: none; text-align: center; }
+  .reveal__from { margin-bottom: 8px; font-size: 18px; }
+  .reveal__title { font-size: clamp(42px, 12vw, 58px); }
+  .reveal__hint { margin-top: 14px; font-size: 19px; }
+  .reveal__copy#revealCold { justify-content: flex-end; padding-bottom: 5vh; }
   .reveal__letter { margin-top: 10px; }
   .reveal__acts { flex-direction: column; gap: 8px; margin-top: 14px; }
   .reveal__acts .btn { --h: 46px; }

@@ -328,6 +328,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       S.cx = Math.max(S.W / 2, pr.right + 28 + S.r * 1.45);
       if (S.cx + S.r * 1.2 > S.W) S.cx = S.W / 2;
     }
+    S.r *= SHAPES[form].fit || 1;
     S.cx -= S.r * (SHAPES[form].shift || 0);
     S.cy -= S.r * 0.5 * Math.max(0, (SHAPES[form].low || 1) - 1.1);      // форма с палочкой ниже шара — поднимаем
     if (!gl) return;
@@ -806,7 +807,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     r2.outputColorSpace = THREE.SRGBColorSpace;
     r2.toneMapping = THREE.NoToneMapping;
     const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100), space = cardBg === "space";
-    const rr = (space ? 225 : 255) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const rr = (space ? 225 : 255) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1) * (SHAPES[form].fit || 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     cam.position.set(0, 0, Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2)));
     cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - (space ? 292 : CARD.h / 2), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
     cam.updateProjectionMatrix();

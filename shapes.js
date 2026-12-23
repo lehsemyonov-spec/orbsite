@@ -3,7 +3,7 @@
 // где стекло кончается, из таблицы table. Ножки, рога и палочка — отдельные детали (parts), они появляются со стеклом.
 //   side — размер сторон с текстом и фото; mid — где их середина по высоте; flat — плоская форма: если сторон три,
 //   она поворачивается так, чтобы к каждой стороне снова встать лицом; low — докуда доходит вниз; shift — сдвиг влево, чтобы форма
-//   с головой справа стояла посередине.
+//   с головой справа стояла посередине; fit — во сколько раз уменьшить, чтобы вся поместилась.
 import * as THREE from "./vendor/three.module.min.js";
 
 const V3 = THREE.Vector3;
@@ -24,20 +24,20 @@ const LOLLY = { y: 0.2, r: 0.88, z: 0.4 };
 const lolly = cast((x, y, z) => Math.pow(Math.hypot(x, y - LOLLY.y) / LOLLY.r, 2.7) + Math.pow(Math.abs(z) / LOLLY.z, 2.7) < 1);
 // завитки шерсти: мягкие бугры на яйце
 const CURLS = Array.from({ length: 34 }, (_, i) => { const y = 1 - ((i + 0.5) / 34) * 2, r = Math.sqrt(1 - y * y), a = i * 2.399963; return new V3(Math.cos(a) * r, y, Math.sin(a) * r); });
-const NECK = new V3(0.93, 0.34, 0.04).normalize();        // к голове шерсть вытянута
+const NECK = new V3(0.80, 0.60, 0).normalize();          // шея: от груди вверх и вперёд, из той же светящейся шерсти
 const wool = (d) => {
   let best = 0;
   for (const c of CURLS) { const k = 1 - Math.acos(Math.min(1, d.dot(c))) / 0.44; if (k > best) best = k; }
   const egg = 1 / Math.sqrt((d.x / 0.88) ** 2 + (d.y / 0.76) ** 2 + (d.z / 0.68) ** 2);
-  const n = Math.max(0, Math.min(1, (d.dot(NECK) - 0.72) / 0.28));
-  return egg * (1 + 0.21 * n * n * (3 - 2 * n)) * (0.86 + 0.2 * Math.sqrt(Math.max(0, best)));
+  const n = Math.max(0, Math.min(1, (d.dot(NECK) - 0.83) / 0.15));
+  return egg * (1 + 0.44 * n * n * (3 - 2 * n)) * (0.86 + 0.2 * Math.sqrt(Math.max(0, best)));
 };
 
 export const SHAPES = {
   sphere: { name: "Шар", icon: '<circle cx="12" cy="12" r="8.2"/>', side: 1, mid: 0, r: () => 1 },
   heart: { name: "Сердце", icon: '<path d="M12 20 4.6 12.4a4.7 4.7 0 0 1 0-6.6 4.6 4.6 0 0 1 6.6 0l.8.9.8-.9a4.6 4.6 0 0 1 6.6 0 4.7 4.7 0 0 1 0 6.6z"/>', side: 0.78, mid: 0.16, flat: true, detail: 7, r: heart },
   lolly: { name: "Леденец", icon: '<circle cx="12" cy="8.6" r="6.4"/><path d="M12 15v7M12 8.6c1.6-.4 2.4 1.4 1 2.4-2 1.3-4.4-.4-4.2-2.8.3-2.7 3.4-4 5.8-2.9"/>', side: 0.84, mid: LOLLY.y, flat: true, swirl: true, detail: 6, r: lolly, parts: lollyParts, low: 1.42 },
-  lamb: { name: "Барашек", icon: '<path d="M7 17.2a3.4 3.4 0 0 1-2.9-5.1 3.3 3.3 0 0 1 3-4.6 3.7 3.7 0 0 1 6.2-.7 3.3 3.3 0 0 1 3.4 3.2M7 17.2c1.6 1.2 3.400 1.200 5 .2 1.600.800 3.400.300 4.200-1.200M7.500 17.500V21M13.800 17.500V21M16.500 9.500c2.600-.8 4.500 1 4.900 4.500-1.900 1.500-4 1.200-5-.5"/>', side: 0.76, mid: 0, flat: true, detail: 8, r: wool, parts: lambParts, low: 1.18, shift: 0.17 },
+  lamb: { name: "Барашек", icon: '<path d="M7 17.2a3.4 3.4 0 0 1-2.9-5.1 3.3 3.3 0 0 1 3-4.6 3.7 3.7 0 0 1 6.2-.7 3.3 3.3 0 0 1 3.4 3.2M7 17.2c1.6 1.2 3.400 1.200 5 .2 1.600.800 3.400.300 4.200-1.200M7.500 17.500V21M13.800 17.500V21M16.500 9.500c2.600-.8 4.500 1 4.900 4.500-1.900 1.500-4 1.200-5-.5"/>', side: 0.76, mid: 0, flat: true, detail: 8, r: wool, parts: lambParts, low: 1.18, shift: 0.24, fit: 0.86 },
 };
 export const shapeOf = (id) => (Object.hasOwn(SHAPES, id) ? id : "sphere");
 
@@ -120,8 +120,8 @@ function limb(pts, rs, n = 8, steps = 14) {
 // Барашек. Голова — по рисунку assets/ram.webp: точки рисунка (px от его середины) плюс глубина, грани между ними,
 // светящиеся линии с узелками; рога растут из темени и закручиваются в стороны и назад.
 function lambParts() {
-  const FACE = [0.62, 0.23, 0.08], WOOL = [1.2, 0.5, 0.14], HOOF = [0.26, 0.10, 0.05], HORN = [1.5, 0.72, 0.2], LINE = [4.6, 2.9, 1.15], list = [];
-  const K = 0.00142, F = new V3(Math.cos(0.32) * 0.97, -0.2, Math.sin(0.32) * 0.97).normalize(), R = new V3(0, 1, 0).cross(F).normalize(), U = F.clone().cross(R), O = new V3(0.98, 0.3, 0.06);
+  const FACE = [0.62, 0.23, 0.08], WOOL = [1.2, 0.5, 0.14], HOOF = [0.34, 0.13, 0.055], HORN = [1.5, 0.72, 0.2], LINE = [4.6, 2.9, 1.15], list = [];
+  const K = 0.00142, F = new V3(0.94, -0.34, 0).normalize(), R = new V3(0, 1, 0).cross(F).normalize(), U = F.clone().cross(R), O = new V3(1.15, 0.63, 0);
   // x — вбок, y — как на рисунке вниз, d — вперёд
   const at = (x, y, d) => O.clone().addScaledVector(R, x * K).addScaledVector(U, (540 - y) * K).addScaledVector(F, d);
   const P = {
@@ -160,14 +160,15 @@ function lambParts() {
     // ухо под рогом
     const ear = new THREE.IcosahedronGeometry(1, 1).scale(0.115, 0.03, 0.055); ear.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V3(1, 0, 0), A.clone().addScaledVector(U, -0.35).normalize()));
     const ep = at(206 * s, 520, -0.16); list.push([ear.translate(ep.x, ep.y, ep.z), FACE]);
-    // ноги: спереди колено, сзади скакательный сустав; ниже тонкая пясть, бабка и раздвоенное копыто
+    // ноги: спереди колено, сзади скакательный сустав; ниже пясть, бабка и раздвоенное копыто — все копыта на одной высоте
     const leg = (pts, rs) => {
       list.push([limb(pts.map(([x, y, z]) => new V3(x, y, z * s)), rs, 8, 18), FACE]);
-      const [x, y, z] = pts[pts.length - 1];
-      for (const h of [1, -1]) list.push([new THREE.CylinderGeometry(0.030, 0.043, 0.085, 6).scale(1.35, 1, 0.8).translate(x + 0.022, y - 0.045, z * s + h * 0.030), HOOF]);
+      const [x, , z] = pts[pts.length - 1];
+      for (const h of [1, -1]) list.push([new THREE.CylinderGeometry(0.052, 0.070, 0.125, 8).rotateY(Math.PI / 8).scale(1.3, 1, 0.72).translate(x + 0.018, -1.0975, z * s + h * 0.047), HOOF]);
+      list.push([new THREE.CylinderGeometry(0.066, 0.072, 0.03, 8).rotateY(Math.PI / 8).scale(1.15, 1, 1.1).translate(x + 0.008, -1.03, z * s), HORN]);      // венчик над копытом
     };
-    leg([[0.42, -0.34, 0.25], [0.45, -0.58, 0.26], [0.47, -0.76, 0.26], [0.46, -0.90, 0.26], [0.45, -1.00, 0.26], [0.48, -1.07, 0.26]], [0.17, 0.10, 0.062, 0.042, 0.050, 0.046]);
-    leg([[-0.40, -0.30, 0.25], [-0.36, -0.55, 0.27], [-0.47, -0.76, 0.27], [-0.46, -0.90, 0.27], [-0.44, -1.00, 0.27], [-0.41, -1.07, 0.27]], [0.23, 0.14, 0.062, 0.043, 0.050, 0.046]);
+    leg([[0.38, -0.40, 0.20], [0.43, -0.60, 0.25], [0.45, -0.75, 0.27], [0.445, -0.90, 0.27], [0.445, -1.03, 0.27]], [0.10, 0.118, 0.080, 0.060, 0.064]);
+    leg([[-0.36, -0.38, 0.20], [-0.38, -0.58, 0.25], [-0.475, -0.76, 0.27], [-0.455, -0.90, 0.27], [-0.445, -1.03, 0.27]], [0.12, 0.150, 0.080, 0.061, 0.064]);
   }
   list.push([limb([new V3(-0.80, 0.24, 0), new V3(-0.94, 0.20, 0), new V3(-1.0, 0.04, 0)], [0.09, 0.105, 0.03], 8, 8), WOOL]);      // хвост
   return join(list);

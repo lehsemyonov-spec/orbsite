@@ -78,8 +78,8 @@ export function makeLamps(canvas, reduced) {
       cam.right = W; cam.bottom = -H; cam.updateProjectionMatrix();
       lamps.forEach((l, i) => {
         const p = places[i];
-        const f = SHAPES[l.form], k = p.r * (l.form === "sphere" ? 1 : p.plank ? 0.8 : 0.92);
-        l.shell.position.set(p.x, -p.y + k * 0.5 * ((f.low || 1) - 1), 0); l.shell.scale.setScalar(k);
+        const f = SHAPES[l.form], k = p.r * (l.form === "sphere" ? 1 : p.plank ? 0.8 : 0.92) * (f.fit || 1);
+        l.shell.position.set(p.x - k * (f.shift || 0), -p.y + k * 0.5 * ((f.low || 1) - 1), 0); l.shell.scale.setScalar(k);
         l.halo.position.set(p.x, -p.y, -500); l.halo.scale.setScalar(p.r * 5.2);
         l.wood.position.set(p.x, -(p.plank || 1e5) + p.r * 0.1, 500); l.wood.scale.set(p.r * 4.4, p.r * 0.85, 1);
       });

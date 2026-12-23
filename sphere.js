@@ -32,6 +32,7 @@ const RIM_WARM = new THREE.Color("#ffbf6a");
 const SEAM_COLD = new THREE.Color("#8fd0ff");
 const SEAM_WARM = new THREE.Color("#ffc46e");
 
+const GIFT_HAND = false;          // рука под сферой в подарке во льду: выключена, ждёт новой картинки (assets/hand-up.webp)
 const TH = 0.055;                 // толщина стенки осколка (радиус сферы — 1)
 // видеооткрытка: длительность, оборот сферы, начало вспышки (с) и размер кадра
 const CARD = { len: 10, turn: 8.4, flash: 8.6, w: 1280, h: 720 };
@@ -310,11 +311,11 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       S.cx = (left + right) / 2; S.cy = (top + bottom) / 2;
       S.r = Math.max(60, Math.min((right - left) / 2 / 1.42, (bottom - top) / 2 / (narrow ? 1.2 : 1.45), 330));
     } else if (mode === "view") {
-      // подарок во льду — над раскрытой ладонью (night.js), справа от текста; на телефоне сверху по центру
+      // подарок во льду — справа от текста, посередине высоты; на телефоне сверху по центру
       const narrow = isNarrow(), left = narrow ? 0 : Math.max(S.W * 0.44, 420), low = SHAPES[form].low || 1;
       S.cx = (left + S.W) / 2;
-      S.r = Math.max(70, Math.min((S.W - left) / 2 / 1.42, S.H * (narrow ? 0.155 : 0.235), 330)) * (low > 1.2 ? 0.88 : 1);
-      S.cy = narrow ? 74 + S.r * 1.2 : Math.max(S.r * 1.22, S.H * 0.31);
+      S.r = Math.max(70, Math.min((S.W - left) / 2 / 1.42, S.H * (narrow ? 0.18 : 0.3), 330)) * (low > 1.2 ? 0.88 : 1);
+      S.cy = narrow ? 74 + S.r * 1.25 : S.H / 2;
     } else if (isNarrow()) {
       // зона над формой (форма снизу, не выше 58 % экрана) — не зависит от высоты текущего шага
       const top = 70, bottom = Math.max(top + 160, S.H * 0.42 - 10);
@@ -1191,7 +1192,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   }
   window.addEventListener("resize", () => { if (running) layout(); });
   // ---------- «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
-  // фон окна «Ваша сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней добавляется рука
+  // фон окна «Ваша сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней можно добавить руку (GIFT_HAND)
   let viewWall = null, viewKey = "", viewTex = null, night = null;
   function dropView() { if (viewWall) viewWall.dispose(); else if (viewTex) viewTex.dispose(); if (night) night.dispose(); viewWall = viewTex = night = null; viewKey = ""; }
   async function viewBackdrop(fade) {
@@ -1213,7 +1214,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
         backdrop = viewTex = new THREE.VideoTexture(video);
         viewTex.colorSpace = THREE.SRGBColorSpace;
       } else if (w.id === "none" || onHit) {
-        night = createNight({ hand: !!onHit, small: lite, still: reduced });
+        night = createNight({ hand: GIFT_HAND && !!onHit, small: lite, still: reduced });
         backdrop = night.texture;
       } else backdrop = new THREE.Color(w.color);
     }

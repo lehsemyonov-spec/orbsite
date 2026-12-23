@@ -1006,7 +1006,7 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .reveal__from { margin-bottom: 8px; font-size: 18px; }
   .reveal__title { font-size: clamp(42px, 12vw, 58px); }
   .reveal__hint { margin-top: 14px; font-size: 19px; }
-  .reveal__copy#revealCold { justify-content: flex-end; padding-bottom: 5vh; }
+  .reveal__copy#revealCold { padding-top: 5vh; }
   .reveal__letter { margin-top: 10px; }
   .reveal__acts { flex-direction: column; gap: 8px; margin-top: 14px; }
   .reveal__acts .btn { --h: 46px; }

@@ -772,6 +772,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .film__bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; transform: scaleX(0); transform-origin: 0 50%; background: var(--amber); }
 .film__nav { display: flex; justify-content: center; gap: 12px; margin-top: 18px; }
 .builder__done .builder__film { flex: 1 1 100%; }
+.builder__mine .builder__done .btn:not(.builder__film) { flex: 1 1 40%; padding: 0 6px; font-size: 13.5px; }
 /* поздравление: слова опускаются на место */
 .hero__title .w, .hero__sub .w { display: inline-block; white-space: pre; }
 /* однотонные фоны */

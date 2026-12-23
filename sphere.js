@@ -44,8 +44,8 @@ const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.inn
 
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
 // fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
-// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика.
-export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm }) {
+// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Ваша сфера».
+export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -65,7 +65,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare"), homeBtn = $("#bHome"), addBtn = $("#bAdd"), readyErr = $("#bReadyErr");
   // «Ваша сфера»
   const mine = $("#bMine"), mineFor = $("#bMineFor"), mineCard = $("#bMineCard"), mineShare = $("#bMineShare");
-  const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr");
+  const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr"), mineGift = $("#bMineGift");
   let savedId = null;             // запись в хранилище у сферы, открытой с полки; у новой её ещё нет
   let mode = "build";               // build — конструктор; view — сохранённая сфера на тёмном фоне главного экрана
 
@@ -1036,7 +1036,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     sb.textContent = "Отправить";
     cb.disabled = sb.disabled = recNow;
     [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...galleryBtns].forEach((i) => { i.disabled = recNow; });
-    homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = recNow;
+    homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = mineGift.disabled = recNow;
   }
   async function ensureCard() {
     showError("");
@@ -1079,6 +1079,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     if (c && running) download(c);
   });
   homeBtn.addEventListener("click", () => { if (step === 4 && !rec && onHome && !holdLeave()) onHome(); });
+  mineGift.addEventListener("click", () => { if (mode === "view" && savedId && !rec && onGift) onGift(savedId); });
   mineNew.addEventListener("click", () => { if (mode === "view" && !rec && onNew) onNew(); });
   // удаление — в два нажатия (в артефакте confirm() недоступен)
   let delT = 0;

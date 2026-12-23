@@ -1317,6 +1317,7 @@
         // у ролика есть звук — тихий эмбиент петли; в конструкторе он и так играет
         onFilm: (on, mode) => { if (on || mode === "view") sound.mediaVolume(debrisV, on ? 1 : 0, 0.6); },
         onNew: newFromMine,
+        onGift: (id) => giftOf(id, id),
         onDeleted: () => { updateMineLinks(); openShelf(); },
       });
       return builder;
@@ -1353,7 +1354,20 @@
     }
     // «Подарить сферу»: письмо; открытка при нужде записывается здесь же, под листом
     let giftMod = null, gift = null;
-    function openGift() {
+    // «Подарить» у сферы и на экране поздравления: сразу подарок по ссылке с этой сферой. giftFrom — куда вернёт «Назад»:
+    // id сферы или "home"
+    let giftFrom = null;
+    const giftOf = (id, from) => openGift(id, from).then(() => { if (phase === "gift") gift.openLink(); });
+    const openGiftNew = () => giftOf("new", "home");
+    async function leaveGift() {
+      if (giftFrom === "home") return goHome();
+      const d = (await sphereStore.list().catch(() => [])).find((v) => v.id === giftFrom);
+      if (phase !== "gift") return;
+      gift.fade();
+      if (d) openSaved(d); else openShelf();
+    }
+    function openGift(pick, from = null) {
+      giftFrom = from;
       const my = ++run;
       phase = "gift";
       origin = openGift;
@@ -1361,7 +1375,7 @@
       const shown = Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "gift") return;
         if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, prepare: giftCard, onNew: newSphere, onLook: (d) => openReveal(d, true) });
-        gift.show(list);
+        gift.show(list, pick);
         gsap.delayedCall(0.55, () => {
           if (run !== my || phase !== "gift") return;
           if (builder) builder.reset();
@@ -1411,7 +1425,7 @@
       setState("scene");
       start();
     }
-    function closePreview() { if (reveal) reveal.hide(); openGift().then(() => { if (phase === "gift") gift.openLink(); }); }
+    function closePreview() { if (reveal) reveal.hide(); giftOf(null, giftFrom); }
     async function giftCard(data, onProgress) {
       const my = ++run, gone = () => { if (run !== my) throw new Error("cancelled"); };
       preloadNext();
@@ -1541,7 +1555,11 @@
     function back() {
       if (state !== "scene-ready") return false;
       if (phase === "shelf") { if (sceneOpener) return false; goHome(); return true; }     // откуда пришли: меню или главный экран
-      if (phase === "gift") return !!gift && gift.closeDone();       // «письмо готово» → письмо → меню
+      if (phase === "gift") {
+        if (giftFrom && gift && (gift.linkOpen || !gift.closeDone())) { leaveGift(); return true; }
+        if (giftFrom) return true;
+        return !!gift && gift.closeDone();
+      }       // «письмо готово» → письмо → меню
       if (phase === "mine") { openShelf(); return true; }
       if (phase === "reveal") { if (gifted.preview) closePreview(); else goHome(); return true; }
       if (phase === "debris") {
@@ -1756,7 +1774,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openReveal, startShort, flyHome, holdLeave };
+    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openGiftNew, openReveal, startShort, flyHome, holdLeave };
   })();
 
   // ---------- События ----------
@@ -1827,6 +1845,7 @@
   showNick();
 
   // ---------- после сохранения сферы ----------
+  $("#thanksGift").addEventListener("click", (e) => openMine(e, "openGiftNew"));
   $("#thanksShelf").addEventListener("click", (e) => openMine(e));
   $(".nav__logo").addEventListener("click", (e) => { e.preventDefault(); if (state === "hero") showHero("main"); });
   $("#replay").addEventListener("click", () => { seen.clear(); goBack(); });

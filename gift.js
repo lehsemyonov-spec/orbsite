@@ -207,9 +207,10 @@ export function createGift({ reduced, prepare, onNew, onLook }) {
   $("#giftNew").addEventListener("click", () => { if (shown && !busy) onNew(); });
 
   // ---------- показать / убрать ----------
-  function show(items) {
+  // pick — какую сферу выбрать: id или "new" (последняя); нет — как в прошлый раз
+  function show(items, pick) {
     list = items.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    chosen = list.find((d) => chosen && d.id === chosen.id) || list[0] || null;
+    chosen = (pick === "new" && list[0]) || list.find((d) => d.id === pick) || list.find((d) => chosen && d.id === chosen.id) || list[0] || null;
     card = ready(chosen);
     job++;
     shown = true;
@@ -231,5 +232,5 @@ export function createGift({ reduced, prepare, onNew, onLook }) {
     root.hidden = true;
   }
   function fade() { if (shown) { job++; gsap.to(root, { autoAlpha: 0, duration: 0.5, onComplete: hide }); } }
-  return { show, hide, fade, closeDone, openLink: () => linkBtn.click() };
+  return { show, hide, fade, closeDone, openLink: () => linkBtn.click(), get linkOpen() { return shown && !linkBox.hidden; } };
 }

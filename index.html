@@ -300,8 +300,9 @@
               <div class="look__pane" role="tabpanel" id="bPane1" aria-labelledby="bTab1"><div class="tiles" id="bForms" role="radiogroup" aria-label="Форма"></div></div>
               <div class="look__pane colors" role="tabpanel" id="bPane2" aria-labelledby="bTab2" hidden><div class="colors__list" id="bOrbs" role="radiogroup" aria-label="Дизайн"></div><button class="colors__all" type="button" data-gallery>Все</button></div>
               <div class="look__pane" role="tabpanel" id="bPane3" aria-labelledby="bTab3" hidden><div class="tiles" id="bFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
-              <div class="look__pane card-bg" role="tabpanel" id="bPane4" aria-labelledby="bTab4" hidden><div class="card-bg__list" id="bWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
+              <div class="look__pane card-bg" role="tabpanel" id="bPane4" aria-labelledby="bTab4" hidden><div id="bWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
             </div>
+            <button class="btn btn--ghost btn--sm builder__film" type="button" id="bFilm">Посмотреть ролик</button>
             <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
             <button class="btn btn--ghost btn--sm builder__wide" type="button" id="bHome">Вернуться домой</button>
@@ -325,8 +326,9 @@
               <div class="look__pane" role="tabpanel" id="mPane1" aria-labelledby="mTab1"><div class="tiles" id="mForms" role="radiogroup" aria-label="Форма"></div></div>
               <div class="look__pane colors" role="tabpanel" id="mPane2" aria-labelledby="mTab2" hidden><div class="colors__list" id="mOrbs" role="radiogroup" aria-label="Дизайн"></div><button class="colors__all" type="button" data-gallery>Все</button></div>
               <div class="look__pane" role="tabpanel" id="mPane3" aria-labelledby="mTab3" hidden><div class="tiles" id="mFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
-              <div class="look__pane card-bg" role="tabpanel" id="mPane4" aria-labelledby="mTab4" hidden><div class="card-bg__list" id="mWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
+              <div class="look__pane card-bg" role="tabpanel" id="mPane4" aria-labelledby="mTab4" hidden><div id="mWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
             </div>
+            <button class="btn btn--ghost btn--sm builder__film" type="button" id="mFilm">Посмотреть ролик</button>
             <button class="btn btn--primary btn--sm" type="button" id="bMineCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bMineShare" hidden>Отправить</button>
           </div>
@@ -338,6 +340,16 @@
           <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
         </div>
       </div>
+      <!-- просмотр видеооткрытки (openFilm в sphere.js) -->
+      <dialog class="film" id="film" aria-label="Ролик открытки">
+        <div class="film__in">
+          <div class="film__frame"><div id="filmBox"></div><p class="film__load" id="filmLoad" role="status"></p><i class="film__bar" id="filmBar"></i></div>
+          <div class="film__nav">
+            <button class="btn btn--ghost btn--sm" type="button" id="filmClose">Закрыть</button>
+            <button class="btn btn--primary btn--sm" type="button" id="filmGet">Скачать открытку</button>
+          </div>
+        </div>
+      </dialog>
       <!-- подарок глазами получателя (reveal.js) -->
       <div class="reveal" id="reveal" hidden>
         <button class="reveal__hit" id="revealHit" type="button" aria-label="Разбить лёд"></button>

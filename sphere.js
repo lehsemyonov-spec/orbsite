@@ -11,7 +11,7 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend, makeShell, makeParts, setStyle, makeSnow, makeFigure, makeGlow, COLORS, colorOf, tintMatrix, styleOf } from "./crystal.js";
 import { SHAPES, shapeOf, surface, table } from "./shapes.js";
-import { fillWalls, wallOf } from "./walls.js";
+import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { makeIce } from "./ice.js";
 import { saveFile } from "./save.js";
@@ -45,8 +45,8 @@ const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.inn
 
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
 // fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
-// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена.
-export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted }) {
+// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика.
+export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -305,8 +305,13 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     const pul = frameToScreen(PULSAR.x, PULSAR.y);
     S.px = pul.x; S.py = pul.y;
     const pr = (mode === "view" ? mine : panel).getBoundingClientRect();
-    if (mode === "view") {
-      // «Ваша сфера» — на месте сферы с главного экрана, в ладони (кадр 1344×768, кадрирование как у главного экрана)
+    if (mode === "view" && !onHit) {
+      // «Ваша сфера»: ровно посередине свободного места, кольца целиком в кадре
+      const narrow = isNarrow(), left = narrow ? 0 : pr.right, right = S.W, top = narrow ? 66 : 0, bottom = narrow ? pr.top : S.H;
+      S.cx = (left + right) / 2; S.cy = (top + bottom) / 2;
+      S.r = Math.max(60, Math.min((right - left) / 2 / 1.42, (bottom - top) / 2 / (narrow ? 1.2 : 1.45), 330));
+    } else if (mode === "view") {
+      // подарок во льду — на месте сферы с главного экрана, в ладони (кадр 1344×768, кадрирование как у главного экрана)
       const vw = 1344, vh = 768, k = Math.max(S.W / vw, S.H / vh);
       const [fx, fy] = isNarrow() ? [0.74, 0.4] : [0.5, 0.5];
       S.cx = (S.W - vw * k) * fx + HERO_SPHERE.x * vw * k;
@@ -328,7 +333,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     if (!gl) return;
     renderer.setSize(S.W, S.H, false);
     if (bgTex) coverTexture(bgTex, video, S.W / S.H);
-    if (mode === "view") drawHeroBg();
+    if (mode === "view") viewBackdrop();
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const d = Math.sqrt(1 + Math.pow(S.H / (2 * S.r * t), 2));
     camera.position.set(0, 0, d);
@@ -673,21 +678,25 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       world.scale.setScalar(Math.max(0.001, 1 - away.k));
     }
     snow.material.uniforms.uScale.value = snowScale(renderer.getPixelRatio() * S.H, camera);
-    if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
+    if (viewWall && !(rec && rec.show)) viewWall.update(renderer, t);
+    if (rec && rec.show) { /* экран закрыт роликом — рисуем только его */ }
+    else if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
     else { scene.background = backdrop; renderer.render(scene, camera); scene.background = null; }
     if (!rec) tuneQuality(dt);
     if (rec) {
       // второй холст 1280×720: свой фон (та же петля обломков, кадрирование 16:9) и своё окружение
-      if (!rec.t0 && rec.bg.isTexture) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
+      if (!rec.t0 && rec.bg.isVideoTexture) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
       const env = scene.environment;
       scene.environment = null;                    // окружение нужно только осколкам, а их уже нет
       snow.material.uniforms.uScale.value = snowScale(CARD.h, rec.camera);
+      if (rec.wall) rec.wall.update(rec.renderer, t);
       halo.visible = false;                        // в открытке свечение настоящее и на телефоне
       rec.glow.render(scene, rec.camera, rec.bg, 1 + fl * 1.6);
       halo.visible = true;
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
-      if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); } }
+      if (rec.show) { if (!rec.t0 || rt >= CARD.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
+      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); } }
       else if (rt >= CARD.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
   }
@@ -717,13 +726,14 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     cardBg = wallOf(kind).id;
     pickCard();
     bgInputs.forEach((i) => { i.checked = i.value === cardBg; });
-    if (wallOf(cardBg).src) loadWall().catch(() => {});
+    if (mode === "view" && running) viewBackdrop(true);
+    else if (wallOf(cardBg).src) loadWall().catch(() => {});
   }
   function pickCard() {
     card = cards[cardKey()] || null;            // такая уже записана — отдаётся без новой записи
     [shareBtn, mineShare].forEach((b) => b.classList.toggle("is-ready", !!card));
   }
-  bgInputs.forEach((i) => i.addEventListener("change", () => { if (i.checked && !rec) setCardBg(i.value); }));
+  bgInputs.forEach((i) => i.addEventListener("change", () => { if (!i.checked || rec) return; setCardBg(i.value); if (store && savedId) store.patch(savedId, { bg: cardBg }).catch(() => {}); }));
   function pickColor(id) {
     if (rec) return;
     setColor(id);
@@ -764,23 +774,19 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     }
     return wallImgs[w.id];
   }
+  // { bg — цвет или текстура, wall — живая картинка (её надо рисовать каждый кадр) }
   function cardBackground(img) {
+    const w = wallOf(cardBg);
     if (img) {
-      const c = document.createElement("canvas"), w = wallOf(cardBg), [ax, ay] = (w.at || "50% 50%").split(" ").map((v) => parseFloat(v) / 100);
-      c.width = CARD.w; c.height = CARD.h;
-      const g = c.getContext("2d"), k = Math.max(CARD.w / img.naturalWidth, CARD.h / img.naturalHeight), iw = img.naturalWidth * k, ih = img.naturalHeight * k;
-      g.drawImage(img, (CARD.w - iw) * ax, (CARD.h - ih) * ay, iw, ih);
-      g.fillStyle = `rgba(4, 5, 12, ${w.dim || 0})`;      // чуть темнее — сфера остаётся главной
-      g.fillRect(0, 0, CARD.w, CARD.h);
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      return t;
+      const wall = createWall(w, img, { still: reduced });
+      coverTexture(wall.texture, wall, CARD.w / CARD.h, wall.at);
+      return { bg: wall.texture, wall };
     }
-    if (cardBg !== "space") return new THREE.Color("#000000");
+    if (w.color) return { bg: new THREE.Color(w.color) };
     const t = new THREE.VideoTexture(video);
     t.colorSpace = THREE.SRGBColorSpace;
     coverTexture(t, video, CARD.w / CARD.h);
-    return t;
+    return { bg: t };
   }
   function recorderType() {
     if (!window.MediaRecorder) return null;
@@ -790,42 +796,48 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
     return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
   }
-  function makePostcard(onProgress, img) {
-    if (card) return Promise.resolve(card);
-    if (rec) return rec.promise;
-    const type = recorderType();
-    if (!gl || !type) return Promise.reject(Object.assign(new Error("rec"), { userText: "Этот браузер не умеет записывать видео." }));
-    const cv = document.createElement("canvas");
+  // сцена открытки 1280×720 на своём холсте: для записи и для просмотра
+  function cardStage(cv, img) {
     cv.width = CARD.w; cv.height = CARD.h;
     let r2;
-    try { r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: false }); } catch (e) { r2 = null; }
-    if (!r2) return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." }));
+    try { r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: false }); } catch (e) { return null; }
     r2.setPixelRatio(1);
     r2.setSize(CARD.w, CARD.h, false);
     r2.outputColorSpace = THREE.SRGBColorSpace;
     r2.toneMapping = THREE.NoToneMapping;
-    const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100);
-    const space = cardBg === "space", kind = cardBg, key = cardKey(), look = { color, form, figure };
+    const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100), space = cardBg === "space";
     const rr = (space ? 225 : 255) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     cam.position.set(0, 0, Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2)));
     cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - (space ? 292 : CARD.h / 2), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const bg = cardBackground(img);
-    const g2 = makeGlow(r2, lite ? 0 : 4);
+    const { bg, wall } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4);
+    // оборот начинается с лицевой стороны (текст к зрителю)
+    spin = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; drag = null;
+    return { t0: 0, warm: 0, renderer: r2, camera: cam, bg, wall, glow: g2, spin0: spin,
+      dispose() { g2.dispose(); if (wall) wall.dispose(); else if (bg.dispose) bg.dispose(); r2.dispose(); } };
+  }
+  function makePostcard(onProgress, img) {
+    if (card) return Promise.resolve(card);
+    if (rec) return rec.promise;
+    const type = recorderType();
+    if (!gl || !type) return Promise.reject(Object.assign(new Error("rec"), { userText: "Этот браузер не умеет записывать видео. Но ролик можно посмотреть: нажми на сферу." }));
+    const st = cardStage(document.createElement("canvas"), img);
+    if (!st) return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." }));
+    const cv = st.renderer.domElement, kind = cardBg, key = cardKey(), look = { color, form, figure };
     // видео холста + эмбиент петли обломков
     const tracks = [...cv.captureStream(30).getVideoTracks()];
     const a = audio && audio();
     if (a) tracks.push(...a.getAudioTracks());
     let mr;
     try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }); }
-    catch (e) { g2.dispose(); r2.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
+    catch (e) { st.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
     const chunks = [];
     mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     let resolve, reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     mr.onstop = () => {
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
-      g2.dispose(); r2.dispose(); if (bg.dispose) bg.dispose();
+      st.dispose();
       const cancelled = !rec || rec.cancelled;
       rec = null;
       if (cancelled) return reject(new Error("cancelled"));
@@ -836,31 +848,59 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       if (store && savedId) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
       resolve(card);
     };
-    // оборот начинается с лицевой стороны (текст к зрителю)
-    const spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2;
-    spin = spin0; drag = null;
-    rec = { t0: 0, warm: 0, renderer: r2, camera: cam, bg, glow: g2, recorder: mr, onProgress, promise, spin0, cancelled: false };
+    rec = Object.assign(st, { recorder: mr, onProgress, promise, cancelled: false });
     onProgress(0);
     return promise;
   }
   function stopRec(cancel) {
     if (!rec) return;
+    if (rec.show) { rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; return; }
     if (cancel) rec.cancelled = true;
     if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
     rec.stopping = true;
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
-    else { rec.glow.dispose(); rec.renderer.dispose(); if (rec.bg.dispose) rec.bg.dispose(); rec = null; }
+    else { rec.dispose(); rec = null; }
   }
 
+  // ---------- просмотр ролика ----------
+  // Нажатие на сферу: открытка играет сразу, без записи, — тот же кадр, оборот и вспышка, по кругу.
+  const film = $("#film"), filmBar = $("#filmBar"), filmLoad = $("#filmLoad"), filmGet = $("#filmGet");
+  let filmJob = 0;
+  async function openFilm() {
+    if (!gl || rec || busy || level !== 3 || film.open) return;
+    const job = ++filmJob;
+    film.showModal();
+    filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
+    let img = null;
+    try { img = await loadWall(); } catch (e) { if (job === filmJob) filmLoad.textContent = e.userText || "Ролик не открылся"; return; }
+    if (job !== filmJob || !film.open || rec) return;
+    // холст каждый раз новый: у прежнего рисовальщик уже освобождён
+    const cv = document.createElement("canvas"), st = cardStage(cv, img);
+    if (!st) { filmLoad.textContent = "Ролик не открылся"; return; }
+    $("#filmBox").replaceChildren(cv);
+    rec = Object.assign(st, { show: true, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
+    filmLoad.hidden = true;
+    if (onFilm) onFilm(true);
+  }
+  function endFilm() { filmJob++; if (!rec || !rec.show) return; stopRec(); $("#filmBox").replaceChildren(); vel = 0.12; if (onFilm) onFilm(false, mode); }
+  film.addEventListener("close", endFilm);
+  film.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
+  film.addEventListener("click", (e) => { if (e.target === film) film.close(); });          // нажатие мимо ролика
+  $("#filmClose").addEventListener("click", () => film.close());
+  filmGet.addEventListener("click", () => { endFilm(); film.close(); (mode === "view" ? mineCard : cardBtn).click(); });
+  [$("#bFilm"), $("#mFilm")].forEach((b) => b.addEventListener("click", openFilm));
+
   // ---------- вращение мышью / пальцем ----------
+  let tap = null;                  // короткое нажатие без движения — открыть ролик
   canvas.addEventListener("pointerdown", (e) => {
     if (level !== 3) return;
     if (Math.hypot(e.clientX - S.cx, e.clientY - S.cy) > S.r * 1.35) return;
     drag = { x: e.clientX, y: e.clientY, t: performance.now() };
+    tap = { x: e.clientX, y: e.clientY, t: performance.now() };
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (!drag) return;
+    if (!drag) { canvas.style.cursor = level === 3 && !onHit && Math.hypot(e.clientX - S.cx, e.clientY - S.cy) < S.r ? "pointer" : ""; return; }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y, now = performance.now();
     const k = 2.4 / Math.max(80, S.r * 2);
     spin += dx * k;
@@ -869,7 +909,11 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     drag = { x: e.clientX, y: e.clientY, t: now };
   });
   const endDrag = () => { if (drag) { drag = null; vel = Math.max(-1.2, Math.min(1.2, vel)); } };
-  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointerup", (e) => {
+    endDrag();
+    if (tap && performance.now() - tap.t < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) openFilm();
+    tap = null;
+  });
   canvas.addEventListener("pointercancel", endDrag);
 
   // ---------- форма ----------
@@ -1092,10 +1136,14 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     if (gl) { last = 0; raf = requestAnimationFrame(frame); }
   }
   function reset() {
+    endFilm();
     stopRec(true);
     cards = {};
     running = false;
     if (ice) { ice.dispose(); ice = null; }
+    if (film.open) film.close();
+    onHit = null;
+    dropView();
     level = 0;
     setForm("sphere");
     setFigure();
@@ -1129,7 +1177,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     canvas.style.opacity = "";
     gsap.set(panel, { clearProps: "opacity,visibility" });
     away.k = 0;
-    if (gl) { world.position.set(0, 0, 0); world.scale.setScalar(1); }
+    if (gl) { world.position.set(0, 0, 0); world.scale.setScalar(1); backdrop = bgTex; }
     if (mode === "view") {
       mode = "build";
       panel.hidden = false;
@@ -1144,6 +1192,39 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   }
   window.addEventListener("resize", () => { if (running) layout(); });
   // ---------- «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
+  // фон окна «Ваша сфера» — выбранный фон открытки, живой; у «Чёрного» — спокойный тёмный с отсветом сверху
+  let viewWall = null, viewKey = "", viewTex = null;
+  function dropView() { if (viewWall) viewWall.dispose(); else if (viewTex) viewTex.dispose(); viewWall = viewTex = null; viewKey = ""; }
+  async function viewBackdrop(fade) {
+    if (onHit) return drawHeroBg();
+    if (!gl) return;
+    const w = wallOf(cardBg);
+    if (viewKey !== w.id) {
+      let img = null;
+      try { img = await loadWall(); } catch (e) { showError(e.userText || ""); return; }
+      if (mode !== "view" || onHit || wallOf(cardBg) !== w || viewKey === w.id) return;
+      dropView();
+      viewKey = w.id;
+      if (img) {
+        viewWall = createWall(w, img, { small: lite, still: reduced });
+        backdrop = viewWall.texture;
+        if (fade) gsap.fromTo(viewWall.on, { value: 0 }, { value: 1, duration: 0.6, ease: "sine.out" });
+      } else if (w.id === "space") {
+        backdrop = viewTex = new THREE.VideoTexture(video);
+        viewTex.colorSpace = THREE.SRGBColorSpace;
+      } else if (w.id === "none") {
+        const c = document.createElement("canvas"), g = c.getContext("2d");
+        c.width = 640; c.height = 360;
+        const gr = g.createRadialGradient(400, 130, 20, 400, 150, 470);
+        gr.addColorStop(0, "#1b1730"); gr.addColorStop(0.45, "#0f0d1c"); gr.addColorStop(1, "#06050a");
+        g.fillStyle = gr; g.fillRect(0, 0, 640, 360);
+        backdrop = viewTex = new THREE.CanvasTexture(c);
+        viewTex.colorSpace = THREE.SRGBColorSpace;
+      } else backdrop = new THREE.Color(w.color);
+    }
+    if (viewWall) coverTexture(viewWall.texture, viewWall, S.W / S.H, viewWall.at);
+    else if (viewTex && w.id === "space") coverTexture(viewTex, video, S.W / S.H);
+  }
   let heroImg = null, heroCanvas = null, heroTex = null;
   function drawHeroBg() {
     if (!heroCanvas) {
@@ -1179,6 +1260,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     running = true;
     panel.hidden = true;
     mine.hidden = !!frozen;
+    taps = 0; onHit = frozen || null;
     resetDel();
     savedId = data.id;
     mineFor.textContent = data.name ? `Для: ${data.name}` : "";
@@ -1199,7 +1281,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       catch (e) { media = null; }
     }
     if (!running || mode !== "view") return;
-    if (!heroImg) { heroImg = new Image(); heroImg.onload = () => { if (mode === "view") drawHeroBg(); }; heroImg.src = "assets/hero.webp"; }
+    if (frozen && !heroImg) { heroImg = new Image(); heroImg.onload = () => { if (mode === "view" && onHit) drawHeroBg(); }; heroImg.src = "assets/hero.webp"; }
     root.hidden = false;
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });
     step = 4;
@@ -1216,7 +1298,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
         op.text = op.side = 1;
         glass.warm = 1;
       });
-      if (frozen) { taps = 0; onHit = frozen; ice = makeIce(form, lite); body.add(ice.group); }
+      if (frozen) { ice = makeIce(form, lite); body.add(ice.group); }
       last = 0; raf = requestAnimationFrame(frame);
     }
     setCardLabels();
@@ -1317,12 +1399,12 @@ function randomQuat() {
 }
 
 // object-fit: cover для текстуры (фокус по центру): aspect — соотношение сторон области
-function coverTexture(tex, el, aspect) {
+function coverTexture(tex, el, aspect, at = [0.5, 0.5]) {
   const vw = el.videoWidth || el.naturalWidth || 1344, vh = el.videoHeight || el.naturalHeight || 768;
   const va = vw / vh;
   tex.repeat.set(1, 1); tex.offset.set(0, 0);
-  if (aspect > va) { tex.repeat.y = va / aspect; tex.offset.y = (1 - tex.repeat.y) / 2; }
-  else { tex.repeat.x = aspect / va; tex.offset.x = (1 - tex.repeat.x) / 2; }
+  if (aspect > va) { tex.repeat.y = va / aspect; tex.offset.y = (1 - tex.repeat.y) * (1 - at[1]); }
+  else { tex.repeat.x = aspect / va; tex.offset.x = (1 - tex.repeat.x) * at[0]; }
   tex.matrixAutoUpdate = true;
 }
 function drawCover(g, img, w, h) {

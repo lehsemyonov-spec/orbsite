@@ -63,15 +63,23 @@ export function makeShell(pieces, lite, form = "sphere") {
   for (const pc of pieces) {
     const sn = sf.normal(pc.home), rim = new Set();
     for (const [u, w] of pc.rim) { rim.add(key(u) + key(w)); rim.add(key(w) + key(u)); }
+    // грань шара гнём по сфере, чтобы край был круглым, а не многоугольником; нормаль остаётся одна на грань
     for (const v of pc.outer) {                                            // только наружная стенка осколка
       const n = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize();
       if (n.dot(v[0]) < 0) n.negate();
       const seam = [[1, 2], [2, 0], [0, 1]].map(([x, y]) => rim.has(key(v[x]) + key(v[y])));   // ребро напротив вершины — шов?
-      v.forEach((p, j) => {
+      const put = (p, e) => {
         pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); shn.push(sn.x, sn.y, sn.z);
         if (T) { const s = sf.normal(p); smo.push(s.x, s.y, s.z); }
-        for (let m = 0; m < 3; m++) edg.push(seam[m] ? (m === j ? 1 : 0) : 1);
-      });
+        edg.push(...e);
+      };
+      const cut = (ps, es, k) => {
+        if (!k) return ps.forEach((p, j) => put(p, es[j]));
+        const pm = [0, 1, 2].map((j) => ps[j].clone().add(ps[(j + 1) % 3]).normalize()), em = [0, 1, 2].map((j) => es[j].map((x, m) => (x + es[(j + 1) % 3][m]) / 2));
+        for (let j = 0; j < 3; j++) cut([ps[j], pm[j], pm[(j + 2) % 3]], [es[j], em[j], em[(j + 2) % 3]], k - 1);
+        cut(pm, em, k - 1);
+      };
+      cut(v, v.map((_, j) => seam.map((s, m) => (s ? (m === j ? 1 : 0) : 1))), T ? 0 : 2);
     }
   }
   const g = new THREE.BufferGeometry();
@@ -195,7 +203,7 @@ export function makeShell(pieces, lite, form = "sphere") {
         float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));   // ровный узор вместо зерна
         for (int i = 0; i < 32; i++) {
           if (i >= uSteps) break;
-          vec3 x = P + T * st * (float(i) + 0.15 + 0.7 * j);
+          vec3 x = P + T * st * (float(i) + 0.33 + 0.34 * j);
           vec4 f = fire(x);
           if (uMore.y > 0.001) col += tr * bulbs(x, T, st) * uMore.y * uWarm;
           float d = 1.0 - exp(-f.a * st * 4.6);

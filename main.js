@@ -1123,6 +1123,32 @@
     placeHits();
     layoutDecor();
   }
+  // Поздравление оживает: слова мягко опускаются сверху вниз, огоньки вплывают в кадр от ближнего края.
+  const thanksLines = () => { const t = $("#heroThanks"); return [...t.querySelectorAll(".w"), ...t.querySelectorAll(".btn")]; };
+  function hideThanks() {
+    document.querySelectorAll("#heroThanks .hero__title, #heroThanks .hero__sub").forEach((el) => {
+      if (el.querySelector(".w")) return;
+      el.replaceChildren(...el.textContent.trim().split(/ +/).flatMap((w, i) => { const s = document.createElement("span"); s.className = "w"; s.textContent = w; return i ? [" ", s] : [s]; }));
+    });
+    gsap.killTweensOf(thanksLines());
+    gsap.set(thanksLines(), { autoAlpha: 0, y: reduceMQ.matches ? 0 : -26 });
+    gsap.set("#decorHero", { autoAlpha: 0 });
+  }
+  function playThanks() {
+    const t = $("#heroThanks"), q = (s) => t.querySelectorAll(s), soft = { autoAlpha: 1, y: 0, ease: "power3.out" };
+    gsap.timeline()
+      .to(q(".hero__title .w"), { ...soft, duration: 1.3, stagger: 0.16 }, 0.1)
+      .to(q(".hero__sub .w"), { ...soft, duration: 1.1, stagger: 0.045 }, 0.65)
+      .to(q(".btn"), { ...soft, duration: 1, stagger: 0.14, clearProps: "transform" }, 1.75);
+    gsap.set("#decorHero", { autoAlpha: 1 });
+    const W = window.innerWidth, H = window.innerHeight;
+    if (!reduceMQ.matches && Element.prototype.animate) document.querySelectorAll("#decorHero .decor__item").forEach((el) => {
+      const x = el.offsetLeft / W - 0.5, y = el.offsetTop / H - 0.5, big = el.classList.contains("decor__orb");
+      const far = big ? 0.55 : 0.3, dx = Math.sign(x || 1) * far * W * (0.35 + Math.abs(x)), dy = (0.18 + 0.4 * Math.max(0, y)) * H;
+      el.animate([{ translate: `${dx}px ${dy}px`, scale: 0.4, opacity: 0 }, { opacity: 1, offset: 0.45 }, { translate: "0 0", scale: 1 }],
+        { duration: rnd(2600, 4200), delay: rnd(0, 1300), easing: "cubic-bezier(.16, .8, .24, 1)", fill: "backwards" });
+    });
+  }
   function resetHeroNow() {
     loopV.pause(); loopV.playbackRate = 1; loopV.currentTime = 0;
     throwV.pause(); throwV.currentTime = 0;
@@ -1170,6 +1196,7 @@
       activeScene = null;
       resetHeroNow();
       showHero(thanks === true ? "thanks" : "main");
+      if (thanks === true) hideThanks();
       if (film) seen.add("home");
     };
     const finish = (dur) => {
@@ -1180,6 +1207,7 @@
       clearTimeout(guard);
       swap();
       gsap.set(white, { opacity: film ? 0 : 1 });
+      if (thanks === true) playThanks();
       if (homeV) sound.mediaVolume(homeV, 0, dur);
       gsap.to(film ? homeV : white, {
         opacity: 0, duration: dur, ease: "power1.inOut",
@@ -1286,6 +1314,8 @@
         fast: () => seen.has("sphere"), onReady: () => seen.add("sphere"),
         onSaved: updateMineLinks,
         onHome: homeFromSphere,
+        // у ролика есть звук — тихий эмбиент петли; в конструкторе он и так играет
+        onFilm: (on, mode) => { if (on || mode === "view") sound.mediaVolume(debrisV, on ? 1 : 0, 0.6); },
         onNew: newFromMine,
         onDeleted: () => { updateMineLinks(); openShelf(); },
       });

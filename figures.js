@@ -3,6 +3,9 @@
 //   id — короткое имя латиницей, больше не менять (записано в сохранённых сферах и в ссылках-подарках)
 export const FIGURES = [
   { id: "ram", name: "Баран", src: "assets/ram.webp" },
+  { id: "cat", name: "Кот", src: "assets/figures/cat.webp" },
+  { id: "house", name: "Домик", src: "assets/figures/house.webp" },
+  { id: "bird", name: "Снегирь", src: "assets/figures/bird.webp" },
   { id: "none", name: "Без неё", icon: '<path d="M6 12h12"/>' },
 ];
 export const figureOf = (id) => FIGURES.find((f) => f.id === id) || FIGURES[0];

@@ -903,7 +903,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     }
   }
   let busy = false;
-  function updateNext() { nextBtn.disabled = busy || !valid(); backBtn.disabled = skipBtn.disabled = busy; }
+  function updateNext() { nextBtn.disabled = busy || !valid(); addBtn.disabled = busy; backBtn.disabled = skipBtn.disabled = busy; }
   nameIn.addEventListener("input", updateNext);
   textIn.addEventListener("input", () => { countEl.textContent = `${textIn.value.length} / 300`; updateNext(); });
   panel.addEventListener("submit", (e) => { e.preventDefault(); go(+1); });

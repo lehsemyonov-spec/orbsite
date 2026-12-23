@@ -8,19 +8,19 @@
   const GRIP_T = 3.75;          // с: кадр петли, где рука держит сферу (= первый кадр throw-edit)
   const XFADE = 0.2;            // с: кроссфейд между роликами (~5 кадров)
   const RISE_RATE = 2.6;        // пиковое ускорение подъёма руки: старт с 1× → разгон → снова 1× к моменту хватки
-  const DRIFT_START = 2.5;      // с в throw-edit: начало slow motion
+  const DRIFT_START = 2.1;      // с в throw-edit: сфера выпущена из руки
   const DRIFT = { scale: 0.15, x: 0.06, y: -0.025 };   // уход сферы по касательной
   const SPHERE = { x: 0.6875, y: 0.33, r: 0.115 };      // зона клика по сфере (доли кадра, статичный кадр)
   const HAND = { x: 0.5, y: 0.8, w: 0.3, h: 0.42 };     // зона клика по руке
   const IMPACT = { x: 0.57, y: 0.46 };                  // точка удара, доли экрана
   const DIVE_ZOOM = 7;          // во сколько раз камера приближается к сфере при погружении
-  const DIVE_LEAD = 1.1;        // с: погружение начинается за столько до конца броска — сфера ещё летит
+  const DIVE_LEAD = 0.62;       // с: погружение начинается за столько до конца броска — сфера ещё летит
   const STAGE_INSET = 14;       // px: запас сцены под тряску (см. .stage в CSS)
 
   // Тайминги удара, с
   const T = {
     freeze: 0.06,   // стоп-кадр
-    dive: 1.3,      // камера погружается в сферу (максимальное приближение)
+    dive: 0.72,     // камера погружается в сферу (максимальное приближение)
     bloom: 0.24,    // свет сферы разливается на весь экран
     white: 0.12,    // держим белый
     toBlack: 0.38,  // белый → чёрный
@@ -153,12 +153,19 @@
       width: hw + "px", height: hh + "px",
       left: r.x + HAND.x * r.w - hw / 2 + "px", top: r.y + HAND.y * r.h - hh / 2 + "px",
     });
+    // кнопки уходят за руку: маска с её контуром лежит ровно по кадру (сами маска и условия — в styles.css)
+    document.querySelectorAll(".hero__actions").forEach((el) => {
+      const b = el.getBoundingClientRect();
+      if (!b.width) return;
+      el.style.setProperty("--mask-size", `${r.w}px ${r.h}px`);
+      el.style.setProperty("--mask-pos", `${r.x - b.left}px ${r.y - b.top}px`);
+    });
   }
 
   // ---------- Уход сферы по касательной (CSS transform на <video>) ----------
   function driftAt(t, dur) {
     const p = Math.min(1, Math.max(0, (t - DRIFT_START) / Math.max(0.01, dur - DRIFT_START)));
-    const e = 1 - Math.pow(1 - p, 2.2); // с замедлением к концу
+    const e = p * p;                    // с ускорением: сфера летит на зрителя всё быстрее
     return { s: 1 + DRIFT.scale * e, tx: DRIFT.x * stage.offsetWidth * e, ty: DRIFT.y * stage.offsetHeight * e };
   }
   function applyDrift(tf) {
@@ -170,7 +177,7 @@
     const cx = stage.offsetWidth / 2 - STAGE_INSET, cy = stage.offsetHeight / 2 - STAGE_INSET;
     return { s: tf.s * z, tx: z * (cx + tf.tx - P.x) + P.x - cx, ty: z * (cy + tf.ty - P.y) + P.y - cy };
   }
-  const throwDur = () => throwV.duration || 4.25;
+  const throwDur = () => throwV.duration || 3.25;
   let driftRaf = 0;
   function driftLoop() {
     applyDrift(driftAt(throwV.currentTime, throwDur()));
@@ -284,7 +291,7 @@
     // приближение экспоненциальное (z = ZOOM^p): полёт внутрь ощущается ровным и ускоряется к концу
     const dive = { p: 0 };
     tl.to(dive, {
-      p: 1, duration: T.dive, ease: "power1.in",
+      p: 1, duration: T.dive, ease: "power2.in",
       onUpdate: () => {
         const q = dive.p * dive.p;
         applyDrift(zoomAbout(driftAt(throwV.currentTime, throwDur()), Math.pow(DIVE_ZOOM, dive.p), P));
@@ -1113,6 +1120,7 @@
     if ($("#heroThanks").hidden === (kind !== "thanks")) return;
     $("#heroMain").hidden = kind === "thanks";
     $("#heroThanks").hidden = kind !== "thanks";
+    placeHits();
     layoutDecor();
   }
   function resetHeroNow() {
@@ -1860,7 +1868,7 @@
   });
   loopV.addEventListener("loadedmetadata", () => { placeHits(); layoutDecor(); });
   placeHits();
-  (document.fonts ? document.fonts.ready : Promise.resolve()).then(layoutDecor);
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { layoutDecor(); placeHits(); });
   openGiftLink();
   window.addEventListener("hashchange", openGiftLink);
 })();

@@ -323,6 +323,20 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
   color: var(--text-2);
 }
 .hero__actions { display: flex; gap: 14px; flex-wrap: wrap; }
+/* компьютер: кнопки заходят за руку — их часть под контуром руки стёрта (размер и место маски ставит placeHits в main.js).
+   Поля вокруг — чтобы маска не срезала свечение кнопки */
+@media (min-width: 761px) and (min-aspect-ratio: 4/5) {
+  .hero__actions {
+    margin: -60px; padding: 60px; pointer-events: none;
+    -webkit-mask: url("assets/hand-mask.webp") var(--mask-pos, 0 0) / var(--mask-size, cover) no-repeat;
+    mask: url("assets/hand-mask.webp") var(--mask-pos, 0 0) / var(--mask-size, cover) no-repeat;
+  }
+  .hero__actions .btn { pointer-events: auto; }
+}
+/* узкое окно: рука закрыла бы надпись второй кнопки — ставим их друг под другом */
+@media (min-width: 761px) and (max-width: 940px) and (min-aspect-ratio: 4/5) {
+  .hero__actions { flex-direction: column; align-items: flex-start; gap: 10px; }
+}
 
 .hit {
   position: absolute;

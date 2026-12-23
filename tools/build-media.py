@@ -32,14 +32,18 @@ GRIP_T = 3.75      # с: кадр, где рука держит сферу (не
 # ---------- бросок ----------
 # Опорные точки (время на выходе -> время в исходнике). Между ними —
 # монотонная кубическая интерполяция (PCHIP), поэтому скорость меняется плавно,
-# без ступенек. Средние скорости по отрезкам как в ТЗ: 1x, 1.5x, 2.5x, 0.4x.
+# без ступенек. После броска скорость только растёт: сфера летит на зрителя всё быстрее.
 THROW_KEYS = [
     (0.00, 0.00),
     (1.00, 1.00),   # хватка, 1x
     (2.00, 2.50),   # замах, 1.5x
-    (2.50, 3.75),   # полёт, 2.5x
-    (4.20, 4.55),   # сфера во весь кадр, ~0.45x (slow motion); к 4.55 c края сферы ушли за кадр
+    (2.32, 3.05),   # выпустил, 1.7x
+    (2.60, 3.65),   # полёт, 2.1x
+    (2.84, 4.30),   # 2.7x; сфера во весь кадр
+    (3.04, 5.00),   # 3.5x, уже внутри
+    (3.20, 5.72),   # 4.5x
 ]
+SHUTTER = 0.55     # доля шага между кадрами, которую «видит» камера: смаз растёт вместе со скоростью
 INTERP_FPS = 120   # промежуточная частота после minterpolate
 
 
@@ -275,11 +279,11 @@ SCENE_CLIPS = (("ufo-attack", False), ("city-loop", True), ("fly-to-pulsar", Tru
 # ---------- возвращение домой ----------
 # Исходник: петля обломков → пульсар → белый → главный экран. Каждый 4-й кадр в нём — повтор предыдущего
 # (18 настоящих кадров/с): повторы убираем и возвращаем 24 кадра/с. До белого — интерполяция движения;
-# после белого кадр почти стоит, меняется только свет, — смешивание, в HOME_SLOW раз спокойнее.
-# Конец исходника чуть мельче главного экрана (0,985) — подгоняем и сводим к первому кадру rise.
+# после белого рука и сфера в исходнике стоят на 3–8 px не там, где на главном экране, поэтому из исходника берём
+# только свет (размытую яркость), а проявляем им настоящий первый кадр rise: сдвигаться нечему.
 HOME_WHITE = 57              # настоящий кадр (без повторов), где экран полностью белый
 HOME_SLOW = 1.3
-HOME_BLEND = 14              # кадров хвоста, сводимых к главному экрану
+HOME_BLEND = 16              # за сколько кадров до конца свет сходит на нет
 
 
 def build_home():
@@ -291,14 +295,16 @@ def build_home():
     fc = ("[0:v]%s,split[x][y];"
           "[x]trim=end_frame=%d,deblock=filter=strong:block=8,gradfun=1.6:16,"
           "minterpolate=fps=%d:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none,tpad=stop_mode=clone:stop=12,trim=end_frame=%d,setpts=N/%d/TB[p];"
-          "[y]trim=start_frame=%d,setpts=N*%f/18/TB,scale=%d:-2:flags=lanczos,crop=%d:%d:(iw-ow)/2+1:(ih-oh)/2-1,"
-          "minterpolate=fps=%d:mi_mode=blend:scd=none,tpad=stop_mode=clone:stop=48,trim=end_frame=%d,setpts=N/%d/TB[h];"
-          "[p][h]concat=n=2:v=1,setsar=1,setpts=N/%d/TB[v0];"
-          "[1:v]trim=end_frame=1,loop=loop=-1:size=1,setsar=1,setpts=N/%d/TB[r];"
-          "[v0][r]blend=all_expr='A+(B-A)*clip((N-%d)/%d,0,1)':shortest=1,trim=end_frame=%d[v];"
+          "[y]trim=start_frame=%d,setpts=N*%f/18/TB,scale=%d:%d,"
+          "minterpolate=fps=%d:mi_mode=blend:scd=none,tpad=stop_mode=clone:stop=48,trim=end_frame=%d,setpts=N/%d/TB,format=gbrp,gblur=sigma=44:steps=3[film];"
+          "[1:v]trim=end_frame=1,loop=loop=-1:size=1,setsar=1,setpts=N/%d/TB,format=gbrp,trim=end_frame=%d,split[r][r2];"
+          "[r2]gblur=sigma=44:steps=3[rb];"
+          "[film]setsar=1[f];[f][rb]blend=all_expr='255*(1-(1-clip((255-A)/max(255-B,1),0,1))*clip((%d-N)/%d,0,1))'[k];"      # во сколько раз кадр ещё ослеплён
+          "[k][r]blend=all_expr='255-(255-B)*A/255',format=yuv420p,setsar=1[h];"
+          "[p]format=yuv420p,setsar=1[p2];[p2][h]concat=n=2:v=1,setsar=1,setpts=N/%d/TB[v];"
           "[0:a]atrim=0:%.3f,afade=t=out:st=%.3f:d=1.2[a]"
-          % (keep, HOME_WHITE + 1, FPS, a, FPS, HOME_WHITE, HOME_SLOW, round(W / .985 / 2) * 2, W, H, FPS, n - a, FPS, FPS, FPS,
-             n - HOME_BLEND - 4, HOME_BLEND, n, n / FPS, n / FPS - 1.2))
+          % (keep, HOME_WHITE + 1, FPS, a, FPS, HOME_WHITE, HOME_SLOW, W, H, FPS, n - a, FPS, FPS, n - a,
+             n - a - 6, HOME_BLEND, FPS, n / FPS, n / FPS - 1.2))
     run(["ffmpeg", "-v", "error", "-y", "-i", src, "-i", os.path.join(OUT, "rise.mp4"), "-filter_complex", fc,
          "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "slow", "-crf", "20", "-pix_fmt", "yuv420p",
          "-g", "24", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out])
@@ -336,7 +342,7 @@ def build_throw(tmp):
         idx[i] = max(idx[i], idx[i - 1])  # монотонность
     print("throw: кадров на выходе", n_out, "последний исходный t=%.3f" % (idx[-1] / INTERP_FPS),
           file=sys.stderr)
-    src_end = ys[-1] + 0.1
+    src_end = ys[-1] + 0.3
     dec = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-i", src, "-t", str(src_end), "-vf",
          f"minterpolate=fps={INTERP_FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
@@ -346,28 +352,21 @@ def build_throw(tmp):
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
          "-r", str(FPS), "-i", "-", "-c:v", "ffv1", out], stdin=subprocess.PIPE)
     fsz = W * H * 3
-    want = iter(idx)
-    target = next(want)
-    n = 0
-    frame = None
-    done = False
-    while not done:
-        buf = dec.stdout.read(fsz)
-        if len(buf) < fsz:
-            break
-        frame = buf
-        while target == n:
-            enc.stdin.write(frame)
-            try:
-                target = next(want)
-            except StopIteration:
-                done = True
+    # каждый кадр на выходе — среднее нескольких промежуточных: чем быстрее идёт исходник, тем длиннее смаз
+    import numpy as np
+    spans = [max(1, int(round((idx[min(i + 1, n_out - 1)] - idx[max(0, min(i, n_out - 2))]) * SHUTTER)) if idx[min(i + 1, n_out - 1)] - k > 8 or i == n_out - 1 else 1)
+             for i, k in enumerate(idx)]
+    keep, n, last = {}, 0, None
+    for k, span in zip(idx, spans):
+        while n < k + span:
+            buf = dec.stdout.read(fsz)
+            if len(buf) < fsz:      # исходник кончился раньше
                 break
-        n += 1
-    if not done:  # исходник кончился раньше — дописываем последний кадр
-        enc.stdin.write(frame)
-        for _ in want:
-            enc.stdin.write(frame)
+            keep[n] = last = np.frombuffer(buf, np.uint8)
+            n += 1
+        part = [keep.get(q, last) for q in range(k, k + span)]
+        enc.stdin.write((sum(p.astype(np.uint16) for p in part) // len(part)).astype(np.uint8).tobytes())
+        keep = {q: v for q, v in keep.items() if q >= k}
     dec.stdout.close()
     dec.wait()
     enc.stdin.close()
@@ -377,9 +376,33 @@ def build_throw(tmp):
          "-c:v", "libwebp", "-quality", "85", os.path.join(OUT, "throw-last.webp")])
 
 
+# ---------- маска руки ----------
+def build_hand_mask():
+    """hand-mask.webp: прозрачно там, где на главном экране рука, — кнопки уходят за неё (styles.css, .hero__actions)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    im = Image.open(os.path.join(OUT, "hero.webp")).convert("RGB")
+    a = np.asarray(im.filter(ImageFilter.GaussianBlur(1.6)), float)
+    m = a[..., 0] > 46                                    # рука красно-рыжая, фон почти чёрный
+    m[:int(H * 0.485)] = False                            # выше — сфера
+    m[:, int(W * 0.8):] = False                           # правее — кресло
+    # связная область от середины ладони
+    seen, todo = np.zeros_like(m), [(int(H * 0.8), int(W * 0.5))]
+    while todo:
+        y, x = todo.pop()
+        if 0 <= y < H and 0 <= x < W and m[y, x] and not seen[y, x]:
+            seen[y, x] = True
+            todo += [(y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)]
+    hand = Image.fromarray((seen * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(1))
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+    out.putalpha(Image.eval(hand, lambda v: 255 - v))
+    out.save(os.path.join(OUT, "hand-mask.webp"), quality=60, alpha_quality=90)
+
+
 # ---------- обложки роликов ----------
 # Первый кадр каждого ролика: без обложки Android, пока ролик грузится, рисует серую заглушку с треугольником.
 def build_posters():
+    build_hand_mask()
     for name in [n for n, _ in SCENE_CLIPS] + ["debris-loop", "throw-edit"]:
         run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(OUT, name + ".webm"), "-frames:v", "1",
              "-c:v", "libwebp", "-quality", "82", os.path.join(OUT, name + ".webp")])

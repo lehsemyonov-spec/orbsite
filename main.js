@@ -753,8 +753,6 @@
     let ac = null, master = null, noiseBuf = null;
     const glassBuf = {}, glassBytes = {};      // crack, smash: { buf, from } — from: где в файле начинается удар
     const gains = new Map();      // <video> → GainNode (MediaElementSource — один раз на элемент)
-    const sources = new Map();    // <video> → MediaElementSourceNode
-    const taps = new Map();       // <video> → MediaStreamAudioDestinationNode (запись открытки)
     const fallback = new Set();   // видео без Web Audio: громкость через el.volume / el.muted
 
     function unlock() {           // вызывать в обработчике клика
@@ -789,7 +787,6 @@
             src.connect(g);
             g.connect(master);
             gains.set(el, g);
-            sources.set(el, src);
           } catch (e) { fallback.add(el); }
         } else fallback.add(el);
       }
@@ -859,20 +856,13 @@
         }).catch(() => {});
       }
     }
-    // поток звука видео для записи (видеооткрытка): берётся до общей громкости — не зависит от кнопки звука
-    function tap(el) {
-      const src = sources.get(el);
-      if (!ac || !src || !ac.createMediaStreamDestination) return null;
-      if (!taps.has(el)) { const d = ac.createMediaStreamDestination(); src.connect(d); taps.set(el, d); }
-      return taps.get(el).stream;
-    }
     function setOn(v) {
       on = v;
       try { localStorage.setItem(SOUND_KEY, v ? "on" : "off"); } catch (e) { /* не страшно */ }
       if (ac) ramp(master.gain, v ? 1 : 0, 0.25);
       fallback.forEach((el) => (el.muted = !v));
     }
-    return { get on() { return on; }, unlock, mediaVolume, noise, glass, preloadGlass, setOn, tap };
+    return { get on() { return on; }, unlock, mediaVolume, noise, glass, preloadGlass, setOn };
   })();
 
   // ---------- Сцены пунктов финального меню ----------
@@ -1260,14 +1250,14 @@
     // конструктор сферы поверх петли обломков
     function ensureBuilder(m) {
       if (!builder) builder = m.createBuilder({
-        video: debrisV, reduced: reduceMQ.matches, audio: () => sound.tap(debrisV), store: sphereStore,
+        video: debrisV, reduced: reduceMQ.matches, store: sphereStore,
         initial: () => { const l = { color: nextColor || "amber", form: nextForm || "sphere" }; nextColor = nextForm = null; return l; },
         onGallery: (current, pick, closed) => openDesigns({ current: current.color, form: current.form, pick, closed, text: "Нажми на сферу, чтобы примерить её на своё поздравление" }),
         fast: () => seen.has("sphere"), onReady: () => seen.add("sphere"),
         onSaved: updateMineLinks,
         onHome: homeFromSphere,
-        // у ролика есть звук — тихий эмбиент петли; в конструкторе он и так играет
-        onFilm: (on, mode) => { if (on || mode === "view") sound.mediaVolume(debrisV, on ? 1 : 0, 0.6); },
+        // открыт ролик — космос замолкает, закрыли — возвращается (в «Ваша сфера» он и так молчит)
+        onFilm: (on, mode) => { sound.mediaVolume(debrisV, on || mode === "view" ? 0 : 1, on ? 0.25 : 0.6); },
         onNew: newFromMine,
         audioContext: () => sound.unlock(),
         soundOn: () => sound.on,

@@ -49,7 +49,7 @@ const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.inn
 // fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
 // onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Ваша сфера»;
 // audioContext() — общий AudioContext страницы (голос и музыка ролика); soundOn() — включён ли звук на сайте.
-export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift, audioContext, soundOn }) {
+export function createBuilder({ video, reduced, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift, audioContext, soundOn }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -883,16 +883,12 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     const st = cardStage(document.createElement("canvas"), img);
     if (!st) return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." }));
     const cv = st.renderer.domElement, kind = cardBg, key = cardKey(), look = { color, form, figure };
-    // видео холста + эмбиент петли обломков
-    const tracks = [...cv.captureStream(30).getVideoTracks()];
-    const a = audio && audio();
-    const ac = audioContext();
-    if (ac && ac.createMediaStreamDestination) {           // эмбиент, музыка и голос сводятся в одну дорожку
-      const out = st.mix = ac.createMediaStreamDestination(), bed = ac.createGain();
-      bed.gain.value = voice ? 0.22 : 0.5; bed.connect(out);
-      if (a) ac.createMediaStreamSource(a).connect(bed);
-      tracks.push(...out.stream.getAudioTracks());
-    } else if (a) tracks.push(...a.getAudioTracks());
+    // видео холста + музыка и голос одной дорожкой; звука космоса в открытке нет, как и в просмотре
+    const tracks = [...cv.captureStream(30).getVideoTracks()], ac = audioContext();
+    if (ac && ac.createMediaStreamDestination) {
+      st.mix = ac.createMediaStreamDestination();
+      tracks.push(...st.mix.stream.getAudioTracks());
+    }
     let mr;
     try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: Math.min(9e6, (24e6 * 8) / st.len), audioBitsPerSecond: 160000 }); }
     catch (e) { st.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
@@ -938,6 +934,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     if (!gl || rec || busy || level !== 3 || film.open) return;
     const job = ++filmJob;
     film.showModal();
+    hush(true);
     filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
     let img = null;
     try { img = await loadWall(); } catch (e) { if (job === filmJob) filmLoad.textContent = e.userText || "Ролик не открылся"; return; }
@@ -948,9 +945,11 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     $("#filmBox").replaceChildren(cv);
     rec = Object.assign(st, { show: true, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
     filmLoad.hidden = true;
-    if (onFilm) onFilm(true);
   }
-  function endFilm() { filmJob++; if (!rec || !rec.show) return; stopRec(); $("#filmBox").replaceChildren(); vel = 0.12; if (onFilm) onFilm(false, mode); }
+  // пока открыт ролик, звук сцены молчит: слышен только сам ролик
+  let hushed = false;
+  function hush(on) { if (on === hushed) return; hushed = on; if (onFilm) onFilm(on, mode); }
+  function endFilm() { filmJob++; hush(false); if (!rec || !rec.show) return; stopRec(); $("#filmBox").replaceChildren(); vel = 0.12; }
   film.addEventListener("close", endFilm);
   film.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
   film.addEventListener("click", (e) => { if (e.target === film) film.close(); });          // нажатие мимо ролика

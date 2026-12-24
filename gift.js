@@ -140,7 +140,7 @@ export function createGift({ reduced, prepare, onCancel, onNew, onLook }) {
     linkCopy.hidden = framed;
     linkShare.hidden = framed || !(navigator.share && window.matchMedia("(pointer: coarse)").matches);
     linkNote.textContent = framed ? "Это предпросмотр сайта. Отправить ссылку можно будет, когда сайт переедет на свой адрес."
-      : chosen.mediaKind ? "Фото и видео в ссылку не помещаются: сфера придёт без них." : "";
+      : chosen.mediaKind || chosen.voiceBlob ? "Фото, видео и голос в ссылку не помещаются: сфера придёт без них. Они есть в видеооткрытке." : "";
     openBox(linkBox, framed ? $("#giftLinkLook") : linkCopy);
   });
   linkCopy.addEventListener("click", async () => { linkNote.textContent = await copy(await makeLink(), linkBox) ? "Ссылка скопирована. Отправь её в любой мессенджер" : "Не получилось скопировать"; });
@@ -148,7 +148,7 @@ export function createGift({ reduced, prepare, onCancel, onNew, onLook }) {
     try { await navigator.share({ title: SUBJECT, text: chosen.name ? `${chosen.name}, это тебе` : SUBJECT, url: await makeLink() }); }
     catch (e) { if (!e || e.name !== "AbortError") linkNote.textContent = "Поделиться не вышло. Скопируй ссылку"; }
   });
-  $("#giftLinkLook").addEventListener("click", () => onLook({ ...chosen, ...gift() }));
+  $("#giftLinkLook").addEventListener("click", () => onLook(gift()));
   $("#giftLinkEdit").addEventListener("click", closeDone);
   function openBox(box, focus) {
     form.inert = true;

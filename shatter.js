@@ -3,7 +3,9 @@
 //   • стекло — объёмные куски с толщиной: сквозь них видно экран (преломление), на гранях — отражения;
 //   • снег — аналоговый: зерно вытянуто вдоль строк, гул, срывы строк; город проступает сквозь него.
 const MARGIN = 14;                                 // px: холст шире экрана на запас под тряску (.scene__stage)
-export const CRACK = 0.13, BURST = 0.34, GONE = 2.0;    // с от удара: трещины дошли до краёв; куски полетели; стекла больше нет
+export const CRACK = 0.62, BURST = 1.0, GONE = 2.66;    // с от удара: паутина дошла до краёв; куски полетели; стекла больше нет
+export const TICKS = [0, 0.20, 0.42];              // с: паутина растёт рывками, как у настоящего стекла (докуда — WEB)
+const WEB = [0.30, 0.66, 1.1];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const smooth = (x) => { const t = clamp(x); return t * t * (3 - 2 * t); };
@@ -157,7 +159,7 @@ void main() {
     // линия скола: тёмная щель и светлая грань рядом
     float ln = vI.y * (1.0 - smoothstep(0.35, 0.35 + max(wpx, 0.8), e)), hi = vI.y * smoothstep(0.4, 1.2, e) * (1.0 - smoothstep(1.2, chip + 0.6, e));
     float lit = 0.35 + 0.65 * h(floor(vE.y / 11.0), vS * 700.0, 2.0);
-    col = mix(col, vec3(0.05, 0.075, 0.08) + 0.3 * T * T, ln * mix(0.62, 0.35, fly));
+    col = mix(col, vec3(0.05, 0.075, 0.08) + 0.3 * T * T, ln * mix(0.62 + 0.24 * uWhite, 0.35, fly));
     col += hi * lit * vec3(0.52, 0.68, 0.70) * (0.35 + 0.65 * fly + uGlow) + hi * R * 0.35;
     col -= hi * (1.0 - lit) * uWhite * 0.35;                                            // на белом скол виден тенью
     al = mix(1.0, 0.62 + 0.38 * max(F, max(ln, hi)), fly);
@@ -283,6 +285,8 @@ function mesh(W, H, P) {
   return { glass: new Float32Array(d), dust: new Float32Array(dust), far };
 }
 
+// докуда дошли трещины: каждый рывок быстрый, потом стекло «держится»
+const web = (t) => TICKS.reduce((r, at, i) => r + (WEB[i] - (WEB[i - 1] || 0)) * (1 - Math.pow(1 - clamp((t - at) / 0.13), 3)), 0);
 export function createShatter(canvas) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: true, powerPreference: "high-performance" });
   if (!gl) return null;
@@ -329,9 +333,9 @@ export function createShatter(canvas) {
     const sig = clamp(Math.max(catches * (0.75 + 0.25 * Math.sin(t * 61)), smooth((k - 0.42) / 0.56)));
     const roll = sg > 0 ? Math.max(0, 1 - sg / 0.66) : 0, rollY = roll > 0 ? (roll * roll * 2.6) % 1 : 0;
     // экран гаснет с двумя дрожащими всполохами
-    const off = clamp(1 - (t - CRACK * 0.6) / 0.42), white = t < CRACK * 0.6 ? 1 : off * off * (0.82 + 0.18 * Math.sin(t * 95));
+    const off = clamp(1 - (t - BURST + 0.10) / 0.42), white = t < BURST - 0.10 ? 1 : off * off * (0.82 + 0.18 * Math.sin(t * 95));
     // снег разгорается, когда стекло уже летит: на тёмном экране видно каждый кусок
-    const on = 0.10 + 0.24 * smooth((t - 0.25) / 0.5) + 0.66 * smooth((t - 1.0) / 0.55), live = t < GONE, B = Math.max(0, t - BURST);
+    const on = 0.10 + 0.24 * smooth((t - BURST + 0.09) / 0.5) + 0.66 * smooth((t - BURST - 0.66) / 0.55), live = t < GONE, B = Math.max(0, t - BURST);
     // лёгкое замедление в полёте, чтобы стекло успели разглядеть
     const b = B < 0.16 ? B : 0.16 + (B - 0.16) * 0.62 + Math.pow(Math.max(0, B - 0.5), 2) * 0.55;
     const base = { uRes: [canvas.width, canvas.height], uView: [W, H], uPx: S.px, uT: t, uHit: [P.x, P.y], uWhite: white, uD: Math.max(W, H) * 0.95, uB: b, uG: 2100 * Math.max(0.8, H / 900) };
@@ -356,7 +360,7 @@ export function createShatter(canvas) {
     if (!live) return;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const fade = 1 - smooth((t - GONE + 0.3) / 0.3);
-    use(glP, { ...base, uFade: fade, uFlash: Math.exp(-B * 2.2) * 1.5, uGlow: 1.2 * (1 - white) * Math.exp(-B * 3), uCrackR: t <= 0 ? -1 : S.far * 1.1 * Math.pow(clamp(t / CRACK), 0.7) });
+    use(glP, { ...base, uFade: fade, uFlash: Math.exp(-B * 2.2) * 1.5, uGlow: 1.2 * (1 - white) * Math.exp(-B * 3), uCrackR: t <= 0 ? -1 : S.far * web(t) });
     gl.uniform1i(glP.u.tv, 0);
     gl.bindVertexArray(glassB.vao); gl.drawArrays(gl.TRIANGLES, 0, glassB.n);
     use(duP, { ...base, uFade: fade });

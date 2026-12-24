@@ -850,7 +850,8 @@
       node.onended = () => node.disconnect();
     }
     // burstAt — через сколько секунд после трещины куски разлетаются (звон синхронен с полётом)
-    function glass(burstAt = 0) {
+    // ticks — когда паутина трещин делает рывок: ещё по щелчку
+    function glass(burstAt = 0, ticks = []) {
       if (!ac) return;
       const t0c = ac.currentTime;
       const t = t0c + burstAt;
@@ -863,17 +864,21 @@
       }
       if (!GLASS_SYNTH) return;
       // синтез. Трещина: короткий сухой щелчок в момент удара
+      const click = (t0c, k) => {
       const c = ac.createBufferSource();
       c.buffer = getNoiseBuf();
       const bp = ac.createBiquadFilter();
       bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 0.8;
       const cg = ac.createGain();
       cg.gain.setValueAtTime(0.0001, t0c);
-      cg.gain.exponentialRampToValueAtTime(0.9, t0c + 0.002);
+      cg.gain.exponentialRampToValueAtTime(0.9 * k, t0c + 0.002);
       cg.gain.exponentialRampToValueAtTime(0.0001, t0c + 0.09);
       c.connect(bp); bp.connect(cg); cg.connect(master);
       c.onended = () => { c.disconnect(); bp.disconnect(); cg.disconnect(); };
       c.start(t0c, rnd(0, 1.5)); c.stop(t0c + 0.12);
+      };
+      click(t0c, 1);
+      ticks.forEach((q, i) => click(t0c + q, 0.55 + 0.12 * i));
       // разлёт: хлёсткий удар высокого шума + несколько звенящих осколков с быстрым затуханием
       const n = ac.createBufferSource();
       n.buffer = getNoiseBuf();
@@ -1268,7 +1273,8 @@
   }
 
   // ---- «Создать сферу»: НЛО стреляет в камеру → экран зрителя разбивается → белый шум → город ----
-  const NOISE_HOLD = 2.0;   // с: сколько держится белый шум от удара
+  const NOISE_HOLD = 2.7;   // с от первой трещины: паутина, разлёт стекла и белый шум
+  const CRACK_AT = 0.5;     // с после того, как белый залил экран: пошли трещины
   const NOISE_FADE = 2.2;   // с: шум постепенно редеет, бледнеет и проявляет город
   const UFO_X = 0.37;       // где по ширине кадра НЛО и его ствол (доля кадра)
   const GUN = { x: 0.42, y: 0.56 };   // куда пришёл выстрел: у ствола НЛО (доли кадра ролика)
@@ -1317,6 +1323,7 @@
         // у ролика есть звук — тихий эмбиент петли; в конструкторе он и так играет
         onFilm: (on, mode) => { if (on || mode === "view") sound.mediaVolume(debrisV, on ? 1 : 0, 0.6); },
         onNew: newFromMine,
+        audioContext: () => sound.unlock(),
         onGift: (id) => giftOf(id, id),
         onDeleted: () => { updateMineLinks(); openShelf(); },
       });
@@ -1632,6 +1639,11 @@
       if (!glass) return;
       glass.prepare(ufoV, focusOf(ufoV), shotPoint(ufoV));
       prepared = true;
+      const my = run, wait = () => {                        // ролик ещё белый, а стекло уже трескается
+        if (run !== my || !prepared) return;
+        if (ufoV.currentTime >= WHITE_FROM + CRACK_AT) { ufoV.pause(); onUfoEnd(); } else requestAnimationFrame(wait);
+      };
+      wait();
     }
     // точка удара на экране: ствол НЛО с учётом кадрирования (cover + object-position, в т.ч. панорамы)
     function shotPoint(v) {
@@ -1663,11 +1675,11 @@
       if (!prepared) glass.prepare(ufoV, focusOf(ufoV), shotPoint(ufoV));
       prepared = false;
       glass.start(cityV, focusOf(cityV), NOISE_HOLD, NOISE_FADE);
-      tvSound = sound.noise(0.22, 0.25);                    // шум появляется, когда экран гаснет
-      sound.glass(0.34);                                    // BURST в shatter.js: куски полетели
+      sound.glass(1.0, [0.20, 0.42]);                       // BURST и TICKS в shatter.js
       gsap.set(ufoV, { opacity: 0 });
-      gsap.fromTo(sceneStage, { x: 0, y: 0 }, { keyframes: shakeKeys(10, 0.24, 6), ease: "none" });
+      [[0, 7, 0.16], [0.20, 5, 0.12], [0.42, 6, 0.14], [1.0, 13, 0.34]].forEach(([at, amp, dur]) => gsap.fromTo(sceneStage, { x: 0, y: 0 }, { keyframes: shakeKeys(amp, dur, 6), ease: "none", delay: at, immediateRender: false }));
       tl = gsap.timeline()
+        .add(() => { if (run === my) tvSound = sound.noise(0.22, 0.25); }, 0.9)      // шум появляется, когда стекло разлетается и экран гаснет
         .add(() => { cityOn(); gsap.set(cityV, { opacity: 1 }); }, NOISE_HOLD - 0.5)
         // сигнал ловится сам (shatter.js); звук города приходит вместе с ним
         .add(() => { if (tvSound) tvSound.fade(0, NOISE_FADE, true); sound.mediaVolume(cityV, 1, NOISE_FADE * 0.8); }, NOISE_HOLD)

@@ -6,6 +6,11 @@ export const FIGURES = [
   { id: "cat", name: "Кот", src: "assets/figures/cat.webp" },
   { id: "house", name: "Домик", src: "assets/figures/house.webp" },
   { id: "bird", name: "Снегирь", src: "assets/figures/bird.webp" },
+  { id: "snowman", name: "Снеговик", src: "assets/figures/snowman.webp" },      // эти пять рисует tools/build-figures.cjs
+  { id: "deer", name: "Олень", src: "assets/figures/deer.webp" },
+  { id: "bear", name: "Мишка", src: "assets/figures/bear.webp" },
+  { id: "bell", name: "Колокол", src: "assets/figures/bell.webp" },
+  { id: "rocket", name: "Ракета", src: "assets/figures/rocket.webp" },
   { id: "none", name: "Без неё", icon: '<path d="M6 12h12"/>' },
 ];
 export const figureOf = (id) => FIGURES.find((f) => f.id === id) || FIGURES[0];

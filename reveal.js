@@ -44,6 +44,7 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
     $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : "Тебе прислали подарок";
     hint.textContent = HINT[0];
     $("#revealT2").textContent = d.from ? `С теплом, ${d.from}` : "Тепло дошло";
+    $("#revealPeek").hidden = !preview;
     letter.textContent = d.letter || "";
     letter.hidden = !d.letter;
     keep.textContent = preview ? "Вернуться к письму" : "Поставить на мою полку";

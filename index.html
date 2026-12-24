@@ -130,7 +130,7 @@
           <h3>Что внутри</h3>
           <dl class="about__sides">
             <div><dt>Слова</dt><dd>Имя того, кому сфера, и&nbsp;то, что хочется ему сказать.</dd></div>
-            <div><dt>Воспоминание</dt><dd>Фотография или короткое видео, если захочешь добавить.</dd></div>
+            <div><dt>Воспоминание</dt><dd>Фотография, короткое видео или поздравление твоим голосом, если захочешь добавить.</dd></div>
             <div><dt>Баран</dt><dd>Знак 2027&nbsp;года: упрямый, тёплый и&nbsp;домашний.</dd></div>
           </dl>
         </div>
@@ -138,13 +138,13 @@
           <h3>Как это устроено</h3>
           <div>
             <p>Ты пишешь имя и&nbsp;слова, добавляешь снимок. Сфера собирается из&nbsp;осколков в&nbsp;космосе и&nbsp;загорается от&nbsp;света пульсара. Остаётся выбрать форму, цвет и&nbsp;фон: тепло может стать сердцем, звездой, ёлочкой или барашком.</p>
-            <p>Готовую можно поставить на&nbsp;полку, скачать видеооткрыткой на&nbsp;десять секунд или отправить вместе с&nbsp;письмом. А&nbsp;можно подарить ссылкой: человек получит сферу во&nbsp;льду и&nbsp;сам её&nbsp;разобьёт.</p>
+            <p>Готовую можно поставить на&nbsp;полку, скачать видеооткрыткой или отправить вместе с&nbsp;письмом. А&nbsp;можно подарить ссылкой: человек получит сферу во&nbsp;льду и&nbsp;сам её&nbsp;разобьёт.</p>
           </div>
         </div>
         <div class="about__row">
           <h3>Личное остаётся личным</h3>
           <div>
-            <p>Имена, слова и&nbsp;фотографии хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим. Ник и&nbsp;пароль тоже остаются здесь: они нужны, чтобы у&nbsp;каждого на&nbsp;этом устройстве была своя полка. Подарок по&nbsp;ссылке хранится в&nbsp;самой ссылке: его увидит тот, кому ты&nbsp;её&nbsp;отправишь.</p>
+            <p>Имена, слова, фотографии и&nbsp;голос хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим. Ник и&nbsp;пароль тоже остаются здесь: они нужны, чтобы у&nbsp;каждого на&nbsp;этом устройстве была своя полка. Подарок по&nbsp;ссылке хранится в&nbsp;самой ссылке: его увидит тот, кому ты&nbsp;её&nbsp;отправишь.</p>
             <p>Поэтому на&nbsp;другом устройстве полка будет пустой, а&nbsp;очистка данных сайта её опустошит. Дорогие сферы лучше сразу сохранять открыткой.</p>
           </div>
         </div>
@@ -285,6 +285,15 @@
               <span class="builder__drop-hint">Фото: JPG, PNG, WebP, HEIC — до 15 МБ<br>Видео: MP4, MOV, WebM — до 60 с</span>
             </label>
             <div class="builder__preview" id="bPreview" hidden></div>
+            <div class="voice" id="bVoice" data-state="empty">
+              <button class="btn btn--ghost btn--sm" type="button" id="vRec">Записать голос</button>
+              <label class="voice__file"><input type="file" id="vFile" accept="audio/*,.m4a,.mp3,.ogg,.wav,.webm"><span>или выбрать запись</span></label>
+              <span class="voice__label" id="vLabel" role="status"></span>
+              <button class="voice__link" type="button" id="vPlay">Послушать</button>
+              <button class="voice__link" type="button" id="vDel">Удалить</button>
+              <i class="voice__bar" id="vBar"></i>
+              <p class="builder__error" id="vErr" role="alert" hidden></p>
+            </div>
             <p class="builder__error" id="bError" role="alert" hidden></p>
           </fieldset>
           <div class="builder__nav" id="bNav">
@@ -358,6 +367,7 @@
       <div class="reveal" id="reveal" hidden>
         <button class="reveal__hit" id="revealHit" type="button" aria-label="Разбить лёд"></button>
         <div class="reveal__copy" id="revealCold">
+          <p class="reveal__peek" id="revealPeek" hidden>Предпросмотр: так подарок откроется у получателя</p>
           <p class="reveal__from" id="revealFrom"></p>
           <h2 class="reveal__title" id="revealT"></h2>
           <p class="reveal__hint" id="revealHint" role="status"></p>

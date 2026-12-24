@@ -45,6 +45,9 @@
 восстановления. Фото и видео тогда хранятся на сервере: обещание «остаётся только на твоём устройстве» (форма,
 «О нас») для вошедших нужно переписать.
 
+Фоны «Окно» и «Космос» убраны из выбора (`gone` в `walls.js`). Ждём новые: космос + уют + праздник (id: `porthole`, `moon`,
+`station`, `sleigh`, `planetarium`) — запросы ниже, в разделе промтов.
+
 Фоны и фигурки получены и добавлены (11 картинок, кот, домик, снегирь). Не сгенерирован только `street`.
 
 ## Платные мелочи — предложение, ждёт решения
@@ -161,6 +164,22 @@ The background is pure flat black #000000 with no gradient, no stars and no vign
 
 Elegant, festive, premium, clean lines readable at a small size. No text, no zodiac symbols, no frame, no body, no realistic fur.
 ```
+
+### Фоны «космос, уют и праздник»
+
+```
+Create a landscape background image for a festive New Year video postcard, 16:9 composition, 1536x1024.
+Scene: [СЦЕНА].
+A large glowing crystal ball will be added later exactly in the center by code. Keep the central area, about half of the image width and 80% of its height, simple and softly blurred: one even, rich, medium-dark color with no objects and no bright highlights. All interesting details stay near the left and right edges and at the bottom, sharp and colorful.
+Light and mood: cozy space fairy tale, New Year magic, saturated deep blues and violets with warm amber lights, photorealistic, cinematic, premium holiday card.
+No text, no numbers, no logos, no people, no hands, no glass balls or planets in the center.
+```
+
+- `porthole` — inside a cozy spaceship cabin, warm knitted blankets, a mug of cocoa and a tiny decorated Christmas tree at the left and right edges, brass porthole frames with colorful nebulae behind them, a soft deep-indigo wall in the center
+- `moon` — the surface of the Moon as a snowy field, small igloo-like houses with glowing windows and garlands at both edges, a decorated Christmas tree on the right, the Earth small in the upper left corner, a smooth deep-blue starry sky in the center
+- `station` — a little orbital station dressed for New Year, string lights and fir garlands along the metal frames at both edges, wrapped gifts floating weightlessly near the bottom corners, a violet-pink nebula softly blurred in the center
+- `sleigh` — a snowy hill at the bottom with a wooden sleigh full of gifts on the right and fir trees with golden lights on the left, a huge glittering Milky Way arching along the top edge, a smooth deep teal-to-violet sky in the center
+- `planetarium` — a cozy attic room with a slanted glass roof, a brass telescope with a red ribbon on the left, an armchair, books and candles on the right, a Christmas garland along the bottom, a soft dark-blue starry sky through the glass in the center
 
 ### 4а. Другие фигурки (`assets/figures/`)
 

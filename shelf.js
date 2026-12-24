@@ -74,6 +74,7 @@ export function makeLamps(canvas, reduced) {
       l.halo.material.color.set("#ff8a2e").applyMatrix3(m); l.wood.material.color.set("#ffa04a").applyMatrix3(m);
     },
     layout(W, H, places) {
+      ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, 3800 / H));      // длинная галерея на телефоне: холст не больше допустимого
       ren.setSize(W, H, false);
       cam.right = W; cam.bottom = -H; cam.updateProjectionMatrix();
       lamps.forEach((l, i) => {

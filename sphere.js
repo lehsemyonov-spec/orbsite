@@ -14,6 +14,7 @@ import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { makeIce } from "./ice.js";
+import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
 import { createNight } from "./night.js";
 import { saveFile } from "./save.js";
 
@@ -45,8 +46,9 @@ const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.inn
 
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
 // fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
-// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Ваша сфера».
-export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift }) {
+// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Ваша сфера»;
+// audioContext() — общий AudioContext страницы (для голоса).
+export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift, audioContext }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -72,6 +74,20 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
 
   const lite = isNarrow();        // телефон: меньше осколков, стекло без преломления
   let step = 1, media = null, mediaJob = 0, running = false;
+  // голос: voice — открытая запись, speak — она сейчас звучит (огонь дышит в такт)
+  let voice = null, speak = null;
+  const voiceField = createVoiceField({ context: audioContext, onChange: (v) => { voice = v; cards = {}; card = null; updateNext(); }, onBusy: (on) => { talking = on; updateNext(); } });
+  let talking = false;
+  function hushVoice() { if (speak) { const s = speak; speak = null; s.stop(); } }
+  function startVoice(outs, delay = 0.4) {
+    hushVoice();
+    if (!voice) return;
+    const me = { t0: performance.now() + delay * 1000, stop() { clearTimeout(this.timer); if (this.end) this.end(); } };
+    me.timer = setTimeout(() => { if (speak === me) me.end = playVoice(voice, audioContext(), outs()); }, delay * 1000);
+    speak = me;
+  }
+  // длина открытки: 10 с или пока не договорит голос
+  const cardLen = () => Math.max(CARD.len, voice ? voice.dur + 1.6 : 0);
 
   // ---------- Three.js ----------
   let renderer = null;
@@ -388,7 +404,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     if (!gl) return;
     if (tintTw) tintTw.kill();
     const cur = shell.material.uniforms.uTint.value, a = cur.clone().elements.slice(), b = tintMatrix(color).elements;
-    const su = shell.material.uniforms, y0 = [...su.uStyle.value.toArray(), ...su.uMore.value.toArray()], y1 = styleOf(color);
+    const su = shell.material.uniforms, y0 = [...su.uStyle.value.toArray(), ...su.uMore.value.toArray(), ...su.uDeep.value.toArray()], y1 = styleOf(color);
     const sn = snow.material.uniforms.uCol.value, s0 = sn.toArray(), s1 = COLORS[color].snow, st = { k: 0 };
     const apply = () => {
       for (let i = 0; i < 9; i++) cur.elements[i] = a[i] + (b[i] - a[i]) * st.k;
@@ -631,15 +647,15 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     let rt = 0, fl = 0;
     if (rec && rec.t0) {
       rt = (now - rec.t0) / 1000;
-      const p = Math.min(1, rt / CARD.turn);
+      const LEN = rec.len, flashAt = LEN - (CARD.len - CARD.flash), p = Math.min(1, rt / (LEN - (CARD.len - CARD.turn)));
       // у каждой стороны задерживаемся, потом поворачиваем к следующей
       const n = sides, x = Math.min(p * n, n - 1e-6), u = x % 1;
       spin = rec.spin0 + (Math.PI * 2 * (p >= 1 ? n : Math.floor(x) + 0.08 * u + 0.92 * smooth((u - 0.5) / 0.5))) / n;
       tilt = 0.07 * Math.sin(rt * 0.8);
-      fl = rt < CARD.flash ? 0 : rt < CARD.flash + 0.45 ? smooth((rt - CARD.flash) / 0.45) : 1 - smooth((rt - CARD.flash - 0.45) / (CARD.len - CARD.flash - 0.45));
+      fl = rt < flashAt ? 0 : rt < flashAt + 0.45 ? smooth((rt - flashAt) / 0.45) : 1 - smooth((rt - flashAt - 0.45) / (LEN - flashAt - 0.45));
       if (lite) halo.material.opacity += fl * 0.9;
       shell.material.uniforms.uFlash.value = fl * 1.6;
-      rec.onProgress(Math.min(1, rt / CARD.len));
+      rec.onProgress(Math.min(1, rt / LEN));
     }
     halo.scale.setScalar(3.6 * (1 + fl * 0.7));
     // готовая сфера медленно вращается; её можно крутить мышью или пальцем
@@ -662,9 +678,10 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     body.rotation.y = spin * turn.k;
     // хрусталь, снег и стороны
     const fT = facing(textPlane), fM = facing(mediaPlane), fR = ram.material.uniforms.uMap.value ? facing(ram) : 0;
+    const talk = speak ? loud(voice, (now - speak.t0) / 1000) : 0;      // огонь вспыхивает в такт словам
     const calm = Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
     const su = shell.material.uniforms;
-    su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = glass.warm; su.uCalm.value = calm; su.uBoost.value = fl * 1.5;
+    su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = glass.warm; su.uCalm.value = calm; su.uBoost.value = fl * 1.5 + talk * 0.75;
     shell.visible = glass.k > 0.002;
     if (parts) parts.visible = shell.visible;
     if (ice) ice.step(dt, t);
@@ -703,9 +720,9 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       halo.visible = true;
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
-      if (rec.show) { if (!rec.t0 || rt >= CARD.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
-      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); } }
-      else if (rt >= CARD.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
+      if (rec.show) { if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startVoice(() => [audioContext().destination]); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
+      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startVoice(() => [rec.mix]); } }
+      else if (rt >= rec.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
   }
 
@@ -821,7 +838,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     const { bg, wall } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4);
     // оборот начинается с лицевой стороны (текст к зрителю)
     spin = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; drag = null;
-    return { t0: 0, warm: 0, renderer: r2, camera: cam, bg, wall, glow: g2, spin0: spin,
+    return { t0: 0, warm: 0, len: cardLen(), renderer: r2, camera: cam, bg, wall, glow: g2, spin0: spin,
       dispose() { g2.dispose(); if (wall) wall.dispose(); else if (bg.dispose) bg.dispose(); r2.dispose(); } };
   }
   function makePostcard(onProgress, img) {
@@ -835,7 +852,12 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     // видео холста + эмбиент петли обломков
     const tracks = [...cv.captureStream(30).getVideoTracks()];
     const a = audio && audio();
-    if (a) tracks.push(...a.getAudioTracks());
+    if (voice) {                                           // голос поверх притихшего эмбиента
+      const ac = audioContext(), out = st.mix = ac.createMediaStreamDestination(), bed = ac.createGain();
+      bed.gain.value = 0.28; bed.connect(out);
+      if (a) ac.createMediaStreamSource(a).connect(bed);
+      tracks.push(...out.stream.getAudioTracks());
+    } else if (a) tracks.push(...a.getAudioTracks());
     let mr;
     try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }); }
     catch (e) { st.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
@@ -846,6 +868,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     mr.onstop = () => {
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
       st.dispose();
+      hushVoice();
       const cancelled = !rec || rec.cancelled, away = rec && rec.away;
       rec = null;
       if (cancelled) return reject(Object.assign(new Error("cancelled"), away ? { userText: "Запись прервалась: страница была свёрнута. Запусти ещё раз и не уходи с неё 10 секунд." } : {}));
@@ -864,7 +887,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   document.addEventListener("visibilitychange", () => { if (document.hidden && rec && !rec.show && !rec.stopping) { rec.away = true; stopRec(true); } });
   function stopRec(cancel) {
     if (!rec) return;
-    if (rec.show) { rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; return; }
+    if (rec.show) { hushVoice(); rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; return; }
     if (cancel) rec.cancelled = true;
     if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
     rec.stopping = true;
@@ -927,7 +950,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   canvas.addEventListener("pointercancel", endDrag);
 
   // ---------- форма ----------
-  const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media);
+  const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media || !!voice);
   function showStep(n, focus = true) {
     step = n;
     steps.forEach((el) => { el.hidden = +el.dataset.step !== Math.min(n, 3); });
@@ -957,14 +980,15 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     }
   }
   let busy = false;
-  function updateNext() { nextBtn.disabled = busy || !valid(); addBtn.disabled = busy; backBtn.disabled = skipBtn.disabled = busy; }
+  function updateNext() { nextBtn.disabled = busy || talking || !valid(); addBtn.disabled = busy; backBtn.disabled = skipBtn.disabled = busy || talking; }
   nameIn.addEventListener("input", updateNext);
   textIn.addEventListener("input", () => { countEl.textContent = `${textIn.value.length} / 300`; updateNext(); });
   panel.addEventListener("submit", (e) => { e.preventDefault(); go(+1); });
   backBtn.addEventListener("click", () => go(-1));
-  skipBtn.addEventListener("click", () => { clearMedia(); go(+1, true); });
+  skipBtn.addEventListener("click", () => { clearMedia(); voiceField.reset(); voice = null; go(+1, true); });
 
   async function go(dir, skipMedia) {
+    voiceField.quiet();
     if (busy || !running || rec) return;
     if (dir < 0) { cards = {}; card = null; }                    // ушли с готовой сферы — открытку соберём заново
     if (dir > 0 && !skipMedia && !valid()) return;
@@ -991,7 +1015,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       await store.put({
         id, createdAt, color, form, figure, bg: cardBg,
         name: nameIn.value.trim(), text: textIn.value.trim(),
-        mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null,
+        mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null, voiceBlob: voice ? voice.blob : null,
         card,                                      // если открытку уже записали; иначе запишется с полки
       });
     } catch (e) { showError("Не получилось сохранить: в браузере нет места или он закрыт для записи. Скачай открытку."); return; }
@@ -1170,6 +1194,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     busy = false;
     nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
     clearMedia();
+    hushVoice(); voiceField.reset(); voice = null; talking = false;
     if (gl) {
       [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
       gsap.killTweensOf([dust, glass, op, shell.material.uniforms.uFlash, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
@@ -1263,6 +1288,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       try { media = data.mediaKind === "video" ? await loadVideo(data.mediaBlob) : await loadImage(data.mediaBlob); }
       catch (e) { media = null; }
     }
+    if (data.voiceBlob && !frozen) { try { voice = await openVoice(data.voiceBlob, audioContext()); } catch (e) { voice = null; } }
     if (!running || mode !== "view") return;
     root.hidden = false;
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });

@@ -6,7 +6,8 @@ import { SHAPES, shapeOf, surface, table } from "./shapes.js";
 
 // ---------- дизайны сферы ----------
 // Всё тёплое в сфере считается янтарным и переводится в цвет дизайна матрицей tint (строки — R, G, B).
-// style — доли особых рисунков внутри: радуга, северное сияние, звёздная ночь, галактика, ёлка, перламутр (см. fire).
+// style — доли особых рисунков внутри: радуга, северное сияние, звёздная ночь, галактика, ёлка,
+// перламутр, чёрная дыра, прибой, электро, вихрь (см. fire).
 // trial — пробный дизайн.
 export const COLORS = {
   amber: { name: "Янтарная", about: "Живой огонь", tint: [1, 0, 0, 0, 1, 0, 0, 0, 1], snow: [1.9, 1.25, 0.5] },
@@ -18,11 +19,15 @@ export const COLORS = {
   galaxy: { name: "Галактика", about: "Звёздный вихрь, который кружится", trial: true, style: [0, 0, 0, 1], tint: [0.75, 0.25, 0.1, 0.3, 0.5, 0.1, 0.75, 0.3, 0.3], snow: [1.7, 1.4, 1.8] },
   tree: { name: "Ёлка", about: "Огни на ветках мигают вразнобой", trial: true, style: [0, 0, 0, 0, 1], tint: [0.5, 0.3, 0.1, 0.55, 0.5, 0, 0.1, 0.2, 0.4], snow: [1.8, 1.7, 1.5] },
   pearl: { name: "Перламутр", about: "Мягкий отлив морской раковины", trial: true, style: [0, 0, 0, 0, 0, 1], tint: [0.85, 0.3, 0.1, 0.6, 0.5, 0.2, 0.75, 0.5, 0.3], snow: [1.8, 1.6, 1.7] },
+  hole: { name: "Чёрная дыра", about: "Свет кружится и не может вырваться", trial: true, style: [0, 0, 0, 0, 0, 0, 1], tint: [0.8, 0.2, 0.1, 0.55, 0.45, 0.1, 0.3, 0.4, 0.5], snow: [1.7, 1.4, 1.0] },
+  surf: { name: "Прибой", about: "Волны катятся и рассыпаются пеной", trial: true, style: [0, 0, 0, 0, 0, 0, 0, 1], tint: [0.05, 0.35, 0.3, 0.65, 0.6, 0.1, 0.75, 0.5, 0.3], snow: [1.4, 1.8, 1.8] },
+  electro: { name: "Электро", about: "Красные молнии бьют изнутри", trial: true, style: [0, 0, 0, 0, 0, 0, 0, 0, 1], tint: [1.05, 0.2, 0, 0.12, 0.22, 0.1, 0.14, 0.2, 0.2], snow: [1.9, 0.75, 0.65] },
+  vortex: { name: "Вихрь", about: "Смерч закручивает серебро и золото", trial: true, style: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], tint: [0.6, 0.35, 0.2, 0.6, 0.45, 0.2, 0.75, 0.45, 0.3], snow: [1.8, 1.6, 1.2] },
 };
 export const colorOf = (id) => (COLORS[id] ? id : "amber");
 export const tintMatrix = (id) => new THREE.Matrix3().set(...COLORS[colorOf(id)].tint);
-export const styleOf = (id) => Array.from({ length: 6 }, (_, i) => (COLORS[colorOf(id)].style || [])[i] || 0);
-export function setStyle(shell, v) { const u = shell.material.uniforms; u.uStyle.value.set(v[0], v[1], v[2]); u.uMore.value.set(v[3], v[4], v[5]); }
+export const styleOf = (id) => Array.from({ length: 10 }, (_, i) => (COLORS[colorOf(id)].style || [])[i] || 0);
+export function setStyle(shell, v) { const u = shell.material.uniforms; u.uStyle.value.set(v[0], v[1], v[2]); u.uMore.value.set(v[3], v[4], v[5]); u.uDeep.value.set(v[6], v[7], v[8], v[9]); }
 
 // Добавляет свет, но не непрозрачность — фон под свечением не темнеет.
 export function glowBlend(m) {
@@ -89,7 +94,7 @@ export function makeShell(pieces, lite, form = "sphere") {
     defines: { ...(lite ? { LITE: 1 } : {}), ...(T ? { FORM: 1 } : {}) },
     transparent: true, depthWrite: !!T,                    // у невыпуклой формы ближняя грань закрывает дальнюю
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uStyle: val(new THREE.Vector3()), uMore: val(new THREE.Vector3()), uReach: val(T ? T.tex : null), uMid: val(SH.mid), uSwirl: val(SH.swirl ? 1 : 0), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
+    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uStyle: val(new THREE.Vector3()), uMore: val(new THREE.Vector3()), uDeep: val(new THREE.Vector4()), uReach: val(T ? T.tex : null), uMid: val(SH.mid), uSwirl: val(SH.swirl ? 1 : 0), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
     vertexShader: `attribute vec3 aS; attribute vec3 aE; varying vec3 vP, vN, vS, vE;
       #ifdef FORM
         attribute vec3 aU; varying vec3 vU;
@@ -100,7 +105,7 @@ export function makeShell(pieces, lite, form = "sphere") {
       #endif
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform vec3 uCam; uniform mat3 uRot, uTint; uniform vec3 uStyle, uMore; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost, uMid, uSwirl; uniform int uSteps;
+      uniform vec3 uCam; uniform mat3 uRot, uTint; uniform vec3 uStyle, uMore; uniform vec4 uDeep; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost, uMid, uSwirl; uniform int uSteps;
       varying vec3 vP, vN, vS, vE;
       #ifdef FORM
         varying vec3 vU; uniform sampler2D uReach;
@@ -159,6 +164,35 @@ export function makeShell(pieces, lite, form = "sphere") {
           vec3 c = mix(mix(vec3(1.0, 0.42, 0.58), vec3(0.45, 0.50, 1.05), t), vec3(1.15, 0.74, 0.46), k * k * 0.75) * (0.10 + 0.72 * v * v) + vec3(1.0, 0.86, 0.95) * pow(rib, 1.6) * 0.5;
           col = mix(col, c, uMore.z); den = mix(den, 0.35 + 1.5 * v * v, uMore.z);
         }
+        if (uDeep.x > 0.001) {                               // чёрная дыра: диск слегка наклонён к зрителю, середина не пропускает свет
+          vec3 n = normalize(vec3(0.0, 1.0, 0.0) + 0.26 * normalize(vec3(uCam.x, 0.0, uCam.z))), X = normalize(cross(n, vec3(0.31, 0.12, 0.94))), Z = cross(n, X);
+          float y = dot(p0, n); vec2 g = vec2(dot(p0, X), dot(p0, Z)); float R = length(g), th = atan(g.y, g.x), hole = smoothstep(0.31, 0.27, length(p0));
+          float st1 = 0.5 + 0.5 * sin(R * 46.0 + 2.0 * sin(th * 2.0 + 5.0 * log(R + 0.05) - uTime * 0.9)), st2 = 0.5 + 0.5 * sin(3.0 * th + 9.0 * log(R + 0.05) - uTime * 1.5);
+          float disc = exp(-pow(y / (0.030 + 0.045 * R), 2.0)) * smoothstep(0.31, 0.36, R) * smoothstep(0.92, 0.5, R);
+          float side = 1.0 + 0.55 * dot(g, vec2(sin(uTime * 0.02), 1.0)) ;
+          vec3 c = mix(vec3(2.5, 1.65, 0.85), vec3(1.25, 0.24, 0.03), smoothstep(0.32, 0.66, R)) * (0.25 + 0.6 * st1 + 0.7 * st2 * st2) * disc * side;
+          col = mix(col, mix(c + vec3(0.0015, 0.001, 0.004), vec3(0.0), hole), uDeep.x); den = mix(den, disc * 2.8 + hole * 40.0 + 0.10, uDeep.x);
+        }
+        if (uDeep.y > 0.001) {                               // прибой: волны идут на зрителя, гребни рвутся в пену
+          float a1 = p0.x * 2.1 + p0.z * 3.4 - uTime * 0.85, a2 = p0.x * -3.0 + p0.z * 4.3 - uTime * 1.15 + 1.7, c1 = pow(0.5 + 0.5 * sin(a1 + 0.5 * sin(p0.x * 3.0 + uTime * 0.3)), 2.4), c2 = pow(0.5 + 0.5 * sin(a2), 2.0);
+          float top = -0.20 + 0.30 * c1 + 0.13 * c2 + 0.03 * sin(p0.x * 11.0 + p0.z * 7.0 + uTime * 1.6), dp = top - p0.y, sea = smoothstep(-0.02, 0.03, dp);
+          float net = abs(sin(p0.x * 13.0 + 2.2 * sin(p0.z * 6.0 + uTime * 0.5)) * sin(p0.z * 12.0 + 2.0 * sin(p0.x * 7.0 - uTime * 0.4))), lace = pow(1.0 - net, 5.0);
+          float foam = exp(-abs(dp) * 34.0) * (0.12 + 0.95 * c1 * c1) * (0.45 + 0.55 * lace) + sea * lace * exp(-dp * 9.0) * 0.55;
+          float spray = exp(-max(-dp, 0.0) * 9.0) * (1.0 - sea) * c1 * c1 * pow(w, 3.0) * 0.5;
+          vec3 c = sea * mix(vec3(0.03, 0.46, 0.50), vec3(0.002, 0.04, 0.19), smoothstep(0.0, 0.50, dp)) * (0.35 + 0.55 * v + 0.7 * c1) + foam * vec3(0.95, 1.12, 1.15) + spray * vec3(0.4, 0.6, 0.7) + (1.0 - sea) * vec3(0.003, 0.009, 0.028);
+          col = mix(col, c, uDeep.y); den = mix(den, sea * 0.9 + foam * 1.5 + spray * 0.5 + 0.12, uDeep.y);
+        }
+        if (uDeep.z > 0.001) {                               // электро: тёмная багровая плазма, молнии — отдельно (bolts)
+          vec3 c = vec3(0.075, 0.002, 0.005) * (0.15 + 2.0 * rib) + vec3(0.006, 0.0, 0.006) * w; col = mix(col, c, uDeep.z); den = mix(den, 0.35 + rib * 0.9, uDeep.z);
+        }
+        if (uDeep.w > 0.001) {                               // вихрь: воронка смерча, ленты бегут вверх по спирали
+          float h1 = clamp((p0.y + 0.86) / 1.62, 0.0, 1.0); vec2 ax = 0.07 * vec2(sin(p0.y * 2.6 + uTime * 0.7), cos(p0.y * 2.2 + uTime * 0.6)), g = p0.xz - ax * (1.0 - h1 * 0.4);
+          float R = length(g), th = atan(g.y, g.x), F = 0.055 + 0.60 * pow(h1, 1.7), sh = (R - F) / (0.05 + 0.10 * h1);
+          float band = 0.5 + 0.5 * sin(3.0 * th - p0.y * 9.5 + uTime * 3.0 + 1.2 * sin(p0.y * 5.0)), thin = pow(0.5 + 0.5 * sin(7.0 * th - p0.y * 21.0 + uTime * 5.0), 4.0), wall = exp(-sh * sh) * (0.25 + 1.1 * band * band) + 0.5 * thin * exp(-sh * sh * 2.5), inn = smoothstep(1.0, 0.0, R / F) * 0.16;
+          float skirt = exp(-pow((p0.y + 0.74 - 0.05 * sin(5.0 * th + uTime * 2.0)) / 0.08, 2.0)) * smoothstep(0.62, 0.1, R) * (0.4 + 0.6 * band);
+          vec3 c = mix(vec3(0.55, 0.62, 0.95), vec3(1.5, 0.95, 0.42), thin * 0.8 + 0.35 * smoothstep(0.55, 1.0, band)) * (wall * 1.05 + skirt * 0.9) + vec3(0.10, 0.10, 0.22) * inn + vec3(0.003, 0.003, 0.012);
+          col = mix(col, c, uDeep.w); den = mix(den, wall * 1.9 + skirt * 1.4 + inn + 0.16, uDeep.w);
+        }
         return vec4(mix(ice, col, uWarm), den * m * mix(0.45, 1.0, uWarm));
       }
       // огни на ёлке: по спирали; каждый отрезок луча st проверяет ближайший к нему огонёк, ни один не теряется
@@ -170,6 +204,29 @@ export function makeShell(pieces, lite, form = "sphere") {
         float h = fract(sin(id * 12.9898) * 43758.5453), tw = 0.35 + 0.65 * smoothstep(-0.2, 0.6, sin(uTime * (1.2 + 1.8 * h) + h * 40.0));
         vec3 c = h < 0.3 ? vec3(1.9, 0.85, 0.22) : h < 0.5 ? vec3(2.0, 0.16, 0.12) : h < 0.7 ? vec3(0.2, 1.4, 0.45) : h < 0.85 ? vec3(0.25, 0.6, 2.2) : vec3(1.9, 0.5, 1.3);
         return c * k * tw * (exp(-d * d * 2200.0) * 7.0 + exp(-d * d * 260.0) * 0.6);
+      }
+      // молнии: семь ломаных от ядра к стеклу; каждая раз в секунду-другую бьёт в новую сторону. Считаются один раз на луч:
+      // ломаная проецируется вдоль него, и берётся ближайший отрезок
+      vec3 hash3(vec3 p) { return fract(sin(vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - 0.5; }
+      vec3 bolts(vec3 P, vec3 T) {
+        vec3 e1 = normalize(cross(T, vec3(0.31, 0.9, 0.2))), e2 = cross(T, e1), o = vec3(0.0); vec2 P2 = vec2(dot(P, e1), dot(P, e2));
+        for (int i = 0; i < 7; i++) {
+          float I = float(i), tk = uTime * (0.55 + 0.07 * I) + I * 3.7, k = floor(tk), f = fract(tk), jump = floor(uTime * 9.0 + I * 0.37);
+          vec3 a = normalize(hash3(vec3(k, I, 3.0)) + 0.10 * vec3(sin(uTime * 0.9 + I), cos(uTime * 0.7 + I * 2.0), sin(uTime * 0.8 + I * 3.0))); float len = 0.97;
+          #ifdef FORM
+            len *= reach(a);
+          #endif
+          vec2 q = -P2; float d = 9.0;
+          for (int j = 1; j <= 10; j++) {
+            float s = float(j) * 0.1; vec3 c = (a * s + hash3(vec3(I, float(j), k)) * 0.30 * s * (1.25 - s) + hash3(vec3(I, float(j), jump)) * 0.11 * s) * len;
+            vec2 n = vec2(dot(c, e1), dot(c, e2)) - P2, g = n - q; float h = clamp(-dot(q, g) / max(dot(g, g), 1e-6), 0.0, 1.0); vec2 z = q + g * h;
+            d = min(d, dot(z, z) * (1.0 + 0.8 * s)); q = n;
+          }
+          float lit = smoothstep(0.0, 0.05, f) * smoothstep(1.0, 0.5, f) * (0.6 + 0.4 * sin(uTime * 40.0 + I * 5.0));
+          o += (vec3(4.6, 2.0, 1.7) * exp(-d * 9000.0) + vec3(2.1, 0.06, 0.04) * exp(-d * 620.0) * 0.55 + vec3(0.9, 0.01, 0.02) * exp(-d * 60.0) * 0.16) * lit;
+        }
+        float r = dot(P2, P2);
+        return o + (vec3(3.0, 1.1, 0.8) * exp(-r * 420.0) + vec3(1.8, 0.10, 0.08) * exp(-r * 45.0) * 0.6) * (0.85 + 0.15 * sin(uTime * 23.0));
       }
       // звёзды в глубине: по одной в клетке объёма, у каждой свой цвет и ритм
       vec3 stars(vec3 p, float n) {
@@ -190,7 +247,8 @@ export function makeShell(pieces, lite, form = "sphere") {
         N = normalize(N + (up - vS) * bev * 1.1);                    // фаска у шва ловит блики
         float c = max(-dot(V, N), 0.0), F = 0.045 + 0.955 * pow(1.0 - c, 4.5);
         vec3 refl = env(uRot * reflect(V, N)), T = refract(V, N, 1.0 / 1.42);
-        float dark = uStyle.y + uStyle.z + uMore.x + uMore.y;
+        T = normalize(mix(T, V, dot(uDeep, vec4(0.88, 0.45, 0.6, 0.8)) * uWarm));      // цельные картины грани дробят слабее
+        float dark = uStyle.y + uStyle.z + uMore.x + uMore.y + uDeep.x + uDeep.z + uDeep.w * 0.6;
         #ifdef FORM
           float L = 0.05, g0 = 0.0;                            // идём по лучу до стекла с другой стороны
           for (int i = 0; i < 16; i++) { vec3 x = P + T * L; float g1 = length(x) - reach(x); if (g1 > 0.0 && i > 0) { L -= 0.13 * g1 / max(g1 - g0, 1e-3); break; } g0 = g1; L += 0.13; }
@@ -209,10 +267,15 @@ export function makeShell(pieces, lite, form = "sphere") {
           float d = 1.0 - exp(-f.a * st * 4.6);
           col += tr * d * f.rgb * 1.05; tr *= 1.0 - d * 0.9;
         }
-        if (uStyle.z + uMore.x > 0.001) {
+        if (uStyle.z + uMore.x + uDeep.x > 0.001) {
           vec3 st3 = vec3(0.0);
           for (int i = 1; i < 5; i++) st3 += stars(P + T * L * (0.16 * float(i) + 0.08), 5.0 + 1.3 * float(i));
-          col += st3 * (uStyle.z + uMore.x * 0.8) * uWarm * 1.5;
+          col += st3 * (uStyle.z + uMore.x * 0.8 + uDeep.x * 0.7) * uWarm * (1.0 - uDeep.x * smoothstep(0.42, 0.30, length(cross(uCam, V)))) * 1.5;
+        }
+        if (uDeep.z > 0.001) col += bolts(P, T) * uDeep.z * uWarm;
+        if (uDeep.x > 0.001) {                                 // кольцо света вокруг дыры: диск за ней, выгнутый тяготением
+          vec3 O = uCam + V * -dot(uCam, V); float b = length(O), up1 = O.y / max(b, 0.01), sw = 0.72 + 0.28 * sin(atan(O.y, dot(O, normalize(cross(vec3(0.0, 1.0, 0.0), uCam)))) * 5.0 + uTime * 1.3);
+          col += uDeep.x * uWarm * (1.0 - calm * 0.6) * (vec3(2.4, 1.7, 1.0) * exp(-pow((b - 0.318) / 0.008, 2.0)) + vec3(1.35, 0.48, 0.10) * exp(-pow((b - 0.385) / 0.045, 2.0)) * (0.35 + 0.75 * abs(up1)) * sw);
         }
         col *= 1.0 - calm * 0.95; tr *= 1.0 - calm * 0.93;
         // дальняя стенка: красный, зелёный и синий преломляются чуть по-разному — радужный отлив

@@ -51,6 +51,9 @@ export function createDesigns({ reduced }) {
     if (now - last < 1000 / 40) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    // рисуем только то, что на экране: дизайнов много
+    const h = window.innerHeight;
+    cards.forEach(({ slot }, i) => { const r = slot.getBoundingClientRect(), l = gl.lamps[i]; l.shell.visible = l.halo.visible = r.bottom > -60 && r.top < h + 60; });
     gl.draw(now / 1000, dt);
   }
   root.addEventListener("close", () => {

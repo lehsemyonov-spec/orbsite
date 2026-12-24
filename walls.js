@@ -2,6 +2,7 @@
 //   id    — короткое имя латиницей, больше не менять (записано в сохранённых сферах)
 //   color — однотонный; src — картинка 3:2 или 16:9, thumb — уменьшенная для галереи
 //   dim   — насколько притемнить, 0…1; at — что держать в кадре, если картинку приходится обрезать (как object-position)
+//   gone  — убран из выбора, но остаётся у сфер, сохранённых с ним
 //   fx    — чем живёт картинка (см. createWall). Движения мелкие и медленные: главной остаётся сфера.
 import * as THREE from "./vendor/three.module.min.js";
 
@@ -30,8 +31,8 @@ export const WALLS = [
   pic("fireplace", "Камин", { fire: [0.05, 0.37, 0.12, 0.17], glint: 0.35, dust: [1.6, 0.6, 0.15], up: 1 }),
   pic("forest", "Лес", { sway: 0.8, lights: 0.7, dust: [0.55, 0.65, 0.95] }),
   pic("aurora", "Сияние", { wave: 1, lights: 0.8, glint: 0.4 }),
-  { id: "window", name: "Окно", src: "assets/final-bg.webp", thumb: "assets/walls/window-s.webp", dim: 0.35, at: "78% 50%", fx: { lights: 0.35, dust: [0.8, 0.85, 1.0] } },
-  { id: "space", name: "Космос" },                           // живая петля обломков с пульсаром
+  { id: "window", name: "Окно", src: "assets/final-bg.webp", thumb: "assets/walls/window-s.webp", dim: 0.35, at: "78% 50%", gone: true, fx: { lights: 0.35, dust: [0.8, 0.85, 1.0] } },
+  { id: "space", name: "Космос", gone: true },                           // живая петля обломков с пульсаром
 ];
 export const wallOf = (id) => WALLS.find((w) => w.id === id) || WALLS[0];
 
@@ -39,7 +40,7 @@ export const wallOf = (id) => WALLS.find((w) => w.id === id) || WALLS[0];
 export function fillWalls(box) {
   const pal = document.createElement("div"), pics = document.createElement("div");
   pal.className = "palette"; pics.className = "card-bg__list";
-  for (const w of WALLS) {
+  for (const w of WALLS.filter((x) => !x.gone)) {
     const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span");
     i.type = "radio"; i.name = box.id; i.value = w.id; i.dataset.cardBg = ""; i.checked = w === WALLS[0];
     if (w.color) { i.setAttribute("aria-label", w.name); l.title = w.name; s.style.background = w.color; pal.append(l); }

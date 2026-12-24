@@ -61,7 +61,7 @@ export function fillWalls(box) {
 // (fire: x, y, ширина, высота, доли от левого нижнего угла), летит снег или блёстки (dust — цвет, glitter — мерцание, up — вверх).
 // Однотонный фон (img нет) — как стена в студии: пятно света за сферой, к краям темнее, редкие блёстки.
 // Свет сферы: spill — её цвет и сила, cen — где она на картинке, lit — докуда уже загорелась обстановка (ролик), base —
-// какой она видна до этого. zoom, pan — ход камеры.
+// какой она видна до этого. zoom, pan — ход камеры; fall — сила снега.
 export function createWall(w, img, { small, still } = {}) {
   const flat = !img, f = w.fx || (flat ? { dust: [0.75, 0.62, 0.45], glitter: 1 } : {}), iw = flat ? 1280 : img.naturalWidth, ih = flat ? 720 : img.naturalHeight, k = Math.min(1, (small ? 1100 : 1536) / iw);
   const c0 = new THREE.Color(w.color || "#000"), src = flat ? new THREE.DataTexture(new Uint8Array([c0.clone().convertLinearToSRGB().r * 255, c0.clone().convertLinearToSRGB().g * 255, c0.clone().convertLinearToSRGB().b * 255, 255]), 1, 1) : new THREE.Texture(img);
@@ -71,9 +71,9 @@ export function createWall(w, img, { small, still } = {}) {
   const m = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
     uniforms: { t: v(src), T: v(0), dim: v(w.dim || 0), asp: v(iw / ih), sway: v(f.sway || 0), lights: v(f.lights || 0), glint: v(f.glint || 0), burst: v(f.burst || 0), wave: v(f.wave || 0),
-      fire: v(new THREE.Vector4(...(f.fire || [0, 0, 0, 0]))), dust: v(new THREE.Vector3(...d)), glitter: v(f.glitter || 0), up: v(f.up ? -1 : 1), on: v(1), flat_: v(flat ? 1 : 0), spill: v(new THREE.Vector3()), cen: v(new THREE.Vector2(0.5, 0.5)), lit: v(9), base: v(1), zoom: v(1), pan: v(new THREE.Vector2()) },
+      fire: v(new THREE.Vector4(...(f.fire || [0, 0, 0, 0]))), dust: v(new THREE.Vector3(...d)), glitter: v(f.glitter || 0), up: v(f.up ? -1 : 1), on: v(1), flat_: v(flat ? 1 : 0), spill: v(new THREE.Vector3()), cen: v(new THREE.Vector2(0.5, 0.5)), lit: v(9), base: v(1), zoom: v(1), fall: v(1), pan: v(new THREE.Vector2()) },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform float T, dim, asp, sway, lights, glint, burst, wave, glitter, up, on, flat_, lit, base, zoom; uniform vec2 cen, pan; uniform vec3 spill; uniform vec4 fire; uniform vec3 dust;
+    fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform float T, dim, asp, sway, lights, glint, burst, wave, glitter, up, on, flat_, lit, base, zoom, fall; uniform vec2 cen, pan; uniform vec3 spill; uniform vec4 fire; uniform vec3 dust;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main() {
@@ -110,7 +110,7 @@ export function createWall(w, img, { small, still } = {}) {
           float I = float(i), z = 9.0 + 7.0 * I; vec2 q = v * vec2(asp, 1.0) * z; q.y += up * T * (0.42 + 0.1 * I); q.x += 0.5 * sin(T * 0.23 + I * 2.0 + q.y * 0.35);
           vec2 g = floor(q), r = vec2(h(g + I * 17.0), h(g + 41.0 + I)); float dd = length(fract(q) - 0.2 - 0.6 * r), s = 0.05 + 0.07 * h(g + 9.0);
           float tw = mix(1.0, 0.1 + 1.6 * pow(0.5 + 0.5 * sin(T * (1.5 + 2.0 * r.x) + r.y * 40.0), 6.0), glitter);
-          col += dust * step(0.70, h(g + 77.0)) * near * smoothstep(s, s * 0.2, dd) * tw * (0.5 - 0.12 * I);
+          col += dust * step(0.70, h(g + 77.0)) * near * smoothstep(s, s * 0.2, dd) * tw * (0.5 - 0.12 * I) * fall;
         }
         vec2 cd = (v - cen) * vec2(asp, 1.0); float cr = length(cd);
         if (flat_ > 0.5) {                                   // студия: пятно света за сферой и линия пола

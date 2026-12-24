@@ -8,21 +8,21 @@ import { SHAPES, shapeOf, surface, table } from "./shapes.js";
 // Всё тёплое в сфере считается янтарным и переводится в цвет дизайна матрицей tint (строки — R, G, B).
 // style — доли особых рисунков внутри: радуга, северное сияние, звёздная ночь, галактика, ёлка,
 // перламутр, чёрная дыра, прибой, электро, вихрь (см. fire).
-// trial — пробный дизайн.
+// trial — пробный дизайн; mist — цвета тумана, который вылетает из сферы в ролике.
 export const COLORS = {
-  amber: { name: "Янтарная", about: "Живой огонь", tint: [1, 0, 0, 0, 1, 0, 0, 0, 1], snow: [1.9, 1.25, 0.5] },
-  azure: { name: "Голубая", about: "Зимнее небо", tint: [0, 0.3, 0.1, 0.2, 1.1, 0, 0.95, 0.2, 0], snow: [1.1, 1.55, 1.9] },
-  emerald: { name: "Зелёная", about: "Еловый лес", tint: [0, 0.7, 0.1, 0.55, 0.6, 0, 0.1, 0.05, 0.5], snow: [1.25, 1.85, 1.0] },
-  rainbow: { name: "Радужная", about: "Все цвета сразу, и они текут", trial: true, style: [1, 0, 0], tint: [0.9, 0.1, 0.1, 0.5, 0.4, 0.2, 0.95, 0.1, 0.2], snow: [1.7, 1.7, 1.8] },
-  aurora: { name: "Северное сияние", about: "Зелёные и лиловые ленты в ночи", trial: true, style: [0, 1, 0], tint: [0.1, 0.35, 0.1, 0.7, 0.5, 0, 0.55, 0.3, 0.3], snow: [1.1, 1.8, 1.6] },
-  night: { name: "Звёздная ночь", about: "Туманность и мерцающие звёзды", trial: true, style: [0, 0, 1], tint: [0.5, 0.3, 0.1, 0.3, 0.45, 0.1, 1.0, 0.3, 0.2], snow: [1.5, 1.5, 1.9] },
-  galaxy: { name: "Галактика", about: "Звёздный вихрь, который кружится", trial: true, style: [0, 0, 0, 1], tint: [0.75, 0.25, 0.1, 0.3, 0.5, 0.1, 0.75, 0.3, 0.3], snow: [1.7, 1.4, 1.8] },
-  tree: { name: "Ёлка", about: "Огни на ветках мигают вразнобой", trial: true, style: [0, 0, 0, 0, 1], tint: [0.5, 0.3, 0.1, 0.55, 0.5, 0, 0.1, 0.2, 0.4], snow: [1.8, 1.7, 1.5] },
-  pearl: { name: "Перламутр", about: "Мягкий отлив морской раковины", trial: true, style: [0, 0, 0, 0, 0, 1], tint: [0.85, 0.3, 0.1, 0.6, 0.5, 0.2, 0.75, 0.5, 0.3], snow: [1.8, 1.6, 1.7] },
-  hole: { name: "Чёрная дыра", about: "Свет кружится и не может вырваться", trial: true, style: [0, 0, 0, 0, 0, 0, 1], tint: [0.8, 0.2, 0.1, 0.55, 0.45, 0.1, 0.3, 0.4, 0.5], snow: [1.7, 1.4, 1.0] },
-  surf: { name: "Прибой", about: "Волны катятся и рассыпаются пеной", trial: true, style: [0, 0, 0, 0, 0, 0, 0, 1], tint: [0.05, 0.35, 0.3, 0.65, 0.6, 0.1, 0.75, 0.5, 0.3], snow: [1.4, 1.8, 1.8] },
-  electro: { name: "Электро", about: "Красные молнии бьют изнутри", trial: true, style: [0, 0, 0, 0, 0, 0, 0, 0, 1], tint: [1.05, 0.2, 0, 0.12, 0.22, 0.1, 0.14, 0.2, 0.2], snow: [1.9, 0.75, 0.65] },
-  vortex: { name: "Вихрь", about: "Смерч закручивает серебро и золото", trial: true, style: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], tint: [0.6, 0.35, 0.2, 0.6, 0.45, 0.2, 0.75, 0.45, 0.3], snow: [1.8, 1.6, 1.2] },
+  amber: { name: "Янтарная", about: "Живой огонь", mist: ["#ff7a1e", "#ffb84a", "#fff0c0"], tint: [1, 0, 0, 0, 1, 0, 0, 0, 1], snow: [1.9, 1.25, 0.5] },
+  azure: { name: "Голубая", about: "Зимнее небо", mist: ["#1f7dff", "#4fc8ff", "#d8f6ff"], tint: [0, 0.3, 0.1, 0.2, 1.1, 0, 0.95, 0.2, 0], snow: [1.1, 1.55, 1.9] },
+  emerald: { name: "Зелёная", about: "Еловый лес", mist: ["#1f9a4a", "#6be07a", "#eaffb8"], tint: [0, 0.7, 0.1, 0.55, 0.6, 0, 0.1, 0.05, 0.5], snow: [1.25, 1.85, 1.0] },
+  rainbow: { name: "Радужная", about: "Все цвета сразу, и они текут", mist: ["#ff3fa0", "#3fc8ff", "#ffe14a"], trial: true, style: [1, 0, 0], tint: [0.9, 0.1, 0.1, 0.5, 0.4, 0.2, 0.95, 0.1, 0.2], snow: [1.7, 1.7, 1.8] },
+  aurora: { name: "Северное сияние", about: "Зелёные и лиловые ленты в ночи", mist: ["#17c98a", "#9a4dff", "#b8ffe0"], trial: true, style: [0, 1, 0], tint: [0.1, 0.35, 0.1, 0.7, 0.5, 0, 0.55, 0.3, 0.3], snow: [1.1, 1.8, 1.6] },
+  night: { name: "Звёздная ночь", about: "Туманность и мерцающие звёзды", mist: ["#4a3aff", "#e04ad0", "#dfe6ff"], trial: true, style: [0, 0, 1], tint: [0.5, 0.3, 0.1, 0.3, 0.45, 0.1, 1.0, 0.3, 0.2], snow: [1.5, 1.5, 1.9] },
+  galaxy: { name: "Галактика", about: "Звёздный вихрь, который кружится", mist: ["#5a6bff", "#ff8ad8", "#fff0d8"], trial: true, style: [0, 0, 0, 1], tint: [0.75, 0.25, 0.1, 0.3, 0.5, 0.1, 0.75, 0.3, 0.3], snow: [1.7, 1.4, 1.8] },
+  tree: { name: "Ёлка", about: "Огни на ветках мигают вразнобой", mist: ["#118a4c", "#ff5a3a", "#ffd86a"], trial: true, style: [0, 0, 0, 0, 1], tint: [0.5, 0.3, 0.1, 0.55, 0.5, 0, 0.1, 0.2, 0.4], snow: [1.8, 1.7, 1.5] },
+  pearl: { name: "Перламутр", about: "Мягкий отлив морской раковины", mist: ["#ff9fc0", "#a9b4ff", "#fff0e0"], trial: true, style: [0, 0, 0, 0, 0, 1], tint: [0.85, 0.3, 0.1, 0.6, 0.5, 0.2, 0.75, 0.5, 0.3], snow: [1.8, 1.6, 1.7] },
+  hole: { name: "Чёрная дыра", about: "Свет кружится и не может вырваться", mist: ["#ff7a22", "#5a4aa8", "#ffe2b0"], trial: true, style: [0, 0, 0, 0, 0, 0, 1], tint: [0.8, 0.2, 0.1, 0.55, 0.45, 0.1, 0.3, 0.4, 0.5], snow: [1.7, 1.4, 1.0] },
+  surf: { name: "Прибой", about: "Волны катятся и рассыпаются пеной", mist: ["#0e8fa8", "#4fe0dc", "#f0ffff"], trial: true, style: [0, 0, 0, 0, 0, 0, 0, 1], tint: [0.05, 0.35, 0.3, 0.65, 0.6, 0.1, 0.75, 0.5, 0.3], snow: [1.4, 1.8, 1.8] },
+  electro: { name: "Электро", about: "Красные молнии бьют изнутри", mist: ["#c00a18", "#ff3a30", "#ffd0c0"], trial: true, style: [0, 0, 0, 0, 0, 0, 0, 0, 1], tint: [1.05, 0.2, 0, 0.12, 0.22, 0.1, 0.14, 0.2, 0.2], snow: [1.9, 0.75, 0.65] },
+  vortex: { name: "Вихрь", about: "Смерч закручивает серебро и золото", mist: ["#8e9cff", "#ffc06a", "#ffffff"], trial: true, style: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1], tint: [0.6, 0.35, 0.2, 0.6, 0.45, 0.2, 0.75, 0.45, 0.3], snow: [1.8, 1.6, 1.2] },
 };
 export const colorOf = (id) => (COLORS[id] ? id : "amber");
 export const tintMatrix = (id) => new THREE.Matrix3().set(...COLORS[colorOf(id)].tint);
@@ -38,6 +38,25 @@ export function glowBlend(m) {
   return m;
 }
 
+// Раскол пополам (ролик): стекло рисуется дважды, каждый раз — своя половина (uSide), и половины расходятся от трещины,
+// которая бежит снизу вверх (uCut — докуда дошла, uGap — насколько разошлись). uWave — полоса света, поверхность под ней дрожит.
+const SPLIT_U = () => ({ uSide: { value: 0 }, uGap: { value: 0 }, uCut: { value: -9 }, uWave: { value: 9 }, uWaveK: { value: 0 }, uRight: { value: new THREE.Vector3(1, 0, 0) } });
+const SPLIT_V = `uniform float uSide, uGap, uCut, uWave, uWaveK; uniform vec3 uRight; varying float vSd;
+  vec3 torn(vec3 p, vec3 n, float T) {
+    float b = exp(-pow((p.y - uWave) / 0.17, 2.0)) * uWaveK; vSd = dot(p, uRight) + 0.05 * (abs(fract(p.y * 2.7) - 0.5) * 4.0 - 1.0) + 0.02 * (abs(fract(p.y * 7.3 + 0.3) - 0.5) * 4.0 - 1.0);
+    p += n * b * 0.035 * sin(p.y * 62.0 - T * 48.0);
+    float o = uGap * smoothstep(uCut + 0.35, uCut - 0.35, p.y); return p + uRight * uSide * o * 0.95 + vec3(0.0, -0.10 * o * o, 0.0);
+  }`;
+const SPLIT_F = `uniform float uSide, uCut, uWave, uWaveK; varying float vSd;
+  float seamGlow(float y) { return exp(-abs(vSd) * 34.0) * smoothstep(uCut + 0.12, uCut - 0.05, y) * step(-8.0, uCut); }`;
+// вторая половина: та же сетка и материал, рисуется, только пока стекло расколото
+export function makeTwin(mesh) {
+  const t = new THREE.Mesh(mesh.geometry, mesh.material), u = mesh.material.uniforms, one = mesh.onBeforeRender, inv = new THREE.Matrix4();
+  t.renderOrder = mesh.renderOrder; t.visible = false;
+  const before = (m, side) => (r, s, cam, ...a) => { one.call(m, r, s, cam, ...a); u.uSide.value = u.uCut.value > -8 ? side : 0; u.uRight.value.setFromMatrixColumn(cam.matrixWorld, 0).transformDirection(inv.copy(m.matrixWorld).invert()); m.material.uniformsNeedUpdate = true; };
+  mesh.onBeforeRender = before(mesh, -1); t.onBeforeRender = before(t, 1);
+  return t;
+}
 const ENV = `
       // мягкий прямоугольный источник света в направлении c
       float box(vec3 d, vec3 c, vec2 s) {
@@ -94,17 +113,19 @@ export function makeShell(pieces, lite, form = "sphere") {
     defines: { ...(lite ? { LITE: 1 } : {}), ...(T ? { FORM: 1 } : {}) },
     transparent: true, depthWrite: !!T,                    // у невыпуклой формы ближняя грань закрывает дальнюю
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uStyle: val(new THREE.Vector3()), uMore: val(new THREE.Vector3()), uDeep: val(new THREE.Vector4()), uReach: val(T ? T.tex : null), uMid: val(SH.mid), uSwirl: val(SH.swirl ? 1 : 0), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
+    uniforms: { uCam: val(new THREE.Vector3()), uRot: val(new THREE.Matrix3()), uTime: val(0), uK: val(0), uWarm: val(0), uCalm: val(0), uTint: val(new THREE.Matrix3()), uStyle: val(new THREE.Vector3()), uMore: val(new THREE.Vector3()), uDeep: val(new THREE.Vector4()), uReach: val(T ? T.tex : null), uMid: val(SH.mid), uSwirl: val(SH.swirl ? 1 : 0), ...SPLIT_U(), uFlash: val(0), uBoost: val(0), uSteps: val(lite ? 18 : 28) },
     vertexShader: `attribute vec3 aS; attribute vec3 aE; varying vec3 vP, vN, vS, vE;
       #ifdef FORM
         attribute vec3 aU; varying vec3 vU;
       #endif
+      uniform float uTime; ${SPLIT_V}
       void main() { vP = position; vN = normal; vS = aS; vE = aE;
       #ifdef FORM
         vU = aU;
       #endif
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(torn(position, normalize(position), uTime), 1.0); }`,
     fragmentShader: `
+      ${SPLIT_F}
       uniform vec3 uCam; uniform mat3 uRot, uTint; uniform vec3 uStyle, uMore; uniform vec4 uDeep; uniform float uTime, uK, uWarm, uCalm, uFlash, uBoost, uMid, uSwirl; uniform int uSteps;
       varying vec3 vP, vN, vS, vE;
       #ifdef FORM
@@ -235,6 +256,7 @@ export function makeShell(pieces, lite, form = "sphere") {
         return mix(vec3(0.75, 0.85, 1.3), vec3(1.3, 1.0, 0.75), r.z) * step(0.5, r.x) * tw * (pow(max(1.0 - d * 6.0, 0.0), 2.0) * 3.2 + pow(max(1.0 - d * 2.4, 0.0), 4.0) * 0.22);
       }
       void main() {
+        if (uSide * vSd < 0.0) discard;
         vec3 P = vP, V = normalize(P - uCam);
         #ifdef FORM
           vec3 up = normalize(vU);
@@ -298,6 +320,7 @@ export function makeShell(pieces, lite, form = "sphere") {
         vec3 sc = mix(vec3(0.30, 0.72, 1.7), warm(vec3(1.7, 0.72, 0.16), dot(P, vec3(0.35, 0.5, 0.2)) - uTime * 0.05), uWarm);
         col += seam * (sc * (wave * (0.3 + 0.8 * edge) * (1.0 - calm * 0.8) + uFlash)
           + pal(dot(P, vec3(1.3, 2.1, 0.7)) + c * 1.5) * (0.08 + 0.4 * edge) * (1.0 - calm * 0.85));
+        col += (sc * 0.9 + 0.08) * (seamGlow(P.y) * 1.5 + exp(-pow((P.y - uWave) / 0.10, 2.0)) * uWaveK * (0.9 + 1.4 * edge));      // край раскола и волна света
         col *= 1.0 + uBoost;
         float al = clamp(mix(0.62, 0.8, uWarm) + 0.2 * max(edge, 1.0 - tr) + seam * 0.3 + calm * 0.2, 0.0, 1.0) * uK;
         #ifdef LITE
@@ -324,17 +347,19 @@ export function makeParts(form, shell) {
   if (!make) return null;
   const u = shell.material.uniforms, m = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uCam: u.uCam, uRot: u.uRot, uK: u.uK, uWarm: u.uWarm, uTint: u.uTint, uBoost: u.uBoost, uTime: u.uTime },
-    vertexShader: `attribute vec3 aC; varying vec3 vP, vN, vC; void main() { vP = position; vN = normal; vC = aC; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    uniforms: { uCam: u.uCam, uRot: u.uRot, uK: u.uK, uWarm: u.uWarm, uTint: u.uTint, uBoost: u.uBoost, uTime: u.uTime, uSide: u.uSide, uGap: u.uGap, uCut: u.uCut, uWave: u.uWave, uWaveK: u.uWaveK, uRight: u.uRight },
+    vertexShader: `attribute vec3 aC; varying vec3 vP, vN, vC; uniform float uTime; ${SPLIT_V} void main() { vP = position; vN = normal; vC = aC; gl_Position = projectionMatrix * modelViewMatrix * vec4(torn(position, normal, uTime), 1.0); }`,
     fragmentShader: `uniform vec3 uCam; uniform mat3 uRot, uTint; uniform float uK, uWarm, uBoost, uTime; varying vec3 vP, vN, vC;
-      ${ENV}
+      ${ENV} ${SPLIT_F}
       void main() {
+        if (uSide * vSd < 0.0) discard;
         vec3 V = normalize(vP - uCam), N = normalize(vN); if (dot(N, V) > 0.0) N = -N;
         float c = -dot(V, N), F = 0.06 + 0.94 * pow(1.0 - c, 3.5);
         vec3 g = mix(vec3(0.10, 0.17, 0.5) * max(vC.r, 0.5), uTint * vC, uWarm);
         float lit = max(dot(uRot * N, normalize(vec3(-0.5, 0.8, 0.6))), 0.0);
         vec3 col = g * (0.10 + 0.95 * lit * lit + 0.07 * sin(uTime * 1.3 + vP.y * 6.0)) + g * pow(1.0 - c, 2.0) * 0.8 + min(env(uRot * reflect(V, N)), vec3(1.3)) * (0.06 + 0.5 * F);
         col = mix(col, g * 0.42, step(2.8, vC.r));             // светящиеся линии: ровный свет без теней
+        col += g * (exp(-pow((vP.y - uWave) / 0.10, 2.0)) * uWaveK * 1.6);
         col *= 1.0 + uBoost;
         col = mix(col, col * (1.0 + col / 6.0) / (1.0 + col * 0.55), 0.75);
         gl_FragColor = vec4(linearToOutputTexel(vec4(col, 1.0)).rgb * uK, uK);
@@ -454,9 +479,10 @@ export function makeGlow(renderer, samples) {
   const comp = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, vertexShader: vs,
     uniforms: { m: { value: null }, bg: { value: empty }, col: { value: new THREE.Color(0) }, k: { value: 1 }, dec: { value: 0 }, s: { value: new THREE.Vector4(1, 1, 0, 0) },
-      b0: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, fl: { value: 0 }, fk: { value: 0 }, ex: { value: 1 }, vg: { value: 0 } },
-    // fl, fk — блестящий пол: высота линии и сила отражения; ex — общая яркость кадра; vg — виньетка
-    fragmentShader: `varying vec2 v; uniform sampler2D m, bg, b0, b1, b2, b3; uniform float k, dec, fl, fk, ex, vg; uniform vec4 s; uniform vec3 col;
+      b0: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, fl: { value: 0 }, fk: { value: 0 }, ex: { value: 1 }, vg: { value: 0 }, bk: { value: 1 }, fw: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) } },
+    // fl, fk — блестящий пол: высота линии и сила отражения; ex — общая яркость кадра; vg — виньетка;
+    // bk — насколько виден фон; fw — залпы, что его подсвечивают (место, сила, размах)
+    fragmentShader: `varying vec2 v; uniform sampler2D m, bg, b0, b1, b2, b3; uniform float k, dec, fl, fk, ex, vg, bk; uniform vec4 fw[5]; uniform vec4 s; uniform vec3 col;
       void main() {
         vec4 c = texture2D(m, v);
         vec3 g = texture2D(b0, v).rgb * 0.16 + texture2D(b1, v).rgb * 0.18 + texture2D(b2, v).rgb * 0.24 + texture2D(b3, v).rgb * 0.34;
@@ -464,6 +490,9 @@ export function makeGlow(renderer, samples) {
         vec3 b = texture2D(bg, v * s.xy + s.zw).rgb;
         if (dec > 0.5) b = mix(b / 12.92, pow((b + 0.055) / 1.055, vec3(2.4)), step(0.04045, b));   // кадр видео приходит без перевода в линейный цвет
         b += col;
+        float see = bk; vec2 z = (v - 0.5) * vec2(3.5556, 2.0) * vec2(1.0, 1.0);
+        for (int i = 0; i < 5; i++) { vec2 q = z - fw[i].xy; float s = fw[i].z * exp(-dot(q, q) / (fw[i].w * fw[i].w)); see += s; b += vec3(0.020, 0.011, 0.004) * s; }
+        b *= min(see, 1.35);
         vec2 e = v - 0.5; b *= 1.0 - vg * smoothstep(0.12, 0.62, dot(e, e) * 1.6);
         if (fk > 0.0 && v.y < fl) {                          // отражение мягче и слабее с глубиной
           float d = fl - v.y, w = 0.0; vec3 r = vec3(0.0);
@@ -492,7 +521,7 @@ export function makeGlow(renderer, samples) {
       u.dec.value = tex && tex.isVideoTexture ? 1 : 0;
       if (backdrop && backdrop.isColor) u.col.value.copy(backdrop); else u.col.value.setRGB(0, 0, 0);
       if (tex) u.s.value.set(tex.repeat.x, tex.repeat.y, tex.offset.x, tex.offset.y); else u.s.value.set(1, 1, 0, 0);
-      u.k.value = power; u.fl.value = o.floor || 0; u.fk.value = o.shine || 0; u.ex.value = o.ex == null ? 1 : o.ex; u.vg.value = o.vignette || 0;
+      u.k.value = power; u.fl.value = o.floor || 0; u.fk.value = o.shine || 0; u.ex.value = o.ex == null ? 1 : o.ex; u.vg.value = o.vignette || 0; u.bk.value = o.base == null ? 1 : o.base; u.fw.value.forEach((v, i) => { const f = o.fires && o.fires[i]; if (f) v.set(...f); else v.set(0, 0, 0, 1); });
       renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(main);
       renderer.clear();

@@ -8,9 +8,9 @@ export function createNight({ hand, small, still }) {
   const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
   const m = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { T: v(0), size: v(new THREE.Vector2(1, 1)), C: v(new THREE.Vector3(0, 0, 1)), hand: v(null), box: v(new THREE.Vector4(0, 0, 1, 1)), hk: v(0), warm: v(0), power: v(1), pan: v(new THREE.Vector2()), tone: v(new THREE.Color("#ffbf6a")) },
+    uniforms: { T: v(0), size: v(new THREE.Vector2(1, 1)), C: v(new THREE.Vector3(0, 0, 1)), hand: v(null), box: v(new THREE.Vector4(0, 0, 1, 1)), hk: v(0), warm: v(0), power: v(1), fall: v(1), pan: v(new THREE.Vector2()), tone: v(new THREE.Color("#ffbf6a")) },
     vertexShader: `varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 v; uniform vec2 size; uniform vec3 C, tone; uniform vec4 box; uniform sampler2D hand; uniform float T, hk, warm, power; uniform vec2 pan;
+    fragmentShader: `varying vec2 v; uniform vec2 size; uniform vec3 C, tone; uniform vec4 box; uniform sampler2D hand; uniform float T, hk, warm, power, fall; uniform vec2 pan;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       // шестилучевая снежинка с веточками, радиус 1
       float flake(vec2 p, float w) {
@@ -32,7 +32,7 @@ export function createNight({ hand, small, still }) {
           p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p / s;
           float blink = pow(0.5 + 0.5 * sin(T * (0.45 + 0.75 * r2) + r3 * 40.0), 2.2), big = step(0.10, s);
           float f = mix(exp(-dot(p, p) * 3.0), flake(p, max(0.09, 2.2 / (s * cell))), big) + 0.22 * exp(-dot(p, p) * 1.1);
-          col += snow * f * step(0.42, h(g + 13.0 + I)) * (0.05 + 0.95 * blink) * (0.34 - 0.06 * I);
+          col += snow * f * step(0.42, h(g + 13.0 + I)) * (0.05 + 0.95 * blink) * (0.34 - 0.06 * I) * fall;
         }
         if (hk > 0.0) {
           vec2 q = (px - box.xy) / box.zw;

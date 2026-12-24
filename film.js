@@ -1,159 +1,285 @@
-// Постановка видеооткрытки: что когда происходит (direct), титры, искры, огни на переднем плане.
-//   0 с      темнота, снег, проступает имя, вдали спит холодная сфера
-//   IGNITE   прилетает огонёк, сфера вспыхивает, от неё загорается вся обстановка
-//   дальше   камера подъезжает к словам, облетает стороны (фото, фигурка), у каждой задерживается
-//   финал    камера отходит, вторая вспышка с искрами, подпись, затемнение
+// Постановка видеооткрытки. Порядок задал заказчик (docs/film-script.md):
+//   чёрный экран → залпы салюта по углам, в их свете проступает фон, посередине «ИМЯ, это для тебя!» → надпись тает,
+//   издалека врывается предмет, тормозит → заряд салюта зажигает его, пошёл снег → поворот к словам, мигнул, камера
+//   внутрь, слова во весь экран → поворот к фигурке, мигнул, наезд → поворот к фото/видео: волна света снизу вверх,
+//   раскол пополам, туман цвета дизайна, фото 6 с или видео до конца во весь экран, обратно, стекло срослось →
+//   мигнул, влетел в камеру → на тёмном «С наилучшими пожеланиями».
+// Текст поверх сцены никогда не ложится: только в начале и в конце, на темноте.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend } from "./crystal.js";
 
-export const IGNITE = 3.0;
-const TAIL = 2.9, TURN = 1.0;                       // с: финал; поворот от стороны к стороне
-const MIN = { 1: 10.5, 2: 13, 3: 15.5 };            // с: длина ролика по числу сторон
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const smooth = (x) => { const t = clamp(x); return t * t * (3 - 2 * t); };
-const out3 = (x) => 1 - Math.pow(1 - clamp(x), 3);
-export const VOICE_AT = IGNITE + 0.6;               // голос начинается, когда сфера уже горит
-export const filmLength = (sides, voice) => Math.max(MIN[sides] || 13, voice ? VOICE_AT + voice + TAIL - 0.6 : 0);
+const seg = (t, a, d) => clamp((t - a) / d);
+const PHOTO = 6;                                    // с: сколько висит фото
+// залпы: место на экране (доли от середины, y вверх), момент разрыва, размах; dx — откуда взлетел заряд
+const SALVO = [{ x: -1.30, y: 0.50, t: 1.05, r: 0.62, dx: 0.16 }, { x: 1.28, y: 0.54, t: 1.55, r: 0.70, dx: -0.2 }, { x: -1.34, y: -0.48, t: 2.1, r: 0.56, dx: 0.1 }, { x: 1.32, y: -0.50, t: 2.6, r: 0.60, dx: -0.12 }];
+const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, FACE = 7.3;
+export const VOICE_AT = HIT + 0.6;
 
-// t — время, L — длина, n — сколько сторон. Возвращает всё, чем управляет ролик.
-export function direct(t, L, n) {
-  const start = IGNITE + 0.7, end = L - TAIL, w = Array.from({ length: n }, (_, i) => (i ? 1 : 1.35)), sum = w.reduce((a, b) => a + b);
-  // какая сторона, сколько у неё прошло; поворот — в конце её времени
-  let a = start, side = n, u = 1, turn = 0;
-  for (let i = 0; i < n; i++) { const d = ((end - start) * w[i]) / sum; if (t < a + d || i === n - 1) { side = i; u = clamp((t - a) / d); turn = smooth((t - (a + d - TURN * 0.5)) / TURN); break; } a += d; }
-  // последний поворот заходит в финал: сфера снова встаёт словами к зрителю
-  const intro = 0.10 * clamp(t / 2) + 0.90 * smooth((t - 1.75) / 1.75), swirl = (1 - out3(t / (IGNITE + 1.0))) * -2.6;
-  const fin = smooth((t - end) / 1.5), boom = end + 0.95, push = smooth(u * 1.15) * (1 - turn);
-  const born = t - IGNITE, pop = born < 0 ? 0 : Math.exp(-born * 2.6), pop2 = t < boom ? 0 : Math.exp(-(t - boom) * 2.2);
+// Расписание по содержимому: fig — есть фигурка, media — null | "image" | "video", dur — длина видео, chars — букв в тексте.
+export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0 }) {
+  const P = { shots: [], n: 1 + (fig ? 1 : 0) + (media ? 1 : 0) };
+  const read = Math.min(8.5, Math.max(2.4, 1.6 + chars * 0.05));
+  let c = FACE;
+  const near = (kind, side, hold) => { P.shots.push({ kind, side, blink: c, in: c + 0.32, hold: c + 1.05, out: c + 1.05 + hold }); c += 1.05 + hold + 0.75; };
+  const turn = (to, d) => { P.shots.push({ kind: "turn", from: c - 0.35, d, to }); c += d - 0.35 + 0.1; };
+  near("near", 0, read);
+  if (fig) { turn(1, 1.7); near("near", 1, 1.6); }
+  if (media) {
+    turn(P.n - 1, 1.7);
+    const hold = media === "video" ? Math.max(1.2, dur - 0.15) : PHOTO, m = { wave: c, split: c + 0.85, open: c + 1.45 };
+    m.full = m.open + 1.05; m.close = m.full + hold; m.heal = m.close + 0.75; m.done = m.heal + 0.95;
+    P.media = m; c = m.done + 0.15;
+  }
+  // под длинный голос последняя часть просто держится дольше
+  if (!fig && !media) turn(1, 2.8);
+  c = Math.max(c, VOICE_AT + voice + 0.4);
+  P.last = c; P.fly = c + 0.42; P.dark = P.fly + 0.62; P.sign = P.dark + 0.35; P.len = P.sign + 3.5;
+  P.bursts = [...SALVO, { x: 0, y: 0, t: HIT, r: 1.15, dx: -1.35, hit: true }, { x: -1.42, y: 0.66, t: P.sign + 0.45, r: 0.48, dx: 0.1 }, { x: 1.42, y: -0.62, t: P.sign + 1.05, r: 0.48, dx: -0.1 }];
+  return P;
+}
+
+// что происходит в момент t. near — во сколько раз приблизиться к стороне, чтобы она заняла экран
+export function direct(t, P, near) {
+  const n = P.n, u = seg(t, RUSH, ARRIVE - RUSH), after = t - ARRIVE;
+  let zoom = t < RUSH ? 0.012 + 0.016 * seg(t, 2.6, RUSH - 2.6) : t < ARRIVE ? 0.028 * Math.pow(1.30 / 0.028, u * u) : 1 + 0.30 * Math.exp(-after * 4.2) * Math.cos(after * 5.5);
+  // влетел, крутясь, и доворачивается лицом
+  let spin = -Math.PI * 2 * 1.5 * Math.pow(1 - seg(t, RUSH, FACE - 0.05 - RUSH), 2.3), push = 0, side = 0, blink = 0;
+  const wink = (at) => { const x = (t - at) / 0.42; return x > 0 && x < 1 ? Math.pow(Math.sin(Math.PI * x), 2) : 0; };
+  let turned = 0;
+  for (const s of P.shots) {
+    if (s.kind === "turn") turned += (s.to * (n === 1 ? 1 : 1 / n) - turned) * smooth((t - s.from) / s.d);
+    else { blink = Math.max(blink, wink(s.blink)); const k = smooth((t - s.in) / (s.hold - s.in)) * (1 - smooth((t - s.out) / 0.8)); if (k > push) { push = k; side = s.side; } }
+  }
+  spin += turned * Math.PI * 2;
+  blink = Math.max(blink, wink(P.last));
+  zoom *= 1 + (near - 1) * push + 0.035 * push * Math.sin(t * 0.5);
+  const M = P.media, wave = M ? seg(t, M.wave, 1.05) : 0, back = M ? smooth((t - M.heal) / 0.9) : 0;
+  const cut = M ? seg(t, M.split, 0.75) : 0, gap = M ? smooth((t - M.split - 0.12) / 1.0) * (1 - smooth((t - M.heal + 0.1) / 0.8)) : 0;
+  const fly = seg(t, P.fly, P.dark - P.fly), dark = t >= P.dark, lit = smooth((t - HIT) / 0.7), born = t - HIT, pop = born < 0 ? 0 : Math.exp(-born * 2.8);
+  if (fly > 0) zoom *= Math.pow(26, Math.pow(fly, 2.1));
+  const calm = 1 - push, shake = after > 0 && after < 0.7 ? Math.exp(-after * 6) * 0.05 : 0;
+  // свет залпов на фоне: вспышка и остаток — обстановка проступает по углам
+  const fires = P.bursts.slice(0, 5).map((b) => { const a = t - b.t; return [b.x, b.y, a < 0 ? 0 : (b.hit ? 0.9 : 0.85) * Math.exp(-a * 1.5) + (b.hit ? 0 : 0.30) * (1 - smooth((t - RUSH) / 1)), b.r * 0.95]; });
   return {
-    spin: ((side + turn) / n) * Math.PI * 2 + swirl,
-    tilt: 0.06 * Math.sin(t * 0.7),
-    zoom: (0.27 + 0.73 * intro) * (1 + (side ? 0.17 : 0.25) * push) * (1 - 0.10 * fin) * (1 + 0.05 * pop),
-    yaw: (0.20 * Math.sin(t * 0.42 - 0.9) + (side % 2 ? -0.10 : 0.08) * push) * (1 - 0.7 * fin), pitch: 0.05 + 0.07 * Math.sin(t * 0.33 + side * 1.7) * (1 - fin),
-    lift: 2.0 * (1 - intro),                       // насколько сфера ниже середины кадра вначале
-    warm: smooth(born / 0.8), text: smooth((born - 0.35) / 0.9),
-    lit: born < 0 ? 0 : 2.6 * Math.pow(clamp(born / 1.9), 0.75), dim: 0.13 + 0.05 * clamp(t),      // обстановка загорается от сферы
-    flash: pop * 1.5 + pop2 * 1.2, boost: pop * 1.3 + pop2 * 1.1,
-    ex: smooth(t / 0.7) * (1 - smooth((t - L + 0.55) / 0.5)),
-    comet: (t - (IGNITE - 1.15)) / 1.15, burst: born, burst2: t - boom,
-    title: smooth((t - 0.45) / 1.3), titleOut: smooth((t - IGNITE + 0.75) / 0.7),
-    sign: smooth((t - boom - 0.1) / 0.9),
+    spin, zoom, tilt: 0.05 * Math.sin(t * 0.7) * calm,
+    yaw: 0.13 * Math.sin(t * 0.45 - 0.7) * calm * (M ? 1 - gap : 1), pitch: (0.05 + 0.05 * Math.sin(t * 0.36)) * calm,
+    push, side, lift: 0.62 * (1 - smooth((t - RUSH) / (ARRIVE - RUSH))),       // вдали предмет виден под надписью
+    shakeX: shake * Math.sin(t * 71), shakeY: shake * Math.cos(t * 83),
+    body: t > 2.6 && !dark && !(M && t > M.full && t < M.close), warm: lit, text: smooth((born - 0.2) / 0.8) * (1 - gap) * (1 - smooth(fly * 2)),
+    base: dark ? 0 : 0.38 * smooth((t - TEXT_OUT - 0.1) / 0.9) + 0.62 * lit, fires, snow: smooth((born - 0.05) / 1.6) * (dark ? 0.35 : 1) * (1 - 0.75 * push),
+    flash: pop * 1.6 + blink * 1.5 + (M ? gap * 0.15 : 0), boost: pop * 1.2 + blink * 1.15 + smooth(fly * 1.4) * 0.35,
+    warp: Math.sin(Math.PI * clamp(seg(t, RUSH - 0.15, ARRIVE - RUSH + 0.35))) + 1.1 * smooth(fly * 1.6) * (dark ? 0 : 1), ring: after > 0 && after < 1.1 ? after : -1, star: t > 2.7 && t < ARRIVE ? smooth((t - 2.7) / 0.6) * (1 - smooth(u * 1.5)) : 0,
+    ex: smooth((t - 0.42) / 0.15) * (1 - smooth((t - P.len + 0.6) / 0.5)), flood: smooth((fly - 0.50) / 0.20) * (dark ? 1 - smooth((t - P.dark) / 0.28) : 1),
+    title: seg(t, TEXT_IN, 1.35), titleOut: smooth((t - TEXT_OUT) / 0.5), sign: seg(t, P.sign, 1.4),
+    wave: wave > 0 && wave < 1 ? -1.5 + 3.2 * wave : 9, waveK: Math.sin(Math.PI * wave), cut: M && t > M.split && t < M.done ? (t < M.heal ? -1.5 + 3.4 * cut : 1.9 - 3.4 * back) : -9, gap,
+    mist: M ? smooth((t - M.split - 0.35) / 1.25) * (1 - smooth((t - M.heal + 0.25) / 1.0)) : 0, mistOut: M ? smooth((t - M.open - 0.35) / 1.0) * (1 - smooth((t - M.close) / 0.45)) : 0,
+    show: M ? smooth((t - M.open) / 1.05) * (1 - smooth((t - M.close) / 0.95)) : 0, videoOn: !!M && t >= M.open && t < M.heal + 0.2,
   };
 }
 
-// ---------- титры ----------
+// ---------- титры: золото с блёстками ----------
 const SERIF = '"Cormorant Garamond", "Times New Roman", serif', HAND = '"Marck Script", "Segoe Print", cursive';
 function titleTexture(lines) {
   const c = document.createElement("canvas"), g = c.getContext("2d");
-  c.width = 1600; c.height = 560;
+  c.width = 1800; c.height = 720;
   g.textAlign = "center"; g.textBaseline = "alphabetic";
-  for (const { text, font, size, y, color } of lines) {
+  for (const { text, font, size, y } of lines) {
     let s = size;
-    do { g.font = font.replace("%", s); s -= 6; } while (g.measureText(text).width > 1460 && s > 40);
-    g.shadowColor = "rgba(0, 0, 0, .75)"; g.shadowBlur = 26; g.fillStyle = color; g.fillText(text, 800, y);
-    g.shadowBlur = 0; g.fillText(text, 800, y);
+    do { g.font = font.replace("%", s); s -= 6; } while (g.measureText(text).width > 1640 && s > 40);
+    const gr = g.createLinearGradient(0, y - s * 0.75, 0, y + s * 0.2);
+    gr.addColorStop(0, "#fff6dc"); gr.addColorStop(0.45, "#ffd98c"); gr.addColorStop(1, "#e79a35");
+    g.fillStyle = gr; g.fillText(text, 900, y);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 function title(w, y) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.35), new THREE.ShaderMaterial({
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.4), new THREE.ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false,
-    uniforms: { map: { value: null }, a: { value: 0 }, o: { value: 0 }, tone: { value: new THREE.Color("#ffc46e") } },
+    uniforms: { map: { value: null }, a: { value: 0 }, o: { value: 0 }, T: { value: 0 } },
     vertexShader: `varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    // a — проступает слева направо, по краю бежит свет; o — тает вверх
-    fragmentShader: `varying vec2 v; uniform sampler2D map; uniform float a, o; uniform vec3 tone;
+    // a — буквы проявляются слева направо, чуть поднимаясь, по краю бежит искра; o — рассыпаются
+    fragmentShader: `varying vec2 v; uniform sampler2D map; uniform float a, o, T;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       void main() {
-        vec2 p = v; p.y -= o * 0.05 * (0.5 + h(floor(v * vec2(90.0, 30.0)))); vec4 c = texture2D(map, p); float x = a * 1.3 - 0.15 - v.x, on = smoothstep(0.0, 0.16, x), edge = smoothstep(0.0, 0.03, x) * smoothstep(0.16, 0.03, x);
-        float al = c.a * on * smoothstep(0.0, 0.35, 1.0 - o * (0.7 + 0.6 * h(floor(v * vec2(260.0, 90.0)))));
-        gl_FragColor = linearToOutputTexel(vec4(c.rgb * 0.95 + tone * (edge * 2.6 + o * 1.2), al));
+        float x = a * 1.35 - 0.18 - v.x, on = smoothstep(0.0, 0.18, x), edge = smoothstep(0.0, 0.03, x) * smoothstep(0.18, 0.03, x);
+        vec2 p = v; p.y += (1.0 - on) * 0.05; float gr = h(floor(v * vec2(300.0, 120.0)));
+        p += o * (vec2(h(floor(v * vec2(150.0, 60.0))), gr) - vec2(0.5, 0.3)) * 0.10;
+        vec4 c = texture2D(map, p); float al = c.a * on * smoothstep(0.0, 0.35, 1.0 - o * (0.65 + 0.7 * gr));
+        float gl = pow(0.5 + 0.5 * sin(T * (2.0 + 5.0 * gr) + gr * 60.0), 14.0) * step(0.72, h(floor(v * vec2(420.0, 168.0)) + 3.0));      // блёстки
+        float shine = exp(-pow((v.x + v.y * 0.25 - fract(T * 0.22) * 1.8 + 0.3) * 9.0, 2.0));
+        gl_FragColor = linearToOutputTexel(vec4(c.rgb * (1.0 + 0.35 * shine) + vec3(2.6, 1.9, 0.9) * (gl * 0.9 + edge * 1.4 + o * 0.9), al));
       }`,
   }));
-  m.renderOrder = 30; m.position.set(0, y, -3); m.frustumCulled = false;
+  m.renderOrder = 30; m.position.set(0, y, -3); m.frustumCulled = false; m.visible = false;
   return m;
 }
 
-// ---------- искры: вспышка, спираль вокруг сферы, комета ----------
-function sparks(n) {
-  const g = new THREE.BufferGeometry(), s = new Float32Array(n * 4).map(() => Math.random());
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-  g.setAttribute("aD", new THREE.BufferAttribute(s, 4));
-  g.setAttribute("aI", new THREE.BufferAttribute(new Float32Array(n).map((_, i) => i / n), 1));
+// ---------- салют ----------
+// У каждого залпа — заряд с вьющимся хвостом и разрыв: искры-штрихи (каждая — цепочка точек) тормозят, оседают и дотлевают.
+function fireworks(bursts, lite) {
+  const pos = [], c = [], d = [], e = [], N = lite ? 70 : 120, K = lite ? 7 : 10;
+  bursts.forEach((b, i) => {
+    const push = (...r) => { pos.push(b.x, b.y, 0); c.push(b.t, b.r, b.dx, b.hit ? 1 : 0); d.push(...r); e.push(i, Math.random(), Math.random()); };
+    for (let k = 0; k < 90; k++) push(0, 0, k / 90, -1);                       // заряд
+    for (let s = 0; s < N * (b.hit ? 1.5 : 1); s++) {
+      const a = Math.random() * 6.2832, z = Math.random() * 2 - 1, q = Math.sqrt(1 - z * z) * (0.75 + 0.35 * Math.random());
+      for (let k = 0; k < K; k++) push(Math.cos(a) * q, Math.sin(a) * q, k / K, Math.random());
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  for (const [n, v, k] of [["position", pos, 3], ["aC", c, 4], ["aD", d, 4], ["aE", e, 3]]) g.setAttribute(n, new THREE.Float32BufferAttribute(v, k));
   const p = new THREE.Points(g, glowBlend(new THREE.ShaderMaterial({
-    depthTest: false,
-    uniforms: { uT: { value: 0 }, uB: { value: -1 }, uB2: { value: -1 }, uC: { value: -1 }, uScale: { value: 1 }, tone: { value: new THREE.Color("#ffc46e") } },
-    vertexShader: `attribute vec4 aD; attribute float aI; uniform float uT, uB, uB2, uC, uScale; varying float vA, vH;
-      vec3 path(float t) { t = clamp(t, 0.0, 1.0); float k = 1.0 - t; return vec3(-4.6, 2.5, 1.2) * k * k + vec3(-0.4, 3.1, 1.8) * 2.0 * k * t; }      // дуга кометы, в конце — сердце сферы
+    depthTest: false, uniforms: { T: { value: 0 }, tone: { value: new THREE.Color("#ffc46e") } },
+    vertexShader: `attribute vec4 aC, aD; attribute vec3 aE; uniform float T; varying float vA, vH; varying vec3 vK;
       void main() {
-        vec3 p = vec3(0.0); vA = 0.0; vH = 0.5; float sz = 0.020;
-        float th = aD.x * 6.2832, y = aD.y * 2.0 - 1.0; vec3 dir = vec3(sqrt(1.0 - y * y) * cos(th), y, sqrt(1.0 - y * y) * sin(th));
-        if (aI < 0.14) {                                     // комета: хвост отстаёт
-          float lag = aI / 0.14, t = uC - lag * 0.26; p = path(t) + dir * (0.02 + 0.13 * lag) * (1.0 - clamp(t, 0.0, 1.0) * 0.6);
-          vA = step(0.0, t) * step(uC, 1.12) * (1.0 - lag) * (0.5 + 0.5 * aD.z) * 1.6; sz = mix(0.085, 0.022, sqrt(lag)); vH = 1.0 - lag;
-        } else if (aI < 0.66) {                              // вспышка: разлетаются, замедляются, оседают
-          float b = aI < 0.42 ? uB : uB2, life = 1.6 + 1.9 * aD.z;
-          if (b > 0.0) { p = dir * (0.9 + (1.0 - exp(-b * 1.7)) * (0.6 + 2.6 * aD.w * aD.w)); p.y -= 0.13 * b * b; vA = pow(max(1.0 - b / life, 0.0), 1.4) * (0.55 + 0.45 * sin(uT * (9.0 + 14.0 * aD.w) + aD.x * 40.0)); sz = 0.014 + 0.028 * aD.w; vH = aD.w; }
-        } else {                                             // спираль: поднимается вокруг сферы, пока та горит
-          float k = fract(aD.x + uT * (0.05 + 0.03 * aD.z)), an = aD.y * 6.2832 + uT * (0.5 + 0.35 * aD.w) + k * 5.0, R = 1.35 + 0.75 * aD.w;
-          p = vec3(cos(an) * R, -1.25 + 2.7 * k, sin(an) * R); vA = smoothstep(0.2, 1.8, uB) * sin(k * 3.1416) * (0.15 + 0.55 * pow(0.5 + 0.5 * sin(uT * (2.0 + 3.0 * aD.z) + aD.w * 50.0), 3.0)); sz = 0.010 + 0.014 * aD.z;
+        float t = T - aC.x, k = aD.z; vec2 c = position.xy, q = c; float sz = 0.0; vA = 0.0; vH = 0.0; vK = mix(vec3(1.0, 0.62, 0.16), vec3(1.0, 0.36, 0.12), step(0.5, fract(aE.x * 0.5)) * 0.6);
+        if (aD.w < 0.0) {                                     // заряд взлетает, хвост вьётся и осыпается
+          float up = 0.80, lag = k * 0.42, s = (t - lag * (0.6 + 0.4 * aE.y) + up) / up; vec2 from = vec2(c.x + aC.z, -1.0);
+          if (s > 0.0 && t - lag < 0.0 && t < 0.5) {
+            float r = 1.0 - pow(1.0 - clamp(s, 0.0, 1.0), 1.7); q = mix(from, c, r); vec2 dir = normalize(c - from), side = vec2(-dir.y, dir.x);
+            q += side * (0.10 * sin(r * 3.1416) * sign(aC.z + 0.001) * (1.0 + 2.2 * aC.w) + 0.022 * sin(s * 26.0) * (1.0 + aC.w)) + (vec2(aE.y, aE.z) - 0.5) * 0.05 * k; q.y -= k * k * 0.05;
+            vA = (1.0 - k) * (0.5 + 0.5 * aE.z) * 1.5; vH = 1.0 - k * 1.4; sz = mix(26.0, 5.0, sqrt(k)) * (1.0 + 0.7 * aC.w);
+          }
+        } else if (t > 0.0) {
+          float life = 1.5 + 0.9 * aD.w, s = max(t - k * (0.05 + 0.16 * exp(-t * 1.2)), 0.0), R = aC.y * (1.0 - exp(-s * 2.7));
+          q = c + aD.xy * R; q.y -= 0.16 * s * s * (0.6 + 0.6 * aD.w);
+          float old = clamp(t / life, 0.0, 1.0); vA = pow(1.0 - old, 1.3) * (1.0 - k * 0.85) * mix(1.0, step(0.35, fract(sin(dot(vec2(aE.y, floor(T * 18.0)), vec2(12.9, 78.2))) * 43758.5)), smoothstep(0.45, 0.8, old)) * 1.25;
+          vH = (1.0 - smoothstep(0.0, 0.5, old)) * (1.0 - k); sz = mix(8.5, 3.6, k) * (1.0 - 0.4 * old);
         }
-        vec4 m = modelViewMatrix * vec4(p, 1.0); gl_PointSize = min(uScale * sz * 2.6 / -m.z, 90.0); gl_Position = projectionMatrix * m;
+        gl_PointSize = sz; gl_Position = projectionMatrix * modelViewMatrix * vec4(q * 0.8, -3.0, 1.0);
       }`,
-    fragmentShader: `uniform vec3 tone; varying float vA, vH; void main() { float r = length(gl_PointCoord * 2.0 - 1.0), a = pow(max(1.0 - r, 0.0), 2.4) * 2.2; gl_FragColor = linearToOutputTexel(vec4(mix(tone * 1.5, vec3(2.4, 2.2, 1.9), vH * vH) * a * vA, 1.0)); }`,
+    fragmentShader: `varying float vA, vH; varying vec3 vK; void main() { float r = length(gl_PointCoord * 2.0 - 1.0), a = pow(max(1.0 - r, 0.0), 1.5); gl_FragColor = linearToOutputTexel(vec4(mix(vK * 1.5, vec3(2.8, 2.3, 1.4), clamp(vH, 0.0, 1.0)) * a * vA, 1.0)); }`,
   })));
-  p.renderOrder = 12; p.frustumCulled = false;
-  return p;
-}
-// размытые огни между камерой и сферой: глубина кадра
-function bokeh(n) {
-  const g = new THREE.BufferGeometry(), pos = [], d = [];
-  for (let i = 0; i < n; i++) { const a = Math.random() * 6.2832, r = 0.75 + Math.random() * 0.9; pos.push(Math.cos(a) * r * 1.5, Math.sin(a) * r * 0.85, 0); d.push(Math.random(), Math.random(), Math.random(), Math.random()); }
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("aD", new THREE.Float32BufferAttribute(d, 4));
-  const p = new THREE.Points(g, glowBlend(new THREE.ShaderMaterial({
-    depthTest: false, uniforms: { uT: { value: 0 }, k: { value: 0 }, tone: { value: new THREE.Color("#ffc46e") } },
-    vertexShader: `attribute vec4 aD; uniform float uT; varying float vA; varying float vM; void main() { vec3 p = position; p.x += 0.16 * sin(uT * (0.13 + 0.1 * aD.x) + aD.y * 9.0); p.y += 0.12 * sin(uT * (0.11 + 0.1 * aD.z) + aD.w * 9.0); vA = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uT * (0.4 + 0.5 * aD.w) + aD.x * 20.0), 2.0); vM = aD.z; vec4 m = modelViewMatrix * vec4(p.xy, -3.0, 1.0); gl_PointSize = 40.0 + 110.0 * aD.y * aD.y; gl_Position = projectionMatrix * m; }`,
-    fragmentShader: `uniform float k; uniform vec3 tone; varying float vA, vM; void main() { float r = length(gl_PointCoord * 2.0 - 1.0), a = smoothstep(1.0, 0.86, r) * (0.55 + 0.45 * smoothstep(0.55, 0.95, r)); gl_FragColor = linearToOutputTexel(vec4(mix(tone, vec3(1.0, 0.9, 0.75), vM * 0.6) * a * vA * 0.075 * k, 1.0)); }`,
-  })));
-  p.renderOrder = 25; p.frustumCulled = false;
+  p.renderOrder = 28; p.frustumCulled = false;
   return p;
 }
 
-export function createFilm({ name, lite }) {
-  const front = new THREE.Group(), world = new THREE.Group();      // front едет вместе с камерой, world стоит со сферой
-  const head = title(2.25, 0.17), sign = title(1.35, -0.66), sp = sparks(lite ? 420 : 760), bk = bokeh(lite ? 12 : 20);
-  front.add(head, sign, bk); world.add(sp);
+// ---------- снег перед камерой ----------
+function snowfall(n) {
+  const g = new THREE.BufferGeometry(), a = new Float32Array(n * 4).map(() => Math.random());
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute("aD", new THREE.BufferAttribute(a, 4));
+  const p = new THREE.Points(g, glowBlend(new THREE.ShaderMaterial({
+    depthTest: false, uniforms: { T: { value: 0 }, k: { value: 0 } },
+    vertexShader: `attribute vec4 aD; uniform float T, k; varying float vA, vB; void main() {
+        float z = aD.z * aD.z, y = 1.0 - 2.0 * fract(aD.y + T * (0.035 + 0.075 * z)), x = (aD.x * 2.0 - 1.0) * 1.9 + 0.09 * sin(T * (0.4 + aD.w) + aD.y * 20.0);
+        vA = step(aD.w, k) * (0.25 + 0.6 * z) * (0.6 + 0.4 * sin(T * (1.0 + 2.0 * aD.x) + aD.y * 30.0)); vB = z; gl_PointSize = 3.0 + 15.0 * z * z; gl_Position = projectionMatrix * modelViewMatrix * vec4(x, y, -3.0, 1.0); }`,
+    fragmentShader: `varying float vA, vB; void main() { float r = length(gl_PointCoord * 2.0 - 1.0), a = pow(max(1.0 - r, 0.0), mix(1.2, 0.8, vB)); gl_FragColor = linearToOutputTexel(vec4(vec3(0.92, 0.95, 1.05) * a * vA * 0.8, 1.0)); }`,
+  })));
+  p.renderOrder = 24; p.frustumCulled = false;
+  return p;
+}
+
+// ---------- полный экран: сверхсвет, ударная волна, туман, фото или видео ----------
+const FULL = `varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }`, plane = () => new THREE.PlaneGeometry(1, 1);
+const NOISE = `float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+  float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * n(p); p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.03 + 7.1; a *= 0.5; } return s; }`;
+function overlay(uniforms, fragment, order, normal) {
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms, vertexShader: FULL, fragmentShader: fragment });
+  if (!normal) { mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; }
+  const m = new THREE.Mesh(plane(), mat); m.renderOrder = order; m.frustumCulled = false; m.visible = false;
+  return m;
+}
+const val = (value) => ({ value });
+const speedLines = () => overlay({ T: val(0), k: val(0), ring: val(-1), star: val(0), sy: val(0), flood: val(0), tone: val(new THREE.Color(1, 1, 1)) }, `varying vec2 v; uniform float T, k, ring, star, sy, flood; uniform vec3 tone; ${NOISE}
+  void main() {
+    vec2 c = (v - 0.5) * vec2(1.7778, 1.0); float r = length(c), an = atan(c.y, c.x), o = 0.0; vec3 col = vec3(0.0);
+    for (int i = 0; i < 3; i++) { float I = float(i), cells = 70.0 + 60.0 * I, a = an / 6.2832 * cells, id = floor(a), q = h(vec2(id, I)), w = abs(fract(a) - 0.5) * 2.0; float z = fract(q * 7.0 + T * (1.6 + 1.4 * q)), len = 0.10 + 0.55 * z; float s = smoothstep(z * 1.1 - len, z * 1.1, r) * smoothstep(z * 1.1 + 0.02, z * 1.1, r); o += step(0.45, q) * s * smoothstep(0.9, 0.0, w) * smoothstep(0.04, 0.4, r); }
+    col += o * k * mix(vec3(0.75, 0.85, 1.4), tone * 1.4, 0.45) * 0.8 + k * exp(-r * r * 40.0) * vec3(1.2, 1.25, 1.5) * 0.07;
+    if (ring > 0.0) { float R = ring * 1.5, e = exp(-pow((r - R) / (0.007 + ring * 0.022), 2.0)); col += e * exp(-ring * 3.6) * mix(vec3(0.7, 0.85, 1.5), tone, 0.3) * 1.3; }
+    if (star > 0.0) { vec2 s = c - vec2(0.0, sy); float g = exp(-dot(s, s) * 900.0) * 2.2 + exp(-abs(s.y) * 260.0 - abs(s.x) * 16.0) * 0.9 + exp(-abs(s.x) * 260.0 - abs(s.y) * 26.0) * 0.6; col += g * star * (0.8 + 0.2 * sin(T * 21.0)) * vec3(0.8, 0.95, 1.5); }
+    float f = flood; col = mix(col, tone * (0.75 + 0.5 * exp(-r * r * 5.0)) + 0.10 * exp(-r * r * 9.0), f);
+    gl_FragColor = linearToOutputTexel(vec4(col, 1.0)) * vec4(1.0, 1.0, 1.0, 0.0) + vec4(0.0, 0.0, 0.0, f);
+  }`, 40);
+const mist = () => overlay({ T: val(0), p: val(0), o: val(0), a: val(new THREE.Color()), b: val(new THREE.Color()), c: val(new THREE.Color()) }, `varying vec2 v; uniform float T, p, o; uniform vec3 a, b, c; ${NOISE}
+  void main() {
+    vec2 q = (v - 0.5) * vec2(1.7778, 1.0); float r = length(q), sw = 1.7 * exp(-r * 1.6) + T * 0.22; vec2 s = mat2(cos(sw), -sin(sw), sin(sw), cos(sw)) * q;
+    vec2 w = vec2(fbm(s * 2.6 + T * 0.25), fbm(s * 2.6 - T * 0.2 + 5.0)); float f = fbm(s * 3.1 + w * 2.2 - q * p * 1.6), g = fbm(s * 5.0 - w * 1.7 + 9.0);
+    float R = p * 1.55, body = smoothstep(R, R * 0.25 - 0.05, r + (f - 0.5) * 0.7) * smoothstep(0.0, 0.12, p), ray = pow(fbm(vec2(atan(q.y, q.x) * 3.2, T * 0.5 - r * 1.5)), 2.0) * exp(-r * 1.7);
+    vec3 col = mix(a, b, smoothstep(0.3, 0.7, f)); col = mix(col, c, smoothstep(0.45, 0.8, g) * 0.8); float d = body * (0.35 + 1.0 * f) * (1.0 - o);
+    col = col * d * (0.45 + 1.1 * pow(g, 2.0)) + mix(b, c, 0.4) * (ray * 0.55 + exp(-r * r * 20.0) * 0.30) * body * (1.0 - o) * (1.0 - p * 0.6);
+    gl_FragColor = linearToOutputTexel(vec4(col, 1.0)) * vec4(1.0, 1.0, 1.0, 0.0) + vec4(0.0, 0.0, 0.0, clamp(d * 0.92, 0.0, 1.0));
+  }`, 26);
+// g — от круга в сфере до полного кадра; если фото вертикальное, по бокам — оно же, размытое
+const screen = () => overlay({ map: val(null), g: val(0), asp: val(1), r0: val(0.3), a: val(new THREE.Color()), T: val(0), px: val(new THREE.Vector2(0.01, 0.01)) }, `varying vec2 v; uniform sampler2D map; uniform float g, asp, r0, T; uniform vec3 a; uniform vec2 px;
+  void main() {
+    vec2 q = (v - 0.5) * vec2(1.7778, 1.0), H = mix(vec2(r0), vec2(0.8889, 0.5) + 0.02, g); float rad = mix(r0, 0.0, smoothstep(0.55, 1.0, g));
+    vec2 e = abs(q) - H + rad; float d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - rad;
+    vec2 s = q / (2.0 * H), k = H.x / H.y > asp ? vec2(1.0, asp * H.y / H.x) : vec2(H.x / (H.y * asp), 1.0);                       // cover
+    vec2 cu = s * k; float cut = min(k.x, k.y); vec3 col;
+    if (cut > 0.72 || g < 0.02) col = texture2D(map, cu + 0.5).rgb;
+    else {
+      vec2 ct = H.x / H.y > asp ? vec2(s.x * H.x / (H.y * asp), s.y) : vec2(s.x, s.y * asp * H.y / H.x); vec3 bl = vec3(0.0); float w = 0.0;
+      for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) { float t = exp(-float(i * i + j * j) * 0.14); bl += texture2D(map, clamp(cu * 0.92 + 0.5 + vec2(float(i), float(j)) * 0.028, 0.002, 0.998), 5.0).rgb * t; w += t; }
+      float mixk = smoothstep(0.35, 0.9, g), inn = smoothstep(0.503, 0.499, max(abs(ct.x), abs(ct.y))); col = mix(texture2D(map, cu + 0.5).rgb, mix(bl / w * 0.38, texture2D(map, ct + 0.5).rgb, inn), mixk);
+    }
+    float in1 = smoothstep(0.004, -0.004, d), rim = exp(-abs(d) * 60.0) * (1.0 - smoothstep(0.85, 1.0, g));
+    vec4 o = linearToOutputTexel(vec4(col, 1.0)); gl_FragColor = vec4(o.rgb * in1 + a * rim * 1.6, in1);
+  }`, 27);
+
+// mist — три цвета тумана дизайна; media — { kind, el | bitmap }
+export function createFilm({ name, lite, plan, colors, media }) {
+  const front = new THREE.Group(), world = new THREE.Group();      // front едет вместе с камерой
+  const head = title(2.45, 0.0), sign = title(2.5, 0.0), fw = fireworks(plan.bursts, lite), sn = snowfall(lite ? 150 : 260), sl = speedLines(), mi = mist(), sc = screen();
+  front.add(head, sign, fw, sn, sl, mi, sc);
   front.visible = world.visible = false;
+  ["a", "b", "c"].forEach((k, i) => mi.material.uniforms[k].value.set(colors[i])); sc.material.uniforms.a.value.set(colors[1]);
+  let tex = null, playing = false;
+  if (media) {
+    if (media.kind === "image") {
+      const b = media.bitmap, k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement("canvas");
+      c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+      tex = new THREE.CanvasTexture(c); sc.material.uniforms.asp.value = b.width / b.height;
+    } else { tex = new THREE.VideoTexture(media.el); sc.material.uniforms.asp.value = (media.el.videoWidth || 16) / (media.el.videoHeight || 9); }
+    tex.colorSpace = THREE.SRGBColorSpace; if (media.kind === "video") { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; }
+    sc.material.uniforms.map.value = tex;
+  }
   Promise.all([document.fonts.load(`600 120px ${SERIF}`, "Aя"), document.fonts.load(`400 90px ${HAND}`, "Aя")]).catch(() => {}).then(() => {
-    head.material.uniforms.map.value = titleTexture([{ text: name || "Тебе", font: `600 %px ${SERIF}`, size: 250, y: 270, color: "#fff3dc" }, { text: "это для тебя", font: `400 %px ${HAND}`, size: 118, y: 440, color: "#ffd79a" }]);
-    sign.material.uniforms.map.value = titleTexture([{ text: "С теплом", font: `400 %px ${HAND}`, size: 220, y: 340, color: "#ffe3b0" }]);
+    head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 290, y: 330 }, { text: "это для тебя!", font: `400 %px ${HAND}`, size: 170, y: 560 }]);
+    sign.material.uniforms.map.value = titleTexture([{ text: "С наилучшими", font: `400 %px ${HAND}`, size: 230, y: 320 }, { text: "пожеланиями", font: `400 %px ${HAND}`, size: 230, y: 560 }]);
   });
   const q = new THREE.Vector3();
   return {
     front, world,
-    // камера: dist — расстояние до сферы при zoom 1, aim — середина формы
-    camera(cam, d, dist, aim) {
+    // камера: dist — расстояние до сферы при zoom 1, aim — на что смотрим, half — сколько видно от середины вверх при zoom 1
+    camera(cam, d, dist, aim, half) {
       const z = dist / d.zoom;
-      q.set(aim.x, aim.y + d.lift, 0);
+      q.set(aim.x + d.shakeX, aim.y + d.shakeY + d.lift * half / d.zoom, 0);
       cam.position.set(q.x + Math.sin(d.yaw) * Math.cos(d.pitch) * z, q.y + Math.sin(d.pitch) * z, Math.cos(d.yaw) * Math.cos(d.pitch) * z);
       cam.lookAt(q); cam.updateMatrixWorld();
       front.position.copy(cam.position); front.quaternion.copy(cam.quaternion);
     },
-    step(d, t, tone, scale) {
-      const u = sp.material.uniforms;
-      u.uT.value = t; u.uB.value = d.burst; u.uB2.value = d.burst2; u.uC.value = d.comet; u.uScale.value = scale; u.tone.value.copy(tone);
-      bk.material.uniforms.uT.value = t; bk.material.uniforms.k.value = 0.35 + 0.65 * d.warm; bk.material.uniforms.tone.value.copy(tone);
-      head.visible = d.title > 0.001 && d.titleOut < 0.999; sign.visible = d.sign > 0.001;
+    // r0 — радиус фото внутри сферы на экране (доля высоты кадра)
+    step(d, t, tone, r0) {
+      for (const m of [head, sign]) m.material.uniforms.T.value = t;
+      fw.material.uniforms.T.value = t; sn.material.uniforms.T.value = t; sn.material.uniforms.k.value = d.snow; sn.visible = d.snow > 0.001;
+      head.visible = d.title > 0 && d.titleOut < 0.999; sign.visible = d.sign > 0;
       head.material.uniforms.a.value = d.title; head.material.uniforms.o.value = d.titleOut; sign.material.uniforms.a.value = d.sign;
+      const s = sl.material.uniforms; s.T.value = t; s.k.value = d.warp; s.ring.value = d.ring; s.star.value = d.star; s.sy.value = -d.lift * 0.5; s.flood.value = d.flood; s.tone.value.copy(tone);
+      sl.visible = d.warp > 0.001 || d.ring > 0 || d.star > 0 || d.flood > 0.001;
+      const m = mi.material.uniforms; m.T.value = t; m.p.value = d.mist; m.o.value = d.mistOut; mi.visible = d.mist > 0.001 && d.mistOut < 0.999;
+      const c = sc.material.uniforms; c.g.value = d.show; c.r0.value = r0; c.T.value = t; sc.visible = !!tex && d.show > 0.001;
+      if (media && media.kind === "video" && d.videoOn !== playing) {       // видео идёт с начала и до конца, один раз
+        playing = d.videoOn; const v = media.el;
+        if (playing) { v.loop = false; v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); } else { v.loop = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+      }
     },
-    dispose() { for (const o of [head, sign, sp, bk]) { o.geometry.dispose(); const m = o.material.uniforms.map; if (m && m.value) m.value.dispose(); o.material.dispose(); } front.removeFromParent(); world.removeFromParent(); },
+    dispose() {
+      if (media && media.kind === "video") media.el.loop = true;
+      for (const o of [head, sign, fw, sn, sl, mi, sc]) { o.geometry.dispose(); const m = o.material.uniforms.map; if (m && m.value) m.value.dispose(); o.material.dispose(); }
+      front.removeFromParent(); world.removeFromParent();
+    },
   };
 }
 
 // ---------- музыка ----------
 // Музыкальная шкатулка и перезвон на вспышках: всё синтезируется, файлов нет. Возвращает остановку. quiet — под голосом.
-export function playMusic(ac, outs, L, quiet) {
+export function playMusic(ac, outs, P, quiet) {
+  const L = P.len;
   const bus = ac.createGain(), t0 = ac.currentTime + 0.05, src = [];
   bus.gain.value = quiet ? 0.26 : 0.75;
   bus.gain.setValueAtTime(bus.gain.value, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
@@ -168,21 +294,21 @@ export function playMusic(ac, outs, L, quiet) {
     o.frequency.value = f(n) * k; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * a, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len / Math.sqrt(k));
     o.connect(g); g.connect(bus); o.start(t); o.stop(t + len + 0.05); src.push(o);
   });
-  // комета: шум, который поднимается к вспышке
+  // сверхсвет: шум, который поднимается к прилёту
   const nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain(), tc = t0 + IGNITE - 1.15;
+  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain(), tc = t0 + RUSH - 0.55;
   n.buffer = nb; n.loop = true; bp.type = "bandpass"; bp.Q.value = 1.6; bp.frequency.setValueAtTime(500, tc); bp.frequency.exponentialRampToValueAtTime(5200, tc + 1.15);
   ng.gain.setValueAtTime(0.0001, tc); ng.gain.exponentialRampToValueAtTime(0.10, tc + 1.1); ng.gain.exponentialRampToValueAtTime(0.0001, tc + 1.9);
   n.connect(bp); bp.connect(ng); ng.connect(bus); n.start(tc); n.stop(tc + 2); src.push(n);
-  [[76, 0.7], [83, 1.25], [81, 1.8]].forEach(([m, at]) => bell(m, at, 0.07, 1.8));                                              // пока проступает имя
-  [64, 71, 76, 80, 83, 88].forEach((m, i) => bell(m, IGNITE + i * 0.045, 0.13 - i * 0.012, 3.2));                                // вспышка
+  [[76, 1.05], [83, 1.55], [81, 2.1], [88, 2.6]].forEach(([m, at]) => bell(m, at, 0.07, 1.8));                                              // залпы и имя
+  [64, 71, 76, 80, 83, 88].forEach((m, i) => bell(m, HIT + i * 0.045, 0.13 - i * 0.012, 3.2));                                // вспышка
   // мелодия по аккордам E — C♯m — A — B, по пентатонике: не спорит со словами
   const chords = [[64, 71, 76, 80], [61, 68, 73, 76], [57, 64, 73, 76], [59, 66, 71, 78]], order = [0, 2, 1, 3, 2, 3], tops = [88, 85, 83, 80, 83, 85, 83, 90], beat = 0.36;
-  for (let k = 0, at = IGNITE + 0.9; at < L - 1.9; k++, at += beat) {
+  for (let k = 0, at = HIT + 0.9; at < P.fly - 0.3; k++, at += beat) {
     const c = chords[Math.floor(k / 6) % 4];
     bell(c[order[k % 6]] + 12 * (k % 6 > 2 ? 1 : 0), at, 0.050, 1.5);
     if (k % 6 === 0) bell(tops[Math.floor(k / 6) % 8], at, 0.060, 2.2);
   }
-  [76, 80, 83, 88, 92].forEach((m, i) => bell(m, L - TAIL + 0.95 + i * 0.09, 0.10 - i * 0.01, 2.4));                              // финал
+  [76, 80, 83, 88, 92].forEach((m, i) => bell(m, P.sign + 0.1 + i * 0.09, 0.10 - i * 0.01, 2.4));                              // финал
   return () => { src.forEach((o) => { try { o.stop(); } catch (e) { /* уже */ } }); bus.disconnect(); wet.disconnect(); };
 }

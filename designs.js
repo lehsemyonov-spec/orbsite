@@ -1,6 +1,6 @@
 // Галерея: все дизайны из COLORS живьём, на одном холсте, в выбранной форме (shapes.js). Нажатие — выбор обоих.
 import { COLORS } from "./crystal.js";
-import { SHAPES, shapeOf } from "./shapes.js";
+import { FORMS, shapeOf } from "./shapes.js";
 import { makeLamps } from "./shelf.js";
 
 const gsap = window.gsap;
@@ -26,7 +26,7 @@ export function createDesigns({ reduced }) {
     grid.append(b);
     return { b, slot, i };
   });
-  const forms = Object.entries(SHAPES).map(([id, f]) => {
+  const forms = FORMS.map(([id, f]) => {
     const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span");
     i.type = "radio"; i.name = "designsForm"; i.value = id;
     s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${f.icon}</svg>`;

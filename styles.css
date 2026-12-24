@@ -996,6 +996,10 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .designs__in { padding-top: 76px; }
   .look__tabs { margin-bottom: 8px; }
   .tiles span { padding: 6px 2px; }
+  /* форм больше четырёх — лентой, чтобы панель не росла */
+  #bForms1, #bForms, #mForms { display: flex; margin: 0 -18px; padding: 2px 18px; overflow: auto hidden; scrollbar-width: none; }
+  #bForms1::-webkit-scrollbar, #bForms::-webkit-scrollbar, #mForms::-webkit-scrollbar { display: none; }
+  :is(#bForms1, #bForms, #mForms) label { flex: 0 0 calc((100% - 32px) / 4.4); }
   .tiles i { height: 28px; margin-bottom: 3px; }
   .tiles svg { width: 25px; height: 25px; }
   .builder__forms { margin-top: 10px; }

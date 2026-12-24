@@ -10,7 +10,7 @@
 // Ничего никуда не отправляется: имя, текст и файл живут только в памяти страницы.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend, makeShell, makeParts, setStyle, makeSnow, makeFigure, makeGlow, COLORS, colorOf, tintMatrix, styleOf } from "./crystal.js";
-import { SHAPES, shapeOf, surface, table } from "./shapes.js";
+import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { makeIce } from "./ice.js";
@@ -57,7 +57,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   const fileIn = $("#bFile"), preview = $("#bPreview"), errEl = $("#bError");
   ["#bWalls", "#mWalls"].forEach((q) => fillWalls($(q)));
   ["#bOrbs", "#mOrbs"].forEach((q) => fillColors($(q)));
-  ["#bForms1", "#bForms", "#mForms"].forEach((q) => fillTiles($(q), "form", Object.entries(SHAPES).map(([id, f]) => ({ id, name: f.name, icon: f.icon }))));
+  ["#bForms1", "#bForms", "#mForms"].forEach((q) => fillTiles($(q), "form", FORMS.map(([id, f]) => ({ id, name: f.name, icon: f.icon }))));
   ["#bFigs", "#mFigs"].forEach((q) => fillTiles($(q), "figure", FIGURES));
   root.querySelectorAll(".look").forEach(lookTabs);
   const bgInputs = [...root.querySelectorAll("[data-card-bg]")], colorInputs = [...root.querySelectorAll("[data-color]")], galleryBtns = [...root.querySelectorAll("[data-gallery]")];
@@ -330,6 +330,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     }
     S.r *= SHAPES[form].fit || 1;
     S.cx -= S.r * (SHAPES[form].shift || 0);
+    S.cy += S.r * (SHAPES[form].drop || 0);
     S.cy -= S.r * 0.5 * Math.max(0, (SHAPES[form].low || 1) - 1.1);      // форма с палочкой ниже шара — поднимаем
     if (!gl) return;
     renderer.setSize(S.W, S.H, false);
@@ -404,6 +405,12 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   function setForm(id) {
     id = shapeOf(id);
     formInputs.forEach((i) => { i.checked = i.value === id; });
+    // на телефоне формы стоят лентой — выбранная должна быть видна
+    requestAnimationFrame(() => formInputs.forEach((i) => {
+      if (!i.checked) return;
+      const l = i.parentElement, box = l.parentElement, a = l.getBoundingClientRect(), b = box.getBoundingClientRect();
+      if (b.width && (a.left < b.left || a.right > b.right)) box.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+    }));
     if (id === form) return;
     form = id;
     if (!gl) return;
@@ -809,7 +816,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100), space = cardBg === "space";
     const rr = (space ? 225 : 255) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1) * (SHAPES[form].fit || 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     cam.position.set(0, 0, Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2)));
-    cam.setViewOffset(CARD.w, CARD.h, 0, CARD.h / 2 - (space ? 292 : CARD.h / 2), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
+    cam.setViewOffset(CARD.w, CARD.h, rr * (SHAPES[form].shift || 0), CARD.h / 2 - (space ? 292 : CARD.h / 2) - rr * (SHAPES[form].drop || 0), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
     cam.updateProjectionMatrix();
     const { bg, wall } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4);
     // оборот начинается с лицевой стороны (текст к зрителю)
@@ -1488,11 +1495,17 @@ function makeRings() {
 export function shellFragments(n, detail, th, form = "sphere") {
   const sf = surface(form);
   if (SHAPES[form].detail) detail = SHAPES[form].detail - (detail < 3 ? 2 : 0);
-  const ico = new THREE.IcosahedronGeometry(1, detail);
-  const p = ico.getAttribute("position");
-  const tris = [];
-  for (let i = 0; i < p.count; i += 3) {
-    tris.push([0, 1, 2].map((k) => new V3().fromBufferAttribute(p, i + k).normalize()));
+  const SH = SHAPES[form], tris = SH.mesh ? SH.mesh(detail < 3) : [];
+  if (!SH.mesh) {
+    const ico = new THREE.IcosahedronGeometry(1, detail), p = ico.getAttribute("position");
+    for (let i = 0; i < p.count; i += 3) tris.push([0, 1, 2].map((k) => new V3().fromBufferAttribute(p, i + k).normalize()));
+    ico.dispose();
+  }
+  const cut = (groups) => groups.filter((g) => g.length).map((g) => shellPiece(form === "sphere" ? g : g.map((t) => t.map(sf.at)), th));
+  if (SH.piece) {                                          // форма сама знает свои осколки: чешуйки, ярусы, лучи
+    const by = new Map();
+    for (const t of tris) { const k = SH.piece(t[0].clone().add(t[1]).add(t[2]).normalize()); if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+    return cut([...by.values()]);
   }
   const seeds = [];
   for (let i = 0; i < n; i++) {
@@ -1506,8 +1519,7 @@ export function shellFragments(n, detail, th, form = "sphere") {
     for (let i = 0; i < seeds.length; i++) { const d = seeds[i].dot(c); if (d > bd) { bd = d; best = i; } }
     groups[best].push(t);
   }
-  ico.dispose();
-  return groups.filter((g) => g.length).map((g) => shellPiece(form === "sphere" ? g : g.map((t) => t.map(sf.at)), th));
+  return cut(groups);
 }
 function shellPiece(tris, th) {
   const k = 1 - th, v = [], edges = new Map();

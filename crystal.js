@@ -270,7 +270,7 @@ export function makeParts(form, shell) {
         float c = -dot(V, N), F = 0.06 + 0.94 * pow(1.0 - c, 3.5);
         vec3 g = mix(vec3(0.10, 0.17, 0.5) * max(vC.r, 0.5), uTint * vC, uWarm);
         float lit = max(dot(uRot * N, normalize(vec3(-0.5, 0.8, 0.6))), 0.0);
-        vec3 col = g * (0.10 + 0.95 * lit * lit + 0.07 * sin(uTime * 1.3 + vP.y * 6.0)) + g * pow(1.0 - c, 2.0) * 0.8 + env(uRot * reflect(V, N)) * (0.06 + 0.5 * F);
+        vec3 col = g * (0.10 + 0.95 * lit * lit + 0.07 * sin(uTime * 1.3 + vP.y * 6.0)) + g * pow(1.0 - c, 2.0) * 0.8 + min(env(uRot * reflect(V, N)), vec3(1.3)) * (0.06 + 0.5 * F);
         col = mix(col, g * 0.42, step(2.8, vC.r));             // светящиеся линии: ровный свет без теней
         col *= 1.0 + uBoost;
         col = mix(col, col * (1.0 + col / 6.0) / (1.0 + col * 0.55), 0.75);

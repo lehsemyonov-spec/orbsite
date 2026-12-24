@@ -768,7 +768,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .gift__acts { display: grid; gap: 10px; width: min(380px, 100%); margin-top: 22px; }
 .gift__acts [hidden] { display: none; }
 /* голосовое поздравление */
-.voice { --loud: 0; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; padding: 12px 14px; overflow: hidden; border: 1px solid rgba(170, 195, 255, .22); border-radius: 14px; background: rgba(4, 7, 22, .35); font-size: 15px; }
+.voice { --loud: 0; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 4px; padding: 10px 14px; font-size: 14px; overflow: hidden; border: 1px solid rgba(170, 195, 255, .22); border-radius: 14px; background: rgba(4, 7, 22, .35); font-size: 15px; }
 .voice .btn { flex: 0 0 auto; padding: 0 16px; }
 .voice__file { position: relative; color: var(--text-2); cursor: pointer; }
 .voice__file input { position: absolute; inset: -10px 0; width: 100%; opacity: 0; cursor: pointer; }
@@ -784,7 +784,8 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .voice[data-state="empty"] .voice__link, .voice[data-state="live"] :is(.voice__link, .voice__file), .voice[data-state="ready"] :is(.btn, .voice__file) { display: none; }
 .voice[data-state="ready"] .voice__label { margin-right: auto; }
 .voice[data-state="live"] .btn { border-color: #ff8a7a; box-shadow: 0 0 calc(4px + 26px * var(--loud)) rgba(255, 110, 90, .75); }
-.builder__panel.is-ready .voice { display: none; }
+.wish { min-height: 2.7em; margin: 10px 2px 0; font-size: 13.5px; line-height: 1.35; color: var(--text-2); }
+.wish b { font-weight: 500; color: #ffe2b0; }
 /* просмотр ролика */
 .film { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; color: var(--text); background: rgba(5, 4, 10, .88); }
 .film::backdrop { background: none; }
@@ -806,6 +807,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .palette span { display: block; height: 100%; border-radius: 50%; box-shadow: 0 0 0 1px rgba(170, 195, 255, .35); }
 .card-bg .palette span { padding: 0; border: 0; border-radius: 50%; }
 #bFigs, #mFigs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+:is(#bFigs, #mFigs) i { height: 40px; background-size: contain; }
 .builder__mine { background: linear-gradient(160deg, rgba(14, 18, 44, .8), rgba(7, 9, 24, .8)); }
 .palette input:checked + span { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 4px var(--amber); }
 .palette input:focus-visible + span { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 5px #fff; }
@@ -813,7 +815,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 /* вид сферы: вкладки и плитки */
 .look { flex: 1 1 100%; min-width: 0; margin-bottom: 4px; }
 .look__tabs { display: flex; gap: 4px; margin-bottom: 10px; padding: 3px; border-radius: 99px; background: rgba(4, 7, 22, .5); }
-.look__tabs button { flex: 1 1 0; height: 34px; padding: 0 4px; border: 0; border-radius: 99px; background: none; font: 500 14px/1 var(--sans); color: var(--text-2); cursor: pointer; transition: color .2s, background-color .2s; }
+.look__tabs button { flex: 1 1 auto; height: 34px; padding: 0 4px; border: 0; border-radius: 99px; background: none; font: 500 14px/1 var(--sans); color: var(--text-2); cursor: pointer; transition: color .2s, background-color .2s; }
 .look__tabs button:hover { color: var(--text); }
 .look__tabs [aria-selected="true"] { background: rgba(170, 195, 255, .18); color: var(--text); }
 .look__tabs button:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
@@ -1032,6 +1034,11 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   #bForms1::-webkit-scrollbar, #bForms::-webkit-scrollbar, #mForms::-webkit-scrollbar { display: none; }
   :is(#bForms1, #bForms, #mForms) label { flex: 0 0 calc((100% - 32px) / 4.4); }
   .tiles i { height: 28px; margin-bottom: 3px; }
+  :is(#bFigs, #mFigs) i { height: 34px; }
+  :is(#bFigs, #mFigs) { gap: 6px; }
+  :is(#bFigs, #mFigs) span { font-size: 11px; }
+  .voice { gap: 6px 10px; padding: 8px 10px; font-size: 13px; }
+  .voice .btn { padding: 0 12px; font-size: 13.5px; }
   .tiles svg { width: 25px; height: 25px; }
   .builder__forms { margin-top: 10px; }
   .builder__forms > span { margin-bottom: 6px; }

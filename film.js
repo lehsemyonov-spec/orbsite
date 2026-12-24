@@ -15,26 +15,24 @@ const PHOTO = 6;                                    // с: сколько вис
 // залпы: место на экране (доли от середины, y вверх), момент разрыва, размах; dx — откуда взлетел заряд
 const SALVO = [{ x: -1.30, y: 0.50, t: 1.05, r: 0.62, dx: 0.16 }, { x: 1.28, y: 0.54, t: 1.55, r: 0.70, dx: -0.2 }, { x: -1.34, y: -0.48, t: 2.1, r: 0.56, dx: 0.1 }, { x: 1.32, y: -0.50, t: 2.6, r: 0.60, dx: -0.12 }];
 const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, FACE = 7.3;
-export const VOICE_AT = HIT + 0.6;
 
+// voice — длина голоса: им говорит фигурка (без неё — само поздравление), камера ждёт рядом, пока он не договорит.
 // Расписание по содержимому: fig — есть фигурка, media — null | "image" | "video", dur — длина видео, chars — букв в тексте.
 export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0 }) {
   const P = { shots: [], n: 1 + (fig ? 1 : 0) + (media ? 1 : 0) };
   const read = Math.min(8.5, Math.max(2.4, 1.6 + chars * 0.05));
   let c = FACE;
-  const near = (kind, side, hold) => { P.shots.push({ kind, side, blink: c, in: c + 0.32, hold: c + 1.05, out: c + 1.05 + hold }); c += 1.05 + hold + 0.75; };
+  const near = (kind, side, hold) => { const talks = voice && side === (fig ? 1 : 0); if (talks) { P.voiceAt = c + 1.15; P.voiceEnd = P.voiceAt + voice; hold = Math.max(hold, voice + 0.6); } P.shots.push({ kind, side, blink: c, in: c + 0.32, hold: c + 1.05, out: c + 1.05 + hold }); c += 1.05 + hold + 0.75; };
   const turn = (to, d) => { P.shots.push({ kind: "turn", from: c - 0.35, d, to }); c += d - 0.35 + 0.1; };
   near("near", 0, read);
-  if (fig) { turn(1, 1.7); near("near", 1, 1.6); }
+  if (fig) { turn(1, 1.7); near("near", 1, 2.6); }
   if (media) {
     turn(P.n - 1, 1.7);
     const hold = media === "video" ? Math.max(1.2, dur - 0.15) : PHOTO, m = { wave: c, split: c + 0.85, open: c + 1.45 };
     m.full = m.open + 1.05; m.close = m.full + hold; m.heal = m.close + 0.75; m.done = m.heal + 0.95;
     P.media = m; c = m.done + 0.15;
   }
-  // под длинный голос последняя часть просто держится дольше
   if (!fig && !media) turn(1, 2.8);
-  c = Math.max(c, VOICE_AT + voice + 0.4);
   P.last = c; P.fly = c + 0.42; P.dark = P.fly + 0.62; P.sign = P.dark + 0.35; P.len = P.sign + 3.5;
   P.bursts = [...SALVO, { x: 0, y: 0, t: HIT, r: 1.15, dx: -1.35, hit: true }, { x: -1.42, y: 0.66, t: P.sign + 0.45, r: 0.48, dx: 0.1 }, { x: 1.42, y: -0.62, t: P.sign + 1.05, r: 0.48, dx: -0.1 }];
   return P;
@@ -71,6 +69,7 @@ export function direct(t, P, near) {
     base: dark ? 0 : 0.38 * smooth((t - TEXT_OUT - 0.1) / 0.9) + 0.62 * lit, fires, snow: smooth((born - 0.05) / 1.6) * (dark ? 0.35 : 1) * (1 - 0.75 * push),
     flash: pop * 1.6 + blink * 1.5 + (M ? gap * 0.15 : 0), boost: pop * 1.2 + blink * 1.15 + smooth(fly * 1.4) * 0.35,
     warp: Math.sin(Math.PI * clamp(seg(t, RUSH - 0.15, ARRIVE - RUSH + 0.35))) + 1.1 * smooth(fly * 1.6) * (dark ? 0 : 1), ring: after > 0 && after < 1.1 ? after : -1, star: t > 2.7 && t < ARRIVE ? smooth((t - 2.7) / 0.6) * (1 - smooth(u * 1.5)) : 0,
+    wish: P.shots.reduce((w, s) => (s.kind === "near" && s.side === 1 ? seg(t, s.in + 0.35, 1.2) : w), 1),      // пожелание под фигуркой
     ex: smooth((t - 0.42) / 0.15) * (1 - smooth((t - P.len + 0.6) / 0.5)), flood: smooth((fly - 0.50) / 0.20) * (dark ? 1 - smooth((t - P.dark) / 0.28) : 1),
     title: seg(t, TEXT_IN, 1.35), titleOut: smooth((t - TEXT_OUT) / 0.5), sign: seg(t, P.sign, 1.4),
     wave: wave > 0 && wave < 1 ? -1.5 + 3.2 * wave : 9, waveK: Math.sin(Math.PI * wave), cut: M && t > M.split && t < M.done ? (t < M.heal ? -1.5 + 3.4 * cut : 1.9 - 3.4 * back) : -9, gap,
@@ -278,11 +277,17 @@ export function createFilm({ name, lite, plan, colors, media }) {
 
 // ---------- музыка ----------
 // Музыкальная шкатулка и перезвон на вспышках: всё синтезируется, файлов нет. Возвращает остановку. quiet — под голосом.
-export function playMusic(ac, outs, P, quiet) {
+// Пока говорит фигурка, музыка почти стихает.
+export function playMusic(ac, outs, P) {
   const L = P.len;
   const bus = ac.createGain(), t0 = ac.currentTime + 0.05, src = [];
-  bus.gain.value = quiet ? 0.26 : 0.75;
-  bus.gain.setValueAtTime(bus.gain.value, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
+  const loud = 0.75, hush = 0.07;
+  bus.gain.value = loud;
+  if (P.voiceAt) {
+    bus.gain.setValueAtTime(loud, t0 + P.voiceAt - 0.9); bus.gain.linearRampToValueAtTime(hush, t0 + P.voiceAt - 0.05);
+    bus.gain.setValueAtTime(hush, t0 + P.voiceEnd + 0.1); bus.gain.linearRampToValueAtTime(loud, t0 + P.voiceEnd + 1.2);
+  }
+  bus.gain.setValueAtTime(loud, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
   // лёгкое эхо, как в большой комнате
   const echo = ac.createDelay(1), back = ac.createGain(), wet = ac.createGain();
   echo.delayTime.value = 0.31; back.gain.value = 0.38; wet.gain.value = 0.32;

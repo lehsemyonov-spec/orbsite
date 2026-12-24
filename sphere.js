@@ -16,7 +16,7 @@ import { FIGURES, figureOf } from "./figures.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
 import { createNight } from "./night.js";
-import { createFilm, direct, planFilm, playMusic, VOICE_AT } from "./film.js";
+import { createFilm, direct, planFilm, playMusic } from "./film.js";
 import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
@@ -77,7 +77,14 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   let step = 1, media = null, mediaJob = 0, running = false;
   // голос: voice — открытая запись, speak — она сейчас звучит (огонь дышит в такт)
   let voice = null, speak = null;
-  const voiceField = createVoiceField({ context: audioContext, onChange: (v) => { voice = v; cards = {}; card = null; updateNext(); }, onBusy: (on) => { talking = on; if (on) draft.drop(); updateNext(); }, onAsk: () => draft.keep() });
+  const voiceField = createVoiceField({
+    context: audioContext, onAsk: () => { if (mode === "build") draft.keep(); },
+    onChange(v) {
+      voice = v; cards = {}; pickCard(); showWish();        // записанный ролик уже не подходит
+      if (store && savedId) store.patch(savedId, { voiceBlob: v ? v.blob : null, card: null }).catch(() => {});
+    },
+    onBusy(on) { talking = on; if (on) draft.drop(); updateNext(); },
+  });
   // в предпросмотре на claude.ai страница перезагружается, когда разрешают микрофон: набранное ждёт в черновике 10 минут
   const DRAFT = "rodnoe-draft";
   const draft = {
@@ -91,13 +98,13 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   function startSound(outs, audible) {
     startVoice(outs);
     const ac = audioContext();
-    if (ac && audible) music = playMusic(ac, outs(), rec.plan, !!voice);
+    if (ac && audible) music = playMusic(ac, outs(), rec.plan);
   }
-  function startVoice(outs, delay = VOICE_AT) {
+  function startVoice(outs, delay = rec.plan.voiceAt) {
     hushVoice();
     if (!voice) return;
-    const me = { t0: performance.now() + delay * 1000, stop() { clearTimeout(this.timer); if (this.end) this.end(); } };
-    me.timer = setTimeout(() => { if (speak === me) me.end = playVoice(voice, audioContext(), outs()); }, delay * 1000);
+    const me = { t0: performance.now() + delay * 1000, stop() { if (this.end) this.end(); } };
+    me.end = playVoice(voice, audioContext(), outs(), null, delay);
     speak = me;
   }
   // расписание ролика: зависит от того, что внутри сферы (film.js)
@@ -270,6 +277,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     ball.add(mediaPlane);
     ram = makeFigure();
     ram.userData.show(figureOf(figure).src);
+    ram.userData.wish(figureOf(figure).wish);
     ball.add(ram);
   }
 
@@ -457,11 +465,24 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (running) layout();                       // заодно перерисует фон «Ваша сфера»
     if (level === 3) gsap.fromTo(shell.material.uniforms.uFlash, { value: 2.4 }, { value: 0, duration: 1, ease: "power2.out" });
   }
+  // строка под фигурками: что она сделает в ролике
+  function showWish() {
+    const f = figureOf(figure);
+    root.querySelectorAll("[data-wish]").forEach((el) => {
+      el.replaceChildren();
+      if (!f.src) { el.textContent = voice ? "Голос прозвучит вместе с поздравлением." : "Фигурка передаёт пожелание, а если записать голос, говорит им."; return; }
+      const b = document.createElement("b");
+      b.textContent = voice ? f.name : `«${f.wish}»`;
+      el.append(b, voice ? " произнесёт поздравление твоим голосом." : " — загорится под фигуркой. А если записать голос, она скажет им.");
+    });
+  }
   function setFigure(id) {
     figure = figureOf(id).id;
     figInputs.forEach((i) => { i.checked = i.value === figure; });
+    showWish();
     if (!gl) return;
     ram.userData.show(figureOf(figure).src);
+    ram.userData.wish(figureOf(figure).wish);
     placeSides(!running);
   }
 
@@ -596,7 +617,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
 
   // ---------- кадр ----------
   let paused = false;             // поверх открыта галерея дизайнов
-  let raf = 0, last = 0, spin = 0, tilt = 0, vel = 0.12, drag = null, readyT = 0;
+  let raf = 0, last = 0, spin = 0, tilt = 0, vel = 0.12, drag = null, readyT = 0, face = null;      // face — сторона, к которой сейчас поворачиваемся
   const tmpQ = new THREE.Quaternion(), qI = new THREE.Quaternion(), tmpV = new V3(), tmpC = new THREE.Color(), tmpR = new THREE.Color();
   function placeFrag(f) {
     const e = f.p;
@@ -677,6 +698,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       if (!drag) {
         vel += (0.16 - vel) * Math.min(1, dt * 2.2);     // после броска быстро успокаивается к медленному вращению
         spin += vel * dt;
+        if (face && now > face.t) face = null;
+        if (face) { const T = Math.PI * 2, d = -face.p.userData.a - spin; spin += (d - Math.round(d / T) * T) * Math.min(1, dt * 3.5) - vel * dt; }
         tilt += (0 - tilt) * Math.min(1, dt * 1.5);
       }
     }
@@ -690,7 +713,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     body.rotation.y = spin * turn.k;
     // хрусталь, снег и стороны
     const fT = facing(textPlane), fM = facing(mediaPlane), fR = ram.material.uniforms.uMap.value ? facing(ram) : 0;
-    const talk = speak ? loud(voice, (now - speak.t0) / 1000) : 0;      // огонь вспыхивает в такт словам
+    const says = speak || voiceField.playing, sayT = says ? (now - says.t0) / 1000 : 0, talk = says ? loud(voice, sayT) : 0;      // огонь вспыхивает в такт словам
     const calm = (D ? D.text : 1) * Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
     const su = shell.material.uniforms;
     su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = warm; su.uCalm.value = calm; su.uBoost.value = (D ? D.boost : fl * 1.5) + talk * 0.75;
@@ -703,6 +726,11 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     textPlane.material.opacity = op.text * fT * (D ? D.text : 1);
     mediaPlane.material.opacity = op.side * fM * (D ? D.text : 1);
     ram.material.uniforms.uK.value = op.side * fR * (D ? D.text : 1); ram.material.uniforms.uTime.value = t;
+    {
+      const u = ram.material.uniforms, fit = voice ? 0 : 1;      // без голоса под фигуркой пожелание
+      u.uFit.value += (fit - u.uFit.value) * (rec ? 1 : Math.min(1, dt * 5)); u.uWish.value = fit * (D ? D.wish : 1); u.tone.value.copy(rimC);
+      for (let i = 0; i < 8; i++) u.uSay.value[i] = says ? loud(voice, sayT - i * 0.075) : 0;
+    }
     ram.visible = op.side * fR > 0.002;
     snow.visible = warm > 0.01 && glass.k > 0.01 && (!D || (D.body && D.gap < 0.02));
     if (snow.visible) {
@@ -802,6 +830,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   function pickFigure(id) {
     if (rec || busy) return;
     setFigure(id);
+    if (gl && figureOf(figure).src) face = { p: ram, t: performance.now() + 4000 };      // сразу показываем, что выбрали
     pickCard();
     if (store && savedId) store.patch(savedId, { figure }).catch(() => {});
   }
@@ -931,7 +960,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   const film = $("#film"), filmBar = $("#filmBar"), filmLoad = $("#filmLoad"), filmGet = $("#filmGet");
   let filmJob = 0;
   async function openFilm() {
-    if (!gl || rec || busy || level !== 3 || film.open) return;
+    if (!gl || rec || busy || talking || level !== 3 || film.open) return;
+    voiceField.quiet();
     const job = ++filmJob;
     film.showModal();
     hush(true);
@@ -962,7 +992,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   canvas.addEventListener("pointerdown", (e) => {
     if (level !== 3) return;
     if (Math.hypot(e.clientX - S.cx, e.clientY - S.cy) > S.r * 1.35) return;
-    drag = { x: e.clientX, y: e.clientY, t: performance.now() };
+    drag = { x: e.clientX, y: e.clientY, t: performance.now() }; face = null;
     tap = { x: e.clientX, y: e.clientY, t: performance.now() };
     canvas.setPointerCapture(e.pointerId);
   });
@@ -984,7 +1014,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   canvas.addEventListener("pointercancel", endDrag);
 
   // ---------- форма ----------
-  const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media || !!voice);
+  const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media);
   function showStep(n, focus = true) {
     step = n;
     steps.forEach((el) => { el.hidden = +el.dataset.step !== Math.min(n, 3); });
@@ -1014,12 +1044,12 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     }
   }
   let busy = false;
-  function updateNext() { nextBtn.disabled = busy || talking || !valid(); addBtn.disabled = busy; backBtn.disabled = skipBtn.disabled = busy || talking; }
+  function updateNext() { nextBtn.disabled = busy || talking || !valid(); addBtn.disabled = busy || talking; [cardBtn, shareBtn, homeBtn, $("#bFilm"), $("#mFilm"), mineCard, mineShare, mineGift, mineNew, mineDel].forEach((b) => { b.disabled = talking; }); backBtn.disabled = skipBtn.disabled = busy || talking; }
   nameIn.addEventListener("input", updateNext);
   textIn.addEventListener("input", () => { countEl.textContent = `${textIn.value.length} / 300`; updateNext(); });
   panel.addEventListener("submit", (e) => { e.preventDefault(); go(+1); });
   backBtn.addEventListener("click", () => go(-1));
-  skipBtn.addEventListener("click", () => { clearMedia(); voiceField.reset(); voice = null; go(+1, true); });
+  skipBtn.addEventListener("click", () => { clearMedia(); go(+1, true); });
 
   async function go(dir, skipMedia) {
     voiceField.quiet();
@@ -1231,6 +1261,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
     clearMedia();
     hushVoice(); voiceField.reset(); voice = null; talking = false;
+    $("#bPane3").append($("#bVoice")); showWish(); updateNext();
     if (gl) {
       [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
       gsap.killTweensOf([dust, glass, op, shell.material.uniforms.uFlash, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
@@ -1312,6 +1343,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     panel.hidden = true;
     mine.hidden = !!frozen;
     taps = 0; onHit = frozen || null;
+    $("#mPane3").append($("#bVoice"));
     resetDel();
     savedId = data.id;
     mineFor.textContent = data.name ? `Для: ${data.name}` : "";
@@ -1332,6 +1364,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       catch (e) { media = null; }
     }
     if (data.voiceBlob && !frozen) { try { voice = await openVoice(data.voiceBlob, audioContext()); } catch (e) { voice = null; } }
+    voiceField.load(voice); showWish();
     if (!running || mode !== "view") return;
     root.hidden = false;
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });
@@ -1426,13 +1459,13 @@ function fillTiles(box, kind, list) {
     const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span"), pic = document.createElement("i");
     i.type = "radio"; i.name = box.id; i.value = d.id; i.dataset[kind] = ""; i.checked = !n;
     if (d.icon) pic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d.icon}</svg>`;      // своя картинка из shapes.js
-    if (d.src) { pic.style.backgroundImage = `url("${d.src}")`; pic.style.backgroundSize = "auto 130%"; }
+    if (d.thumb) pic.style.backgroundImage = `url("${d.thumb}")`;
     s.append(pic, d.name);
     l.append(i, s);
     return l;
   }));
 }
-// вкладки «Форма · Дизайн · Внутри · Фон»
+// вкладки «Форма · Дизайн · Пожелание · Фон»
 function lookTabs(box) {
   const tabs = [...box.querySelectorAll("[role=tab]")], open = (t, focus) => {
     tabs.forEach((x) => { const on = x === t; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; $("#" + x.getAttribute("aria-controls")).hidden = !on; });

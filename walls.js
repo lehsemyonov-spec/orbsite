@@ -59,22 +59,25 @@ export function fillWalls(box) {
 // Рисует фон в текстуру: ветки чуть качаются (sway), огоньки мигают вразнобой (lights), по предметам от одного к
 // другому пробегает мягкий свет (glint), салют разгорается и гаснет (burst), сияние колышется (wave), горит камин
 // (fire: x, y, ширина, высота, доли от левого нижнего угла), летит снег или блёстки (dust — цвет, glitter — мерцание, up — вверх).
+// Однотонный фон (img нет) — как стена в студии: пятно света за сферой, к краям темнее, редкие блёстки.
+// Свет сферы: spill — её цвет и сила, cen — где она на картинке, lit — докуда уже загорелась обстановка (ролик), base —
+// какой она видна до этого. zoom, pan — ход камеры.
 export function createWall(w, img, { small, still } = {}) {
-  const f = w.fx || {}, iw = img.naturalWidth, ih = img.naturalHeight, k = Math.min(1, (small ? 1100 : 1536) / iw);
-  const src = new THREE.Texture(img);
+  const flat = !img, f = w.fx || (flat ? { dust: [0.75, 0.62, 0.45], glitter: 1 } : {}), iw = flat ? 1280 : img.naturalWidth, ih = flat ? 720 : img.naturalHeight, k = Math.min(1, (small ? 1100 : 1536) / iw);
+  const c0 = new THREE.Color(w.color || "#000"), src = flat ? new THREE.DataTexture(new Uint8Array([c0.clone().convertLinearToSRGB().r * 255, c0.clone().convertLinearToSRGB().g * 255, c0.clone().convertLinearToSRGB().b * 255, 255]), 1, 1) : new THREE.Texture(img);
   src.colorSpace = THREE.SRGBColorSpace; src.minFilter = THREE.LinearFilter; src.generateMipmaps = false; src.needsUpdate = true;
   const rt = new THREE.WebGLRenderTarget(Math.round(iw * k), Math.round(ih * k), { type: THREE.HalfFloatType, depthBuffer: false });
   const v = (x) => ({ value: x }), d = f.dust || [0, 0, 0];
   const m = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
     uniforms: { t: v(src), T: v(0), dim: v(w.dim || 0), asp: v(iw / ih), sway: v(f.sway || 0), lights: v(f.lights || 0), glint: v(f.glint || 0), burst: v(f.burst || 0), wave: v(f.wave || 0),
-      fire: v(new THREE.Vector4(...(f.fire || [0, 0, 0, 0]))), dust: v(new THREE.Vector3(...d)), glitter: v(f.glitter || 0), up: v(f.up ? -1 : 1), on: v(1) },
-    vertexShader: `varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 v; uniform sampler2D t; uniform float T, dim, asp, sway, lights, glint, burst, wave, glitter, up, on; uniform vec4 fire; uniform vec3 dust;
+      fire: v(new THREE.Vector4(...(f.fire || [0, 0, 0, 0]))), dust: v(new THREE.Vector3(...d)), glitter: v(f.glitter || 0), up: v(f.up ? -1 : 1), on: v(1), flat_: v(flat ? 1 : 0), spill: v(new THREE.Vector3()), cen: v(new THREE.Vector2(0.5, 0.5)), lit: v(9), base: v(1), zoom: v(1), pan: v(new THREE.Vector2()) },
+    vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform float T, dim, asp, sway, lights, glint, burst, wave, glitter, up, on, flat_, lit, base, zoom; uniform vec2 cen, pan; uniform vec3 spill; uniform vec4 fire; uniform vec3 dust;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main() {
-        vec2 c = v - 0.5, p = 0.5 + c * (0.982 - 0.010 * sin(T * 0.13));             // кадр едва заметно «дышит»
+        vec2 v = 0.5 + (vUv - 0.5) / zoom + pan, c = v - 0.5, p = 0.5 + c * (0.982 - 0.010 * sin(T * 0.13));             // кадр едва заметно «дышит»
         float side = smoothstep(0.20, 0.40, abs(c.x)), sg = step(0.5, v.x) * 2.3;
         p.x += sway * side * smoothstep(0.05, 0.7, v.y) * (0.0026 * sin(T * 0.62 + v.y * 5.0 + sg) + 0.0012 * sin(T * 1.13 + v.y * 13.0 + sg));
         p.y += sway * side * smoothstep(0.1, 0.8, v.y) * 0.0016 * sin(T * 0.8 + v.x * 17.0);
@@ -109,13 +112,21 @@ export function createWall(w, img, { small, still } = {}) {
           float tw = mix(1.0, 0.1 + 1.6 * pow(0.5 + 0.5 * sin(T * (1.5 + 2.0 * r.x) + r.y * 40.0), 6.0), glitter);
           col += dust * step(0.70, h(g + 77.0)) * near * smoothstep(s, s * 0.2, dd) * tw * (0.5 - 0.12 * I);
         }
-        gl_FragColor = vec4(max(col * (1.0 - dim), 0.0) * on + (h(v * 911.0 + fract(T)) - 0.5) * 0.0012, 1.0);
+        vec2 cd = (v - cen) * vec2(asp, 1.0); float cr = length(cd);
+        if (flat_ > 0.5) {                                   // студия: пятно света за сферой и линия пола
+          float fy = 0.5 - (cen.y - v.y), fl = smoothstep(0.17, 0.10, fy); col *= 0.50 + 0.85 * exp(-cr * cr * 1.9) + 0.10 * fl; col *= 1.0 - 0.28 * smoothstep(0.02, 0.0, abs(fy - 0.135)) * smoothstep(1.3, 0.2, cr);
+        }
+        // свет сферы ложится на предметы, ближние — сильнее
+        col += spill * (obj * (col * 2.2 + 0.05) * exp(-cr * cr * 1.1) + 0.045 * exp(-cr * cr * 4.0));
+        float wave = smoothstep(0.0, 0.35, lit - cr);
+        col *= mix(base, 1.0 + 0.9 * wave * (1.0 - smoothstep(0.0, 0.8, lit - cr)) * step(lit, 8.0), wave);      // по краю волны света обстановка вспыхивает ярче
+        gl_FragColor = vec4(max(col * (1.0 - dim), 0.0) * on + (h(vUv * 911.0 + fract(T)) - 0.5) * 0.0012, 1.0);
       }`,
   });
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
   quad.frustumCulled = false; scene.add(quad);
   return {
-    texture: rt.texture, naturalWidth: iw, naturalHeight: ih, at: (w.at || "50% 50%").split(" ").map((x) => parseFloat(x) / 100), on: m.uniforms.on,
+    texture: rt.texture, naturalWidth: iw, naturalHeight: ih, at: (w.at || "50% 50%").split(" ").map((x) => parseFloat(x) / 100), on: m.uniforms.on, u: m.uniforms,
     update(renderer, t) { m.uniforms.T.value = still ? 3 : t; renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); },
     dispose() { rt.dispose(); src.dispose(); m.dispose(); quad.geometry.dispose(); },
   };

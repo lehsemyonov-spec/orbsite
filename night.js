@@ -8,9 +8,9 @@ export function createNight({ hand, small, still }) {
   const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
   const m = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { T: v(0), size: v(new THREE.Vector2(1, 1)), C: v(new THREE.Vector3(0, 0, 1)), hand: v(null), box: v(new THREE.Vector4(0, 0, 1, 1)), hk: v(0), warm: v(0), tone: v(new THREE.Color("#ffbf6a")) },
+    uniforms: { T: v(0), size: v(new THREE.Vector2(1, 1)), C: v(new THREE.Vector3(0, 0, 1)), hand: v(null), box: v(new THREE.Vector4(0, 0, 1, 1)), hk: v(0), warm: v(0), power: v(1), pan: v(new THREE.Vector2()), tone: v(new THREE.Color("#ffbf6a")) },
     vertexShader: `varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 v; uniform vec2 size; uniform vec3 C, tone; uniform vec4 box; uniform sampler2D hand; uniform float T, hk, warm;
+    fragmentShader: `varying vec2 v; uniform vec2 size; uniform vec3 C, tone; uniform vec4 box; uniform sampler2D hand; uniform float T, hk, warm, power; uniform vec2 pan;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       // шестилучевая снежинка с веточками, радиус 1
       float flake(vec2 p, float w) {
@@ -21,9 +21,9 @@ export function createNight({ hand, small, still }) {
         return min(a, 1.0) * smoothstep(1.05, 0.9, r);
       }
       void main() {
-        vec2 px = vec2(v.x, 1.0 - v.y) * size; float d = length(px - C.xy) / C.z, m = min(size.x, size.y * 1.3);
+        vec2 px = vec2(v.x, 1.0 - v.y) * size; float d = length(px - C.xy) / C.z; px += pan * size; float m = min(size.x, size.y * 1.3);
         vec3 glow = mix(vec3(0.035, 0.06, 0.15), tone * 0.09, warm);
-        vec3 col = vec3(0.0020, 0.0017, 0.0045) + vec3(0.004, 0.0045, 0.013) * (1.0 - v.y * 0.5) + glow * exp(-d * d * 0.24);
+        vec3 col = vec3(0.0020, 0.0017, 0.0045) + vec3(0.004, 0.0045, 0.013) * (1.0 - v.y * 0.5) + glow * power * (exp(-d * d * 0.24) + 0.55 * exp(-d * d * 1.1));
         vec3 snow = mix(vec3(0.55, 0.75, 1.15), vec3(1.05, 0.88, 0.72), warm * 0.7);
         for (int i = 0; i < 3; i++) {                        // три слоя: мелкие дальше, крупные ближе
           float I = float(i), cell = m * (0.075 + 0.055 * I); vec2 q = px / cell; q.y -= T * (0.035 + 0.02 * I); q.x += 0.25 * sin(T * 0.11 + I * 2.0 + q.y * 0.2);
@@ -52,7 +52,7 @@ export function createNight({ hand, small, still }) {
   let tex = null, dead = false;
   if (hand) new THREE.TextureLoader().load("assets/hand-up.webp", (t) => { if (dead) return t.dispose(); t.colorSpace = THREE.SRGBColorSpace; tex = u.hand.value = t; });
   return {
-    texture: rt.texture,
+    texture: rt.texture, u,
     hand: 1,                                                // яркость руки: плавно меняют снаружи
     // spot — центр и радиус сферы на экране
     layout(W, H, spot, low) {

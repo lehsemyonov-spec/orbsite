@@ -1324,6 +1324,7 @@
         onFilm: (on, mode) => { if (on || mode === "view") sound.mediaVolume(debrisV, on ? 1 : 0, 0.6); },
         onNew: newFromMine,
         audioContext: () => sound.unlock(),
+        soundOn: () => sound.on,
         onGift: (id) => giftOf(id, id),
         onDeleted: () => { updateMineLinks(); openShelf(); },
       });

@@ -16,6 +16,7 @@ import { FIGURES, figureOf } from "./figures.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
 import { createNight } from "./night.js";
+import { createFilm, direct, filmLength, playMusic, VOICE_AT } from "./film.js";
 import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
@@ -35,8 +36,8 @@ const SEAM_WARM = new THREE.Color("#ffc46e");
 
 const GIFT_HAND = false;          // рука под сферой в подарке во льду: выключена, ждёт новой картинки (assets/hand-up.webp)
 const TH = 0.055;                 // толщина стенки осколка (радиус сферы — 1)
-// видеооткрытка: длительность, оборот сферы, начало вспышки (с) и размер кадра
-const CARD = { len: 10, turn: 8.4, flash: 8.6, w: 1280, h: 720 };
+// видеооткрытка: размер кадра (постановка — film.js)
+const CARD = { w: 1280, h: 720 };
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const fileSafe = (s) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 40).trim();
 const LIMIT_PHOTO = 15 * 1024 * 1024;
@@ -47,8 +48,8 @@ const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.inn
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
 // fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
 // onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Ваша сфера»;
-// audioContext() — общий AudioContext страницы (для голоса).
-export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift, audioContext }) {
+// audioContext() — общий AudioContext страницы (голос и музыка ролика); soundOn() — включён ли звук на сайте.
+export function createBuilder({ video, reduced, audio, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift, audioContext, soundOn }) {
   // ---------- DOM ----------
   const root = $("#builder");
   const canvas = $("#builderGl");
@@ -85,16 +86,22 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     take() { try { const d = JSON.parse(sessionStorage.getItem(DRAFT) || "null"); this.drop(); return d && Date.now() - d.t < 6e5 ? d : null; } catch (e) { return null; } },
   };
   let talking = false;
-  function hushVoice() { if (speak) { const s = speak; speak = null; s.stop(); } }
-  function startVoice(outs, delay = 0.4) {
+  let music = null;               // остановка музыки ролика
+  function hushVoice() { if (music) { music(); music = null; } if (speak) { const s = speak; speak = null; s.stop(); } }
+  function startSound(outs, audible) {
+    startVoice(outs);
+    const ac = audioContext();
+    if (ac && audible) music = playMusic(ac, outs(), rec.len, !!voice);
+  }
+  function startVoice(outs, delay = VOICE_AT) {
     hushVoice();
     if (!voice) return;
     const me = { t0: performance.now() + delay * 1000, stop() { clearTimeout(this.timer); if (this.end) this.end(); } };
     me.timer = setTimeout(() => { if (speak === me) me.end = playVoice(voice, audioContext(), outs()); }, delay * 1000);
     speak = me;
   }
-  // длина открытки: 10 с или пока не договорит голос
-  const cardLen = () => Math.max(CARD.len, voice ? voice.dur + 1.6 : 0);
+  // длина открытки: по числу сторон или пока не договорит голос
+  const cardLen = () => filmLength(sides, voice && voice.dur);
 
   // ---------- Three.js ----------
   let renderer = null;
@@ -609,6 +616,8 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     const dt = Math.min(0.05, (now - (last || now)) / 1000);
     last = now;
     const t = now / 1000;
+    // ролик: чем сейчас распоряжается постановка; warm — насколько сфера зажжена в этом кадре
+    const rt = rec && rec.t0 ? (now - rec.t0) / 1000 : 0, D = rec ? direct(rt, rec.len, sides) : null, warm = D ? D.warm : glass.warm;
     for (const f of frags) placeFrag(f);
     for (const f of crystals) placeFrag(f);
     // огоньки
@@ -626,7 +635,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     pos.needsUpdate = true;
     const du = dust.pts.material.uniforms;
     du.uTime.value = t;
-    du.uAlpha.value = Math.min(1, dust.p * 3) * (0.55 + 0.45 * dust.glow) * (1 - 0.35 * glass.k * (1 - dust.glow)) * (1 - 0.6 * glass.warm);
+    du.uAlpha.value = Math.min(1, dust.p * 3) * (0.55 + 0.45 * dust.glow) * (1 - 0.35 * glass.k * (1 - dust.glow)) * (1 - 0.6 * warm);
     du.uWarm.value = dust.warm;
     // огоньки на буквах мигают (обновление текстуры ~15 раз в секунду, только когда текст виден)
     if (textLights && textLights.length && textPlane.material.opacity > 0.03 && now - lightsT > 66) {
@@ -638,7 +647,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     // у радужной сферы кольца и ореол переливаются
     const rb = shell.material.uniforms.uStyle.value.x;
     if (rb > 0) { tmpR.setHSL((t * 0.06) % 1, 0.9, 0.66); rimC.lerp(tmpR, rb); seamC.lerp(tmpR, rb); }
-    tmpC.copy(SEAM_COLD).lerp(seamC, glass.warm);
+    tmpC.copy(SEAM_COLD).lerp(seamC, warm);
     for (const r of rings.children) {
       const u = r.material.uniforms;
       u.uK.value = glass.k; u.uTime.value = t; u.uColor.value.copy(tmpC);
@@ -648,21 +657,14 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     rings.children[0].rotation.z = t * 0.11;
     rings.children[1].rotation.z = -t * 0.07;
     // настоящее свечение даёт glow; ореол — для сборки и для телефона
-    halo.material.opacity = Math.max(dust.p * 0.18, glass.k * 0.22) * (lite ? 1 : 0.55) * (1 - glass.warm) + glass.warm * (lite ? 0.6 : 0);
-    halo.material.color.copy(RIM_COLD).lerp(rimC, glass.warm);
+    halo.material.opacity = Math.max(dust.p * 0.18, glass.k * 0.22) * (lite ? 1 : 0.55) * (1 - warm) + warm * (lite ? 0.6 : 0);
+    halo.material.color.copy(RIM_COLD).lerp(rimC, warm);
     // запись открытки: полный оборот (сначала текст, потом воспоминание), в конце — яркая вспышка
-    let rt = 0, fl = 0;
-    if (rec && rec.t0) {
-      rt = (now - rec.t0) / 1000;
-      const LEN = rec.len, flashAt = LEN - (CARD.len - CARD.flash), p = Math.min(1, rt / (LEN - (CARD.len - CARD.turn)));
-      // у каждой стороны задерживаемся, потом поворачиваем к следующей
-      const n = sides, x = Math.min(p * n, n - 1e-6), u = x % 1;
-      spin = rec.spin0 + (Math.PI * 2 * (p >= 1 ? n : Math.floor(x) + 0.08 * u + 0.92 * smooth((u - 0.5) / 0.5))) / n;
-      tilt = 0.07 * Math.sin(rt * 0.8);
-      fl = rt < flashAt ? 0 : rt < flashAt + 0.45 ? smooth((rt - flashAt) / 0.45) : 1 - smooth((rt - flashAt - 0.45) / (LEN - flashAt - 0.45));
-      if (lite) halo.material.opacity += fl * 0.9;
-      shell.material.uniforms.uFlash.value = fl * 1.6;
-      rec.onProgress(Math.min(1, rt / LEN));
+    let fl = 0;
+    if (D) {
+      spin = rec.spin0 + D.spin; tilt = D.tilt; fl = Math.min(1, D.boost * 0.7);
+      shell.material.uniforms.uFlash.value = D.flash;
+      rec.onProgress(Math.min(1, rt / rec.len));
     }
     halo.scale.setScalar(3.6 * (1 + fl * 0.7));
     // готовая сфера медленно вращается; её можно крутить мышью или пальцем
@@ -686,20 +688,20 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     // хрусталь, снег и стороны
     const fT = facing(textPlane), fM = facing(mediaPlane), fR = ram.material.uniforms.uMap.value ? facing(ram) : 0;
     const talk = speak ? loud(voice, (now - speak.t0) / 1000) : 0;      // огонь вспыхивает в такт словам
-    const calm = Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
+    const calm = (D ? D.text : 1) * Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
     const su = shell.material.uniforms;
-    su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = glass.warm; su.uCalm.value = calm; su.uBoost.value = fl * 1.5 + talk * 0.75;
+    su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = warm; su.uCalm.value = calm; su.uBoost.value = (D ? D.boost : fl * 1.5) + talk * 0.75;
     shell.visible = glass.k > 0.002;
     if (parts) parts.visible = shell.visible;
     if (ice) ice.step(dt, t);
-    textPlane.material.opacity = op.text * fT;
-    mediaPlane.material.opacity = op.side * fM;
-    ram.material.uniforms.uK.value = op.side * fR; ram.material.uniforms.uTime.value = t;
+    textPlane.material.opacity = op.text * fT * (D ? D.text : 1);
+    mediaPlane.material.opacity = op.side * fM * (D ? D.text : 1);
+    ram.material.uniforms.uK.value = op.side * fR * (D ? D.text : 1); ram.material.uniforms.uTime.value = t;
     ram.visible = op.side * fR > 0.002;
-    snow.visible = glass.warm > 0.01 && glass.k > 0.01;
+    snow.visible = warm > 0.01 && glass.k > 0.01;
     if (snow.visible) {
       const nu = snow.material.uniforms;
-      nu.uK.value = glass.warm * glass.k; nu.uTime.value = t; nu.uCalm.value = Math.max(fT, fR, fM) * op.text;
+      nu.uK.value = warm * glass.k; nu.uTime.value = t; nu.uCalm.value = Math.max(fT, fR, fM) * op.text;
       snow.userData.step(dt, t, reduced || rec ? 0 : Math.max(-1.6, Math.min(1.6, vel - 0.16)));
     }
     // до готовности сфера чуть покачивается
@@ -710,8 +712,8 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       world.scale.setScalar(Math.max(0.001, 1 - away.k));
     }
     snow.material.uniforms.uScale.value = snowScale(renderer.getPixelRatio() * S.H, camera);
-    if (!(rec && rec.show)) { if (viewWall) viewWall.update(renderer, t); else if (night) night.update(renderer, t, glass.warm, rimC); }
-    if (rec && rec.show) { /* экран закрыт роликом — рисуем только его */ }
+    if (!(rec && rec.show)) { if (viewWall) { spillOn(viewWall, 0.8 + 0.6 * talk, warm); viewWall.update(renderer, t); } else if (night) night.update(renderer, t, warm, rimC); }
+    if (rec && (rec.show || (rec.t0 && rec.odd++ % 3))) { /* экран закрыт роликом; при записи силы нужны ему — экран обновляем реже */ }
     else if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
     else { scene.background = backdrop; renderer.render(scene, camera); scene.background = null; }
     if (!rec) tuneQuality(dt);
@@ -720,19 +722,30 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       if (!rec.t0 && rec.bg.isVideoTexture) rec.bg.needsUpdate = true;      // прогрев: сразу загрузить текущий кадр фона во второй холст
       const env = scene.environment;
       scene.environment = null;                    // окружение нужно только осколкам, а их уже нет
-      snow.material.uniforms.uScale.value = snowScale(CARD.h, rec.camera);
-      if (rec.wall) rec.wall.update(rec.renderer, t);
+      // камера, свет и обстановка этого кадра
+      const SH = SHAPES[form], cam = rec.camera, film = rec.film, lamp = D.warm * (0.9 + 0.9 * D.boost + 0.9 * talk);
+      film.camera(cam, D, rec.dist, tmpP.set((SH.shift || 0) * Math.cos(body.rotation.y + spin), SH.drop || 0, 0));
+      snow.material.uniforms.uScale.value = snowScale(CARD.h, cam);
+      film.step(D, rt, rimC, snowScale(CARD.h, cam));
+      const px = -Math.sin(D.yaw) * 0.055, py = Math.sin(D.pitch) * 0.05, zoom = 1.13 + 0.10 * (D.zoom - 1);      // фон дальше сферы и движется меньше неё
+      if (rec.wall) { const u = rec.wall.u; spillOn(rec.wall, lamp, 1); u.lit.value = D.lit; u.base.value = D.dim; u.zoom.value = zoom; u.pan.value.set(px, py); rec.wall.update(rec.renderer, t); }
+      else if (rec.night) { const u = rec.night.u; tmpP.set(0, 0, 0).project(cam); rec.night.layout(CARD.w, CARD.h, { x: (tmpP.x + 1) * CARD.w / 2, y: (1 - tmpP.y) * CARD.h / 2, r: rec.rr * D.zoom }, 1); u.power.value = 1 + 1.6 * lamp; u.pan.value.set(px * 3, -py * 3); rec.night.update(rec.renderer, t, D.warm, rimC); }
+      tmpP.set(0, -(SH.low || 1.02) - 0.03, 0).project(cam);
       halo.visible = false;                        // в открытке свечение настоящее и на телефоне
-      rec.glow.render(scene, rec.camera, rec.bg, 1 + fl * 1.6);
+      film.front.visible = film.world.visible = true;
+      rec.glow.render(scene, cam, rec.bg, 0.9 + D.boost * 1.1, { floor: (tmpP.y + 1) / 2, shine: rec.shine, ex: rec.t0 ? D.ex : 0, vignette: 0.55 });
+      film.front.visible = film.world.visible = false;
       halo.visible = true;
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
-      if (rec.show) { if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startVoice(() => [audioContext().destination]); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
-      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startVoice(() => [rec.mix]); } }
+      if (rec.show) { if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startSound(() => [audioContext().destination], soundOn()); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
+      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startSound(() => [rec.mix], true); } }
       else if (rt >= rec.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
   }
 
+  // свет сферы на обстановке: k — сила, w — насколько зажжена
+  function spillOn(wall, k, w) { wall.u.spill.value.set(rimC.r, rimC.g, rimC.b).multiplyScalar(k * w); }
   const snowScale = (h, cam) => h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
   // не успеваем за экраном — делаем огонь проще, потом картинку чуть менее чёткой
   let slowT = 0, slowN = 0, tuneLv = 0;
@@ -814,7 +827,12 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       coverTexture(wall.texture, wall, CARD.w / CARD.h, wall.at);
       return { bg: wall.texture, wall };
     }
-    if (w.color) return { bg: new THREE.Color(w.color) };
+    if (w.id === "none") { const night = createNight({ still: reduced }); return { bg: night.texture, night }; }      // темнота с мерцающими снежинками
+    if (w.color) {
+      const wall = createWall(w, null, { still: reduced });
+      coverTexture(wall.texture, wall, CARD.w / CARD.h);
+      return { bg: wall.texture, wall };
+    }
     const t = new THREE.VideoTexture(video);
     t.colorSpace = THREE.SRGBColorSpace;
     coverTexture(t, video, CARD.w / CARD.h);
@@ -838,15 +856,16 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     r2.outputColorSpace = THREE.SRGBColorSpace;
     r2.toneMapping = THREE.NoToneMapping;
     const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 100), space = cardBg === "space";
-    const rr = (space ? 225 : 255) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1) * (SHAPES[form].fit || 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    cam.position.set(0, 0, Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2)));
-    cam.setViewOffset(CARD.w, CARD.h, rr * (SHAPES[form].shift || 0), CARD.h / 2 - (space ? 292 : CARD.h / 2) - rr * (SHAPES[form].drop || 0), CARD.w, CARD.h);   // по центру; в космосе — над пульсаром
+    const rr = (space ? 215 : 240) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1) * (SHAPES[form].fit || 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const dist = Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2));
+    cam.setViewOffset(CARD.w, CARD.h, 0, space ? 68 : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const { bg, wall } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4);
+    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), film = createFilm({ name: nameIn.value.trim(), lite });
+    scene.add(film.front, film.world);
     // оборот начинается с лицевой стороны (текст к зрителю)
     spin = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; drag = null;
-    return { t0: 0, warm: 0, len: cardLen(), renderer: r2, camera: cam, bg, wall, glow: g2, spin0: spin,
-      dispose() { g2.dispose(); if (wall) wall.dispose(); else if (bg.dispose) bg.dispose(); r2.dispose(); } };
+    return { t0: 0, warm: 0, odd: 0, len: cardLen(), renderer: r2, camera: cam, bg, wall, night, film, dist, rr, shine: space ? 0 : img ? 0.20 : 0.55, glow: g2, spin0: spin,
+      dispose() { g2.dispose(); film.dispose(); if (night) night.dispose(); else if (wall) wall.dispose(); else if (bg.dispose) bg.dispose(); r2.dispose(); } };
   }
   function makePostcard(onProgress, img) {
     if (card) return Promise.resolve(card);
@@ -859,14 +878,15 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     // видео холста + эмбиент петли обломков
     const tracks = [...cv.captureStream(30).getVideoTracks()];
     const a = audio && audio();
-    if (voice) {                                           // голос поверх притихшего эмбиента
-      const ac = audioContext(), out = st.mix = ac.createMediaStreamDestination(), bed = ac.createGain();
-      bed.gain.value = 0.28; bed.connect(out);
+    const ac = audioContext();
+    if (ac && ac.createMediaStreamDestination) {           // эмбиент, музыка и голос сводятся в одну дорожку
+      const out = st.mix = ac.createMediaStreamDestination(), bed = ac.createGain();
+      bed.gain.value = voice ? 0.22 : 0.5; bed.connect(out);
       if (a) ac.createMediaStreamSource(a).connect(bed);
       tracks.push(...out.stream.getAudioTracks());
     } else if (a) tracks.push(...a.getAudioTracks());
     let mr;
-    try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 6000000, audioBitsPerSecond: 160000 }); }
+    try { mr = new MediaRecorder(new MediaStream(tracks), { mimeType: type, videoBitsPerSecond: 9000000, audioBitsPerSecond: 160000 }); }
     catch (e) { st.dispose(); return Promise.reject(Object.assign(new Error("rec"), { userText: "Не получилось начать запись." })); }
     const chunks = [];
     mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
@@ -878,7 +898,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       hushVoice();
       const cancelled = !rec || rec.cancelled, away = rec && rec.away;
       rec = null;
-      if (cancelled) return reject(Object.assign(new Error("cancelled"), away ? { userText: "Запись прервалась: страница была свёрнута. Запусти ещё раз и не уходи с неё 10 секунд." } : {}));
+      if (cancelled) return reject(Object.assign(new Error("cancelled"), away ? { userText: "Запись прервалась: страница была свёрнута. Запусти ещё раз и не уходи с неё, пока идёт запись." } : {}));
       const mime = (mr.mimeType || type).split(";")[0];
       const ext = mime.includes("mp4") ? "mp4" : "webm";
       card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime, bg: kind, ...look };
@@ -1263,10 +1283,17 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
       } else if (w.id === "none" || onHit) {
         night = createNight({ hand: GIFT_HAND && !!onHit, small: lite, still: reduced });
         backdrop = night.texture;
-      } else backdrop = new THREE.Color(w.color);
+      } else {
+        viewWall = createWall(w, null, { small: lite, still: reduced });
+        backdrop = viewWall.texture;
+      }
     }
     if (night) night.layout(S.W, S.H, { x: S.cx, y: S.cy, r: S.r }, SHAPES[form].low || 1);
-    if (viewWall) coverTexture(viewWall.texture, viewWall, S.W / S.H, viewWall.at);
+    if (viewWall) {
+      const T = viewWall.texture;
+      coverTexture(T, viewWall, S.W / S.H, viewWall.at);
+      viewWall.u.cen.value.set((S.cx / S.W) * T.repeat.x + T.offset.x, (1 - S.cy / S.H) * T.repeat.y + T.offset.y);      // откуда светит сфера
+    }
     else if (viewTex && w.id === "space") coverTexture(viewTex, video, S.W / S.H);
   }
   // frozen — подарок по ссылке: та же сфера, но холодная и во льду, без панели (см. hit)

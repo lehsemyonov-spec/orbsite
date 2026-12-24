@@ -454,15 +454,23 @@ export function makeGlow(renderer, samples) {
   const comp = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, vertexShader: vs,
     uniforms: { m: { value: null }, bg: { value: empty }, col: { value: new THREE.Color(0) }, k: { value: 1 }, dec: { value: 0 }, s: { value: new THREE.Vector4(1, 1, 0, 0) },
-      b0: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null } },
-    fragmentShader: `varying vec2 v; uniform sampler2D m, bg, b0, b1, b2, b3; uniform float k, dec; uniform vec4 s; uniform vec3 col;
+      b0: { value: null }, b1: { value: null }, b2: { value: null }, b3: { value: null }, fl: { value: 0 }, fk: { value: 0 }, ex: { value: 1 }, vg: { value: 0 } },
+    // fl, fk — блестящий пол: высота линии и сила отражения; ex — общая яркость кадра; vg — виньетка
+    fragmentShader: `varying vec2 v; uniform sampler2D m, bg, b0, b1, b2, b3; uniform float k, dec, fl, fk, ex, vg; uniform vec4 s; uniform vec3 col;
       void main() {
         vec4 c = texture2D(m, v);
         vec3 g = texture2D(b0, v).rgb * 0.16 + texture2D(b1, v).rgb * 0.18 + texture2D(b2, v).rgb * 0.24 + texture2D(b3, v).rgb * 0.34;
         vec3 x = c.rgb; x = mix(x, x * (1.0 + x / 6.0) / (1.0 + x * 0.55), 0.75);
         vec3 b = texture2D(bg, v * s.xy + s.zw).rgb;
         if (dec > 0.5) b = mix(b / 12.92, pow((b + 0.055) / 1.055, vec3(2.4)), step(0.04045, b));   // кадр видео приходит без перевода в линейный цвет
-        gl_FragColor = linearToOutputTexel(vec4((b + col) * (1.0 - clamp(c.a, 0.0, 1.0)) + x + g * k, 1.0));
+        b += col;
+        vec2 e = v - 0.5; b *= 1.0 - vg * smoothstep(0.12, 0.62, dot(e, e) * 1.6);
+        if (fk > 0.0 && v.y < fl) {                          // отражение мягче и слабее с глубиной
+          float d = fl - v.y, w = 0.0; vec3 r = vec3(0.0);
+          for (int i = -3; i <= 3; i++) { float q = float(i), h = exp(-q * q * 0.18); r += min(texture2D(m, vec2(v.x + q * d * 0.018, fl + d * (1.0 + q * 0.035))).rgb, vec3(3.0)) * h; w += h; }
+          r /= w; b += r * fk * exp(-d * 7.0) * (0.85 + 0.15 * sin(v.y * 900.0));
+        }
+        gl_FragColor = linearToOutputTexel(vec4((b * (1.0 - clamp(c.a, 0.0, 1.0)) + x + g * k) * ex, 1.0));
       }`,
   });
   const opt = { type: THREE.HalfFloatType };
@@ -473,7 +481,7 @@ export function makeGlow(renderer, samples) {
   const pass = (mat, to) => { quad.material = mat; renderer.setRenderTarget(to); renderer.render(fs, oc); };
   const size = new THREE.Vector2();
   return {
-    render(scene, camera, backdrop, power) {
+    render(scene, camera, backdrop, power, o = {}) {
       renderer.getDrawingBufferSize(size);
       if (main.width !== size.x || main.height !== size.y) {
         main.setSize(size.x, size.y);
@@ -484,7 +492,7 @@ export function makeGlow(renderer, samples) {
       u.dec.value = tex && tex.isVideoTexture ? 1 : 0;
       if (backdrop && backdrop.isColor) u.col.value.copy(backdrop); else u.col.value.setRGB(0, 0, 0);
       if (tex) u.s.value.set(tex.repeat.x, tex.repeat.y, tex.offset.x, tex.offset.y); else u.s.value.set(1, 1, 0, 0);
-      u.k.value = power;
+      u.k.value = power; u.fl.value = o.floor || 0; u.fk.value = o.shine || 0; u.ex.value = o.ex == null ? 1 : o.ex; u.vg.value = o.vignette || 0;
       renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(main);
       renderer.clear();

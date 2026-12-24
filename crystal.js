@@ -2,6 +2,7 @@
 // Огонь не отдельный объект: шейдер грани пускает луч внутрь и собирает огонь вдоль него, поэтому грани
 // дробят его, как настоящий хрусталь. Всё без картинок, кроме барана (assets/ram.webp).
 import * as THREE from "./vendor/three.module.min.js";
+import { ACT_GLSL } from "./acts.js";
 import { SHAPES, shapeOf, surface, table } from "./shapes.js";
 
 // ---------- дизайны сферы ----------
@@ -433,23 +434,28 @@ export function makeSnow(n) {
 export function makeFigure() {
   const m = glowBlend(new THREE.ShaderMaterial({
     depthTest: false,
-    uniforms: { uMap: { value: null }, uK: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uMap: { value: null }, uLay: { value: null }, uAct: { value: 0 }, uT: { value: -1 }, uK: { value: 0 }, uTime: { value: 0 } },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform sampler2D uMap; uniform float uK, uTime; varying vec2 vUv;
+      ${ACT_GLSL}
       void main() {
         float s = fract(uTime * 0.14) * 3.0 - 0.6, sweep = exp(-pow((vUv.x + vUv.y * 0.6 - s) * 5.0, 2.0));   // пробегающий блик
-        gl_FragColor = linearToOutputTexel(vec4(texture2D(uMap, vUv).rgb * (0.95 + 1.1 * sweep) * uK, 1.0));
+        gl_FragColor = linearToOutputTexel(vec4((uAct > 0.5 ? act(vec2(vUv.x, 1.0 - vUv.y), uT) : texture2D(uMap, vUv).rgb) * (0.95 + 1.1 * sweep) * uK, 1.0));
       }`,
   }));
   const p = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.72), m);
   p.renderOrder = 4; p.visible = false;
   const maps = {};
-  let want = null;
-  p.userData.show = (src) => {                             // null — без фигурки
-    want = src || null;
-    m.uniforms.uMap.value = maps[src] || null;
-    if (!src || maps[src]) return;
-    new THREE.TextureLoader().load(src, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; maps[src] = t; if (want === src) m.uniforms.uMap.value = t; }, undefined, () => { /* без фигурки */ });
+  let want = null, wantAct = null;
+  p.userData.show = (src, act) => {                        // src null — без фигурки; act — её движение (acts.js)
+    want = src || null; wantAct = act || null;
+    const put = () => {
+      const lay = wantAct && wantAct.src;
+      m.uniforms.uMap.value = maps[want] || null; m.uniforms.uLay.value = maps[lay] || null;
+      m.uniforms.uAct.value = wantAct && maps[want] && (!lay || maps[lay]) ? wantAct.n : 0;      // слои ещё едут — фигурка пока неподвижна
+    };
+    put();
+    [want, wantAct && wantAct.src].forEach((s) => { if (s && !maps[s]) new THREE.TextureLoader().load(s, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; maps[s] = t; put(); }, undefined, () => { /* без фигурки */ }); });
   };
   return p;
 }

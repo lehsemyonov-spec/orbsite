@@ -18,8 +18,8 @@ export function level(v, t) {
   for (let k = -2; k <= 2; k++) if (v.env[i + k] != null) { s += v.env[i + k]; n++; }
   return n ? s / n : 0;
 }
-// играть голос в узлы outs; возвращает остановку
-export function play(v, ac, outs, onEnd) {
+// играть голос в узлы outs через delay секунд (по часам звука — не опоздает, даже если страница занята); возвращает остановку
+export function play(v, ac, outs, onEnd, delay = 0) {
   const s = ac.createBufferSource(), g = ac.createGain();
   // громкость выравниваем: тихая запись не потеряется
   let peak = 0; const d = v.buffer.getChannelData(0); for (let i = 0; i < d.length; i += 16) peak = Math.max(peak, Math.abs(d[i]));
@@ -28,7 +28,7 @@ export function play(v, ac, outs, onEnd) {
   let on = true;
   const stop = () => { if (!on) return; on = false; try { s.stop(); } catch (e) { /* уже */ } g.disconnect(); if (onEnd) onEnd(); };
   s.onended = stop;
-  s.start(0, 0, v.dur);
+  s.start(delay ? ac.currentTime + delay : 0, 0, v.dur);
   return stop;
 }
 

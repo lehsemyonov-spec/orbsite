@@ -7,6 +7,7 @@
 // Текст поверх сцены никогда не ложится: только в начале и в конце, на темноте.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend } from "./crystal.js";
+import { ACTS, playAct } from "./acts.js";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const smooth = (x) => { const t = clamp(x); return t * t * (3 - 2 * t); };
@@ -18,14 +19,14 @@ const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, F
 export const VOICE_AT = HIT + 0.6;
 
 // Расписание по содержимому: fig — есть фигурка, media — null | "image" | "video", dur — длина видео, chars — букв в тексте.
-export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0 }) {
+export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = null }) {
   const P = { shots: [], n: 1 + (fig ? 1 : 0) + (media ? 1 : 0) };
   const read = Math.min(8.5, Math.max(2.4, 1.6 + chars * 0.05));
   let c = FACE;
   const near = (kind, side, hold) => { P.shots.push({ kind, side, blink: c, in: c + 0.32, hold: c + 1.05, out: c + 1.05 + hold }); c += 1.05 + hold + 0.75; };
   const turn = (to, d) => { P.shots.push({ kind: "turn", from: c - 0.35, d, to }); c += d - 0.35 + 0.1; };
   near("near", 0, read);
-  if (fig) { turn(1, 1.7); near("near", 1, 1.6); }
+  if (fig) { turn(1, 1.7); const a = ACTS[act]; P.act = a ? act : null; P.actAt = c + 0.95; near("near", 1, a ? a.dur + 0.1 : 1.6); }      // у фигурки с движением камера ждёт, пока оно не закончится
   if (media) {
     turn(P.n - 1, 1.7);
     const hold = media === "video" ? Math.max(1.2, dur - 0.15) : PHOTO, m = { wave: c, split: c + 0.85, open: c + 1.45 };
@@ -282,7 +283,12 @@ export function playMusic(ac, outs, P, quiet) {
   const L = P.len;
   const bus = ac.createGain(), t0 = ac.currentTime + 0.05, src = [];
   bus.gain.value = quiet ? 0.26 : 0.75;
-  bus.gain.setValueAtTime(bus.gain.value, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
+  if (P.act) {                                        // музыка уступает звуку фигурки
+    const v = bus.gain.value, a = t0 + P.actAt, d = ACTS[P.act].dur;
+    bus.gain.setValueAtTime(v, a - 0.6); bus.gain.linearRampToValueAtTime(v * 0.35, a); bus.gain.setValueAtTime(v * 0.35, a + d - 0.3); bus.gain.linearRampToValueAtTime(v, a + d + 0.6);
+  }
+  bus.gain.setValueAtTime(quiet ? 0.26 : 0.75, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
+  const quietAct = P.act ? playAct(ac, outs, P.act, 0.05 + P.actAt) : null;
   // лёгкое эхо, как в большой комнате
   const echo = ac.createDelay(1), back = ac.createGain(), wet = ac.createGain();
   echo.delayTime.value = 0.31; back.gain.value = 0.38; wet.gain.value = 0.32;
@@ -310,5 +316,5 @@ export function playMusic(ac, outs, P, quiet) {
     if (k % 6 === 0) bell(tops[Math.floor(k / 6) % 8], at, 0.060, 2.2);
   }
   [76, 80, 83, 88, 92].forEach((m, i) => bell(m, P.sign + 0.1 + i * 0.09, 0.10 - i * 0.01, 2.4));                              // финал
-  return () => { src.forEach((o) => { try { o.stop(); } catch (e) { /* уже */ } }); bus.disconnect(); wet.disconnect(); };
+  return () => { if (quietAct) quietAct(); src.forEach((o) => { try { o.stop(); } catch (e) { /* уже */ } }); bus.disconnect(); wet.disconnect(); };
 }

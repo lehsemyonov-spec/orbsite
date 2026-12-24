@@ -13,6 +13,7 @@ import { glowBlend, makeShell, makeParts, makeTwin, setStyle, makeSnow, makeFigu
 import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
+import { ACTS, playAct } from "./acts.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
 import { createNight } from "./night.js";
@@ -96,12 +97,12 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   function startVoice(outs, delay = VOICE_AT) {
     hushVoice();
     if (!voice) return;
-    const me = { t0: performance.now() + delay * 1000, stop() { clearTimeout(this.timer); if (this.end) this.end(); } };
-    me.timer = setTimeout(() => { if (speak === me) me.end = playVoice(voice, audioContext(), outs()); }, delay * 1000);
+    const me = { t0: performance.now() + delay * 1000, stop() { if (this.end) this.end(); } };
+    me.end = playVoice(voice, audioContext(), outs(), null, delay);
     speak = me;
   }
   // расписание ролика: зависит от того, что внутри сферы (film.js)
-  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0 });
+  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: voice ? null : figure });
 
   // ---------- Three.js ----------
   let renderer = null;
@@ -269,7 +270,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     mediaPlane.visible = false;
     ball.add(mediaPlane);
     ram = makeFigure();
-    ram.userData.show(figureOf(figure).src);
+    ram.userData.show(figureOf(figure).src, ACTS[figure]);
     ball.add(ram);
   }
 
@@ -457,11 +458,27 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (running) layout();                       // заодно перерисует фон «Ваша сфера»
     if (level === 3) gsap.fromTo(shell.material.uniforms.uFlash, { value: 2.4 }, { value: 0, duration: 1, ease: "power2.out" });
   }
+  // движение фигурки в окне: начинается, когда она повернулась к зрителю, и повторяется, пока на неё смотрят
+  const act = { t0: 0, loud: false, stop: null };       // loud — фигурку только что выбрали: один раз со звуком
+  function actTime(now, seen) {
+    const a = ACTS[figure];
+    if (!a || voice || reduced || level !== 3) { act.t0 = 0; return -1; }
+    if (seen < 0.05) act.t0 = 0;
+    else if (seen > 0.6 && (!act.t0 || now - act.t0 > (a.dur + 4) * 1000)) {
+      act.t0 = now;
+      if (act.loud && soundOn()) { hushAct(); const ac = audioContext(); if (ac) act.stop = playAct(ac, [ac.destination], figure); }
+      act.loud = false;
+    }
+    const t = act.t0 ? (now - act.t0) / 1000 : -1;
+    return t < a.dur ? t : -1;
+  }
+  function hushAct() { if (act.stop) { act.stop(); act.stop = null; } act.loud = false; }
   function setFigure(id) {
     figure = figureOf(id).id;
     figInputs.forEach((i) => { i.checked = i.value === figure; });
     if (!gl) return;
-    ram.userData.show(figureOf(figure).src);
+    ram.userData.show(figureOf(figure).src, ACTS[figure]);
+    act.t0 = 0;
     placeSides(!running);
   }
 
@@ -596,7 +613,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
 
   // ---------- кадр ----------
   let paused = false;             // поверх открыта галерея дизайнов
-  let raf = 0, last = 0, spin = 0, tilt = 0, vel = 0.12, drag = null, readyT = 0;
+  let raf = 0, last = 0, spin = 0, tilt = 0, vel = 0.12, drag = null, readyT = 0, face = null;      // face — сторона, к которой сейчас поворачиваемся
   const tmpQ = new THREE.Quaternion(), qI = new THREE.Quaternion(), tmpV = new V3(), tmpC = new THREE.Color(), tmpR = new THREE.Color();
   function placeFrag(f) {
     const e = f.p;
@@ -677,6 +694,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       if (!drag) {
         vel += (0.16 - vel) * Math.min(1, dt * 2.2);     // после броска быстро успокаивается к медленному вращению
         spin += vel * dt;
+        if (face && now > face.t) face = null;
+        if (face) { const T = Math.PI * 2, d = -face.p.userData.a - spin; spin += (d - Math.round(d / T) * T) * Math.min(1, dt * 3.5) - vel * dt; }
         tilt += (0 - tilt) * Math.min(1, dt * 1.5);
       }
     }
@@ -703,6 +722,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     textPlane.material.opacity = op.text * fT * (D ? D.text : 1);
     mediaPlane.material.opacity = op.side * fM * (D ? D.text : 1);
     ram.material.uniforms.uK.value = op.side * fR * (D ? D.text : 1); ram.material.uniforms.uTime.value = t;
+    ram.material.uniforms.uT.value = D ? (rec.plan.act && rt >= rec.plan.actAt && rt < rec.plan.actAt + ACTS[rec.plan.act].dur ? rt - rec.plan.actAt : -1) : actTime(now, op.side * fR);
     ram.visible = op.side * fR > 0.002;
     snow.visible = warm > 0.01 && glass.k > 0.01 && (!D || (D.body && D.gap < 0.02));
     if (snow.visible) {
@@ -801,7 +821,9 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
   function pickFigure(id) {
     if (rec || busy) return;
+    hushAct();
     setFigure(id);
+    if (gl && figureOf(figure).src) { face = { p: ram, t: performance.now() + 5000 }; act.loud = true; }      // сразу показываем, что выбрали
     pickCard();
     if (store && savedId) store.patch(savedId, { figure }).catch(() => {});
   }
@@ -933,6 +955,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   async function openFilm() {
     if (!gl || rec || busy || level !== 3 || film.open) return;
     const job = ++filmJob;
+    hushAct();
     film.showModal();
     hush(true);
     filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
@@ -962,7 +985,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   canvas.addEventListener("pointerdown", (e) => {
     if (level !== 3) return;
     if (Math.hypot(e.clientX - S.cx, e.clientY - S.cy) > S.r * 1.35) return;
-    drag = { x: e.clientX, y: e.clientY, t: performance.now() };
+    drag = { x: e.clientX, y: e.clientY, t: performance.now() }; face = null;
     tap = { x: e.clientX, y: e.clientY, t: performance.now() };
     canvas.setPointerCapture(e.pointerId);
   });
@@ -1230,7 +1253,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     busy = false;
     nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
     clearMedia();
-    hushVoice(); voiceField.reset(); voice = null; talking = false;
+    hushVoice(); hushAct(); voiceField.reset(); voice = null; talking = false;
     if (gl) {
       [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
       gsap.killTweensOf([dust, glass, op, shell.material.uniforms.uFlash, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
@@ -1426,7 +1449,7 @@ function fillTiles(box, kind, list) {
     const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span"), pic = document.createElement("i");
     i.type = "radio"; i.name = box.id; i.value = d.id; i.dataset[kind] = ""; i.checked = !n;
     if (d.icon) pic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d.icon}</svg>`;      // своя картинка из shapes.js
-    if (d.src) { pic.style.backgroundImage = `url("${d.src}")`; pic.style.backgroundSize = "auto 130%"; }
+    if (d.thumb) pic.style.backgroundImage = `url("${d.thumb}")`;
     s.append(pic, d.name);
     l.append(i, s);
     return l;

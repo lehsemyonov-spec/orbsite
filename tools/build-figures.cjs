@@ -8,7 +8,10 @@ const smooth = (p, close) => { const n = p.length, at = (i) => close ? p[(i + n)
 const poly = (p, close) => 'M' + p.join('L') + (close ? 'Z' : '');
 const ring = (x, y, r, n, a0 = -90, ry = r) => Array.from({ length: n }, (_, i) => { const a = ((a0 + (i * 360) / n) * Math.PI) / 180; return [x + Math.cos(a) * r, y + Math.sin(a) * ry]; });
 class Fig {
-  constructor() { this.s = ''; this.n = ''; }
+  constructor() { this.s = ''; this.n = ''; this.done = []; }
+  // дальше — новый слой (для движения, acts.js)
+  cut() { this.done.push([this.s, this.n]); this.s = this.n = ''; return this; }
+  get layers() { return [...this.done, [this.s, this.n]]; }
   line(d, w = 6.5) { this.s += `<path d="${d}" stroke-width="${w}"/>`; return this; }
   thin(...segs) { for (const p of segs) this.s += `<path d="${poly(p)}" stroke-width="2.6" stroke="#ffd48a"/>`; return this; }
   dots(p, r = 8.5) { for (const [x, y] of p) this.n += `<circle cx="${x}" cy="${y}" r="${r}"/>`; return this; }
@@ -62,10 +65,14 @@ const F = {
       f.line(smooth(k([[512, 300], [420, 326], [366, 430], [346, 580], [300, 690], [236, 762]]))).dots(k([[420, 326], [366, 430], [346, 580], [300, 690], [236, 762]]));
       f.thin(k([[420, 326], [512, 430], [366, 430]]), k([[512, 430], [346, 580], [512, 640], [300, 690]]), k([[366, 430], [420, 560], [512, 640]]), k([[512, 640], [400, 778]]), k([[300, 690], [400, 778]])).dots(k([[420, 560]]), 7);
       f.line(smooth(k([[236, 762], [360, 800], [512, 812]]))).line(smooth(k([[236, 762], [240, 800], [370, 842], [512, 856]]))).thin(k([[360, 800], [370, 842]]));
+    });
+    f.thin([[512, 300], [512, 812]]).dots([[512, 300], [512, 430], [512, 640], [512, 812]]).cut();
+    f.both((k) => {
       // бант и веточка
       f.line(smooth(k([[512, 262], [430, 170], [318, 146], [286, 216], [348, 280], [512, 262]]))).thin(k([[512, 262], [318, 146]]), k([[430, 170], [348, 280]]), k([[512, 262], [286, 216]])).line(poly(k([[494, 284], [392, 398], [360, 352], [476, 272]])), 5).dots(k([[430, 170], [318, 146], [286, 216], [348, 280], [392, 398], [360, 352]]));
     });
-    f.line(smooth(ring(512, 262, 34, 6), true)).line(smooth(ring(512, 892, 44, 8), true)).thin([[512, 300], [512, 812]], [[482, 880], [542, 906]]).dots([[512, 300], [512, 430], [512, 640], [512, 812], [512, 936]]);
+    f.line(smooth(ring(512, 262, 34, 6), true)).cut();
+    f.line(smooth(ring(512, 892, 44, 8), true)).thin([[482, 880], [542, 906]]).dots([[512, 936]]);
     f.both((k) => f.line(smooth(k([[160, 560], [120, 600]])), 4).dots(k([[160, 560], [120, 600]]), 5).line(smooth(k([[190, 640], [130, 668]])), 4).dots(k([[190, 640], [130, 668]]), 5));      // звон
     return f;
   },
@@ -75,22 +82,33 @@ const F = {
       f.line(smooth(k([[512, 96], [424, 208], [384, 360], [392, 540], [432, 664]]))).dots(k([[424, 208], [384, 360], [392, 540], [432, 664]]));
       f.thin(k([[424, 208], [512, 250], [384, 360]]), k([[392, 540], [512, 520], [432, 664]]), k([[384, 360], [440, 470], [392, 540]]), k([[440, 470], [512, 520]])).line(smooth(k([[424, 208], [466, 226], [512, 232]])), 5);
       f.line(smooth(k([[388, 480], [300, 560], [262, 700], [280, 760]]))).line(poly(k([[280, 760], [350, 690], [424, 640]]))).thin(k([[300, 560], [350, 690], [392, 540]]), k([[262, 700], [350, 690]])).dots(k([[300, 560], [262, 700], [280, 760], [350, 690]]));
-      f.line(smooth(k([[462, 712], [420, 790], [452, 850], [470, 800], [512, 928]])), 6).line(smooth(k([[486, 712], [474, 764], [512, 838]])), 4.5).dots(k([[420, 790], [452, 850]]));
-      f.dots(k([[180, 300], [236, 400], [150, 480]]), 6).line(poly(k([[180, 276], [180, 324]])), 3).line(poly(k([[156, 300], [204, 300]])), 3);
     });
     f.line(poly([[432, 664], [592, 664]])).line(poly([[452, 712], [572, 712]])).line(poly([[432, 664], [452, 712]])).line(poly([[592, 664], [572, 712]])).line(smooth(ring(512, 366, 68, 10), true)).line(smooth(ring(512, 366, 44, 8), true), 4).thin([[482, 398], [540, 334]]);
-    f.line('M512,606 C480,570 462,590 478,614 L512,648 L546,614 C562,590 544,570 512,606Z', 5).dots([[512, 96], [512, 250], [512, 520], [512, 928]]);
+    f.line('M512,606 C480,570 462,590 478,614 L512,648 L546,614 C562,590 544,570 512,606Z', 5).dots([[512, 96], [512, 250], [512, 520]]).cut();
+    f.both((k) => {
+      f.line(smooth(k([[462, 712], [420, 790], [452, 850], [470, 800], [512, 928]])), 6).line(smooth(k([[486, 712], [474, 764], [512, 838]])), 4.5).dots(k([[420, 790], [452, 850]]));
+    });
+    f.dots([[512, 928]]).cut();
+    f.both((k) => {
+      f.dots(k([[180, 300], [236, 400], [150, 480]]), 6).line(poly(k([[180, 276], [180, 324]])), 3).line(poly(k([[156, 300], [204, 300]])), 3);
+    });
     return f;
   },
 };
+const svg = (s, n) => `<svg width="1024" height="1024" viewBox="0 0 1024 1024" style="display:block"><defs><filter id="g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="a"/><feColorMatrix in="a" values="1 0 0 0 0  0 .55 0 0 0  0 0 .12 0 0  0 0 0 .75 0" result="b"/><feGaussianBlur in="SourceGraphic" stdDeviation="3" result="c"/><feColorMatrix in="c" values="1 0 0 0 0  0 .68 0 0 0  0 0 .2 0 0  0 0 0 .9 0" result="d"/><feMerge><feMergeNode in="b"/><feMergeNode in="d"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#g)" fill="none" stroke="#fff0cc" stroke-linecap="round" stroke-linejoin="round">${s}<g fill="#fff3d6" stroke="none">${n}</g></g></svg>`;
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1024, height: 1024 } });
-  for (const [id, make] of Object.entries(F)) {
-    const f = make();
-    await p.setContent(`<body style="margin:0;background:#000"><svg width="1024" height="1024" viewBox="0 0 1024 1024"><defs><filter id="g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceGraphic" stdDeviation="9" result="a"/><feColorMatrix in="a" values="1 0 0 0 0  0 .55 0 0 0  0 0 .12 0 0  0 0 0 .75 0" result="b"/><feGaussianBlur in="SourceGraphic" stdDeviation="3" result="c"/><feColorMatrix in="c" values="1 0 0 0 0  0 .68 0 0 0  0 0 .2 0 0  0 0 0 .9 0" result="d"/><feMerge><feMergeNode in="b"/><feMergeNode in="d"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#g)" fill="none" stroke="#fff0cc" stroke-linecap="round" stroke-linejoin="round">${f.s}<g fill="#fff3d6" stroke="none">${f.n}</g></g></svg>`);
-    const png = path.join(TMP, id + '.png');
+  const shot = async (html, h, out, vf) => {
+    const png = path.join(TMP, 'fig.png');
+    await p.setViewportSize({ width: 1024, height: h });
+    await p.setContent(`<body style="margin:0;background:#000">${html}`);
     await p.screenshot({ path: png });
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, '-c:v', 'libwebp', '-quality', '86', path.join(OUT, id + '.webp')]);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', png, ...(vf ? ['-vf', vf] : []), '-c:v', 'libwebp', '-quality', '86', path.join(OUT, out)]);
+  };
+  for (const [id, make] of Object.entries(F)) {
+    const l = make().layers;
+    await shot(svg(l.map((x) => x[0]).join(''), l.map((x) => x[1]).join('')), 1024, id + '.webp');
+    if (l.length > 1) await shot(l.map((x) => svg(...x)).join(''), 1024 * l.length, 'act/' + id + '.webp', 'scale=768:-1');      // слои столбиком
   }
   await b.close();
 })();

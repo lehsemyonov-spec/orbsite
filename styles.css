@@ -806,6 +806,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .palette span { display: block; height: 100%; border-radius: 50%; box-shadow: 0 0 0 1px rgba(170, 195, 255, .35); }
 .card-bg .palette span { padding: 0; border: 0; border-radius: 50%; }
 #bFigs, #mFigs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+:is(#bFigs, #mFigs) i { background-size: contain; }
 .builder__mine { background: linear-gradient(160deg, rgba(14, 18, 44, .8), rgba(7, 9, 24, .8)); }
 .palette input:checked + span { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 4px var(--amber); }
 .palette input:focus-visible + span { box-shadow: 0 0 0 2px #0a0d22, 0 0 0 5px #fff; }

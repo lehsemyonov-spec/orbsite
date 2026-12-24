@@ -746,12 +746,12 @@
   // Так громкость плавно уходит и входит везде, включая iOS, где el.volume из кода не меняется.
   // Остальные видео сайта остаются muted и в граф не попадают.
   const SOUND_KEY = "rodnoe:sound";
-  const GLASS_SOUND_URL = null;   // звук стекла: положите файл в assets/ и впишите путь, напр. "assets/glass.mp3"
-  const GLASS_SYNTH = true;       // пока файла нет — короткий синтезированный звон (false — тишина)
+  const GLASS = { crack: "assets/glass-crack.mp3", smash: "assets/glass-smash.mp3" };      // звуки стекла: трещины и разлёт
   const sound = (() => {
     let on = true;
     try { on = localStorage.getItem(SOUND_KEY) !== "off"; } catch (e) { /* хранилище недоступно */ }
-    let ac = null, master = null, noiseBuf = null, glassBuf = null, glassBytes = null;
+    let ac = null, master = null, noiseBuf = null;
+    const glassBuf = {}, glassBytes = {};      // crack, smash: { buf, from } — from: где в файле начинается удар
     const gains = new Map();      // <video> → GainNode (MediaElementSource — один раз на элемент)
     const sources = new Map();    // <video> → MediaElementSourceNode
     const taps = new Map();       // <video> → MediaStreamAudioDestinationNode (запись открытки)
@@ -767,10 +767,7 @@
         master.connect(ac.destination);
       }
       if (ac.state === "suspended") ac.resume().catch(() => {});
-      if (glassBytes && !glassBuf) {
-        const bytes = glassBytes; glassBytes = null;
-        ac.decodeAudioData(bytes, (b) => (glassBuf = b), () => {});
-      }
+      for (const k in glassBytes) { decodeGlass(k, glassBytes[k]); delete glassBytes[k]; }
       return ac;
     }
     function ramp(param, to, dur) {
@@ -810,108 +807,57 @@
       }
       return noiseBuf;
     }
-    // белый шум «телевизора»: fade(to, dur) и stop(dur); узлы отключаются после остановки
-    function noise(level, dur) {
+    // Белый шум «телевизора». Вся громкость расписана заранее по часам звука, поэтому шум кончается сам и вовремя,
+    // даже если страница подтормаживает: at — начало, hold — когда начинает стихать, end — полная тишина (с от вызова),
+    // dips — проскоки картинки [{ at, end }], в них шум проваливается. fade и stop — если со сцены ушли раньше.
+    function noise(level, at, hold, end, dips = []) {
       if (!ac) return { fade() {}, stop() {} };
-      const src = ac.createBufferSource();
+      const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), env = ac.createGain(), out = ac.createGain(), t0 = ac.currentTime;
       src.buffer = getNoiseBuf();
       src.loop = true;
-      const lp = ac.createBiquadFilter();
       lp.type = "lowpass";
       lp.frequency.value = 9500;
-      const g = ac.createGain();
-      g.gain.value = 0;
-      src.connect(lp); lp.connect(g); g.connect(master);
-      src.start();
-      ramp(g.gain, level, dur);
-      let stopped = false;
-      src.onended = () => { src.disconnect(); lp.disconnect(); g.disconnect(); };
+      src.connect(lp); lp.connect(env); env.connect(out); out.connect(master);
+      const vol = (t) => level * Math.min(1, (t - at) / 0.25) * Math.pow(1 - Math.min(1, Math.max(0, (t - hold) / (end - hold))), 2.2) * (dips.some((d) => t >= d.at && t < d.end) ? 0.3 : 1);
+      env.gain.setValueAtTime(0, t0);
+      for (let t = at; t < end; t += 0.025) env.gain.linearRampToValueAtTime(vol(t), t0 + t);
+      env.gain.linearRampToValueAtTime(0, t0 + end);
+      src.start(t0 + at);
+      src.stop(t0 + end + 0.03);
+      src.onended = () => [src, lp, env, out].forEach((n) => n.disconnect());
       return {
-        // smooth = true: затухание по экспоненте (на слух равномерное), а не по прямой
-        fade(to, d, smooth) {
-          if (stopped) return;
-          if (!smooth) return ramp(g.gain, to, d);
-          const t = ac.currentTime;
-          g.gain.cancelScheduledValues(t);
-          g.gain.setValueAtTime(g.gain.value, t);
-          g.gain.setTargetAtTime(to, t, d / 4.5);
-        },
-        stop(d = 0.05) {
-          if (stopped) return;
-          stopped = true;
-          ramp(g.gain, 0, d);
-          src.stop(ac.currentTime + d + 0.03);
-        },
+        fade(to, d) { ramp(out.gain, to, d); },
+        stop(d = 0.05) { ramp(out.gain, 0, d); try { src.stop(ac.currentTime + d + 0.03); } catch (e) { /* уже */ } },
       };
     }
-    function oneShot(node, startAt, stopAt) {
-      node.start(startAt);
-      node.stop(stopAt);
-      node.onended = () => node.disconnect();
+    function decodeGlass(k, bytes) {
+      ac.decodeAudioData(bytes, (buf) => {
+        const d = buf.getChannelData(0);
+        let top = 0, i = 0;
+        for (const x of d) top = Math.max(top, Math.abs(x));
+        while (i < d.length && Math.abs(d[i]) < top * 0.1) i++;
+        glassBuf[k] = { buf, from: Math.max(0, i / buf.sampleRate - 0.002) };      // тишину в начале файла пропускаем: удар точно в кадр
+      }, () => {});
     }
-    // burstAt — через сколько секунд после трещины куски разлетаются (звон синхронен с полётом)
-    // ticks — когда паутина трещин делает рывок: ещё по щелчку
-    function glass(burstAt = 0, ticks = []) {
-      if (!ac) return;
-      const t0c = ac.currentTime;
-      const t = t0c + burstAt;
-      if (glassBuf) {
-        const b = ac.createBufferSource();
-        b.buffer = glassBuf;
-        b.connect(master);
-        oneShot(b, t0c, t0c + glassBuf.duration + 0.05);
-        return;
-      }
-      if (!GLASS_SYNTH) return;
-      // синтез. Трещина: короткий сухой щелчок в момент удара
-      const click = (t0c, k) => {
-      const c = ac.createBufferSource();
-      c.buffer = getNoiseBuf();
-      const bp = ac.createBiquadFilter();
-      bp.type = "bandpass"; bp.frequency.value = 3200; bp.Q.value = 0.8;
-      const cg = ac.createGain();
-      cg.gain.setValueAtTime(0.0001, t0c);
-      cg.gain.exponentialRampToValueAtTime(0.9 * k, t0c + 0.002);
-      cg.gain.exponentialRampToValueAtTime(0.0001, t0c + 0.09);
-      c.connect(bp); bp.connect(cg); cg.connect(master);
-      c.onended = () => { c.disconnect(); bp.disconnect(); cg.disconnect(); };
-      c.start(t0c, rnd(0, 1.5)); c.stop(t0c + 0.12);
-      };
-      click(t0c, 1);
-      ticks.forEach((q, i) => click(t0c + q, 0.55 + 0.12 * i));
-      // разлёт: хлёсткий удар высокого шума + несколько звенящих осколков с быстрым затуханием
-      const n = ac.createBufferSource();
-      n.buffer = getNoiseBuf();
-      const hp = ac.createBiquadFilter();
-      hp.type = "highpass"; hp.frequency.value = 2200;
-      const ng = ac.createGain();
-      ng.gain.setValueAtTime(0.0001, t);
-      ng.gain.exponentialRampToValueAtTime(0.7, t + 0.004);
-      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-      n.connect(hp); hp.connect(ng); ng.connect(master);
-      n.onended = () => { n.disconnect(); hp.disconnect(); ng.disconnect(); };
-      n.start(t, rnd(0, 1.5)); n.stop(t + 0.36);
-      for (let i = 0; i < 9; i++) {
-        const o = ac.createOscillator();
-        const og = ac.createGain();
-        const t0 = t + rnd(0, 0.32), len = rnd(0.12, 0.45);
-        o.type = "sine";
-        o.frequency.value = rnd(2600, 7800);
-        og.gain.setValueAtTime(0.0001, t0);
-        og.gain.exponentialRampToValueAtTime(rnd(0.03, 0.09), t0 + 0.003);
-        og.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
-        o.connect(og); og.connect(master);
-        o.onended = () => { o.disconnect(); og.disconnect(); };
-        o.start(t0); o.stop(t0 + len + 0.02);
-      }
+    // kind — crack (пошли трещины) или smash (стекло разлетелось); at — через сколько секунд. Возвращает остановку.
+    function glass(kind, at = 0, vol = 0.9) {
+      const g = ac && glassBuf[kind];
+      if (!g) return () => {};
+      const b = ac.createBufferSource(), v = ac.createGain();
+      b.buffer = g.buf; v.gain.value = vol;
+      b.connect(v); v.connect(master);
+      b.onended = () => { b.disconnect(); v.disconnect(); };
+      b.start(ac.currentTime + at, g.from);
+      return () => { try { b.stop(); } catch (e) { /* уже */ } };
     }
     function preloadGlass() {
-      if (!GLASS_SOUND_URL || glassBytes || glassBuf) return;
-      fetch(GLASS_SOUND_URL).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {
-        if (!b) return;
-        if (ac) ac.decodeAudioData(b, (buf) => (glassBuf = buf), () => {});
-        else glassBytes = b;        // декодируем при первом клике (AudioContext создаётся по жесту)
-      }).catch(() => {});
+      for (const k in GLASS) {
+        if (glassBytes[k] || glassBuf[k]) continue;
+        fetch(GLASS[k]).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {
+          if (!b) return;
+          if (ac) decodeGlass(k, b); else glassBytes[k] = b;        // декодируем при первом клике (AudioContext создаётся по жесту)
+        }).catch(() => {});
+      }
     }
     // поток звука видео для записи (видеооткрытка): берётся до общей громкости — не зависит от кнопки звука
     function tap(el) {
@@ -1273,9 +1219,9 @@
   }
 
   // ---- «Создать сферу»: НЛО стреляет в камеру → экран зрителя разбивается → белый шум → город ----
-  const NOISE_HOLD = 2.7;   // с от первой трещины: паутина, разлёт стекла и белый шум
+  const NOISE_HOLD = 3.2;   // с от первой трещины: паутина, разлёт стекла и белый шум
   const CRACK_AT = 0.5;     // с после того, как белый залил экран: пошли трещины
-  const NOISE_FADE = 2.2;   // с: шум постепенно редеет, бледнеет и проявляет город
+  const NOISE_FADE = 2.0;   // с: шум постепенно редеет, бледнеет и проявляет город
   const UFO_X = 0.37;       // где по ширине кадра НЛО и его ствол (доля кадра)
   const GUN = { x: 0.42, y: 0.56 };   // куда пришёл выстрел: у ствола НЛО (доли кадра ролика)
   // Продолжение: на городе текст и «Собрать сферу» → город доигрывает круг → fly-to-pulsar → debris-loop (петля).
@@ -1285,7 +1231,7 @@
   const createCopy = $("#createCopy");
   const createGo = $("#createGo");
   scenes.create = (() => {
-    let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, cityLive = false, glass = null, prepared = false;   // glass — разбитый экран и телевизор (shatter.js)
+    let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, broke = -1, cityLive = false, glass = null, prepared = false;   // glass — разбитый экран и телевизор (shatter.js)
     let flyV = null, debrisV = null, phase = "city";
     let builderMod = null, builder = null;      // конструктор сферы (sphere.js, Three.js) — грузится во время полёта
     const WHITE_FROM = 6.0;   // с: с этого момента кадр ролика ровный белый до конца (0,7 с)
@@ -1414,7 +1360,7 @@
     }
     function iceHit(n, last) {
       sound.unlock();
-      sound.glass(0);
+      sound.glass(last ? "smash" : "crack", 0, last ? 0.9 : 0.6);
       if (n === 1) { debrisV.currentTime = 0; tryPlay(debrisV); sound.mediaVolume(debrisV, 0.35, 1.5); }      // тихий эмбиент
       if (last) sound.mediaVolume(debrisV, 1, 1.5);
     }
@@ -1616,7 +1562,7 @@
       const pc = cityV.play();
       if (pc && pc.then) pc.then(() => { if (!cityLive) cityV.pause(); }).catch(() => {});
       tryPlay(ufoV);
-      onStall(ufoV, () => run === my && state === "scene" && !ufoV.ended, () => { ufoV.pause(); onUfoEnd(); });
+      onStall(ufoV, () => run === my && broke !== my && state === "scene" && !ufoV.ended, () => { ufoV.pause(); onUfoEnd(); });
       // НЛО проявляется поверх финального экрана: тот же кадр и то же кадрирование, меню в это время гаснет
       tl = gsap.timeline().to(ufoV, { opacity: 1, duration: 0.35, ease: "power1.inOut" }, 0.12);
       // узкий экран: в кадре только окно — к прилёту НЛО камера плавно панорамирует на него
@@ -1636,7 +1582,7 @@
     }
     // пока держится белый кадр, заранее готовим разбитое стекло — в момент удара без заминки
     function onUfoTime() {
-      if (prepared || state !== "scene" || activeScene !== "create" || ufoV.currentTime < WHITE_FROM + 0.05) return;
+      if (prepared || broke === run || state !== "scene" || activeScene !== "create" || ufoV.currentTime < WHITE_FROM + 0.05) return;
       if (!glass) return;
       glass.prepare(ufoV, focusOf(ufoV), shotPoint(ufoV));
       prepared = true;
@@ -1656,8 +1602,9 @@
       return { x: Math.min(W * 0.82, Math.max(W * 0.18, x)), y: Math.min(H * 0.8, Math.max(H * 0.2, y)) };
     }
     function onUfoEnd() {
-      if (state !== "scene" || activeScene !== "create") return;
-      const my = run;
+      // один раз за показ: пауза ролика сама шлёт timeupdate, и сцена запускалась дважды — второй шум оставался навсегда
+      if (state !== "scene" || activeScene !== "create" || broke === run) return;
+      const my = broke = run;
       const ready = () => {
         if (run !== my) return;
         setState("scene-ready");
@@ -1675,19 +1622,20 @@
       }
       if (!prepared) glass.prepare(ufoV, focusOf(ufoV), shotPoint(ufoV));
       prepared = false;
-      glass.start(cityV, focusOf(cityV), NOISE_HOLD, NOISE_FADE);
-      sound.glass(1.0, [0.20, 0.42]);                       // BURST и TICKS в shatter.js
+      const hits = glass.start(cityV, focusOf(cityV), NOISE_HOLD, NOISE_FADE);
+      // звук — по тем же часам, что и картинка: трещины, разлёт (BURST в shatter.js), шум; тишина чуть раньше, чем город проявится целиком
+      const parts = [sound.glass("crack"), sound.glass("smash", 1.0)], tv = sound.noise(0.22, 0.95, NOISE_HOLD - 0.2, NOISE_HOLD + NOISE_FADE * 0.85, hits);
+      tvSound = { fade: tv.fade, stop(d) { parts.forEach((f) => f()); tv.stop(d); } };
       gsap.set(ufoV, { opacity: 0 });
-      [[0, 7, 0.16], [0.20, 5, 0.12], [0.42, 6, 0.14], [1.0, 13, 0.34]].forEach(([at, amp, dur]) => gsap.fromTo(sceneStage, { x: 0, y: 0 }, { keyframes: shakeKeys(amp, dur, 6), ease: "none", delay: at, immediateRender: false }));
+      [[0, 7, 0.16], [0.34, 5, 0.12], [0.59, 6, 0.14], [1.0, 13, 0.34]].forEach(([at, amp, dur]) => gsap.fromTo(sceneStage, { x: 0, y: 0 }, { keyframes: shakeKeys(amp, dur, 6), ease: "none", delay: at, immediateRender: false }));
       tl = gsap.timeline()
-        .add(() => { if (run === my) tvSound = sound.noise(0.22, 0.25); }, 0.9)      // шум появляется, когда стекло разлетается и экран гаснет
-        .add(() => { cityOn(); gsap.set(cityV, { opacity: 1 }); }, NOISE_HOLD - 0.5)
+        .add(() => { cityOn(); gsap.set(cityV, { opacity: 1 }); }, 1.4)                                                  // раньше первых проскоков: в полосах уже живой город
         // сигнал ловится сам (shatter.js); звук города приходит вместе с ним
-        .add(() => { if (tvSound) tvSound.fade(0, NOISE_FADE, true); sound.mediaVolume(cityV, 1, NOISE_FADE * 0.8); }, NOISE_HOLD)
+        .add(() => { sound.mediaVolume(cityV, 1, NOISE_FADE * 0.8); }, NOISE_HOLD)
         .add(() => {
           if (run !== my) return;
           glass.stop();                                     // последний кадр на холсте = кадр города под ним
-          if (tvSound) { tvSound.stop(0.05); tvSound = null; }
+          tvSound = null;                                   // шум уже кончился сам
           ready();
         }, NOISE_HOLD + NOISE_FADE);
     }

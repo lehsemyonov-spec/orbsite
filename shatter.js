@@ -3,8 +3,8 @@
 //   • стекло — объёмные куски с толщиной: сквозь них видно экран (преломление), на гранях — отражения;
 //   • снег — аналоговый: зерно вытянуто вдоль строк, гул, срывы строк; город проступает сквозь него.
 const MARGIN = 14;                                 // px: холст шире экрана на запас под тряску (.scene__stage)
-export const CRACK = 0.62, BURST = 1.0, GONE = 2.66;    // с от удара: паутина дошла до краёв; куски полетели; стекла больше нет
-export const TICKS = [0, 0.20, 0.42];              // с: паутина растёт рывками, как у настоящего стекла (докуда — WEB)
+export const CRACK = 0.74, BURST = 1.0, GONE = 2.66;    // с от удара: паутина дошла до краёв; куски полетели; стекла больше нет
+export const TICKS = [0, 0.34, 0.59];              // с: паутина растёт рывками — под щелчки в assets/glass-crack.mp3 (докуда — WEB)
 const WEB = [0.30, 0.66, 1.1];
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -21,7 +21,7 @@ void main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.
 // ---------- экран за стеклом ----------
 const TV = `#version 300 es
 precision highp float; precision highp int;
-uniform vec2 uRes, uView; uniform float uPx, uT, uSig, uWhite, uLines, uRoll, uKick, uOn; uniform vec4 uCity, uShot; uniform sampler2D city, shot; uniform vec2 uHit;
+uniform vec2 uRes, uView; uniform float uPx, uT, uSig, uWhite, uLines, uRoll, uKick, uOn; uniform vec4 uCity, uShot; uniform sampler2D city, shot; uniform vec2 uHit; uniform vec4 uBand[5];
 out vec4 o;
 ${NOISE}
 // зерно вдоль строки: полоса частот приёмника ограничена, поэтому точки — короткие мягкие штрихи
@@ -77,6 +77,14 @@ void main() {
     float seam = abs(p.y / uView.y - 0.5) * 2.0; im *= 1.0 - smoothstep(0.93, 0.95, seam) * step(0.0005, uRoll);
     col = im * (1.0 + 0.25 * miss) * str + stat * (1.0 - str * 0.93) * mix(1.0, 0.8, uSig);
     col = mix(col, a, smoothstep(0.93, 1.0, uSig));
+  }
+  // --- проскоки: в полосах на разной высоте на миг виден чистый космос; полоса сорвана вбок, края рваные
+  for (int i = 0; i < 5; i++) {
+    vec4 B = uBand[i]; if (B.w <= 0.0) continue;           // высота середины, полувысота, сдвиг вбок, сила
+    float e = abs(y - B.x) / B.y + (h(row, 11.0 + float(i), fr) - 0.5) * 0.16, inn = 1.0 - smoothstep(0.93, 1.0, e);
+    vec2 p = px + vec2((B.z + jit * 0.6) * uView.x, 0.0); vec3 a = pic(p); a.r = pic(p + vec2(4.0, 0.0)).r; a.b = pic(p - vec2(4.0, 0.0)).b;
+    col = mix(col, a * 1.18 + stat * 0.10, inn * B.w);
+    col += (0.35 + 0.65 * n) * 0.55 * B.w * smoothstep(0.86, 0.97, e) * (1.0 - smoothstep(0.99, 1.1, e));
   }
   // --- кинескоп: строки светятся посередине, решётка люминофора, виньетка
   float d = abs(inRow - 0.5) * 2.0, scan = mix(1.12, 0.62, d * d);
@@ -328,9 +336,9 @@ export function createShatter(canvas) {
   function use(pr, set) { gl.useProgram(pr.p); for (const k in set) { const v = set[k], l = pr.u[k]; if (l === undefined) continue; Array.isArray(v) ? gl["uniform" + v.length + "f"](l, ...v) : gl.uniform1f(l, v); } }
   function draw(t) {
     const { W, H, P } = S, sg = S.sig ? clamp((t - S.sig[0]) / S.sig[1]) : 0;
-    // сигнал ловится рывками: проблеск, срыв, снова — и только потом держится
-    const k = sg * 1.02, catches = 0.34 * Math.exp(-Math.pow((k - 0.17) / 0.035, 2)) + 0.46 * Math.exp(-Math.pow((k - 0.36) / 0.05, 2));
-    const sig = clamp(Math.max(catches * (0.75 + 0.25 * Math.sin(t * 61)), smooth((k - 0.42) / 0.56)));
+    // сначала проскакивают полосы (HITS), потом сигнал держится
+    const k = sg * 1.02, sig = smooth((k - 0.30) / 0.68), hit = S.hits && S.hits.find((e) => t >= e.at && t < e.end), bands = new Float32Array(20);
+    if (hit) hit.bands.forEach((b, i) => { const q = Math.floor((t - hit.at) * 15); bands.set([b.y + b.v * (t - hit.at), b.h, b.dx * (q % 2 ? -0.6 : 1), 1], i * 4); });
     const roll = sg > 0 ? Math.max(0, 1 - sg / 0.66) : 0, rollY = roll > 0 ? (roll * roll * 2.6) % 1 : 0;
     // экран гаснет с двумя дрожащими всполохами
     const off = clamp(1 - (t - BURST + 0.10) / 0.42), white = t < BURST - 0.10 ? 1 : off * off * (0.82 + 0.18 * Math.sin(t * 95));
@@ -339,12 +347,13 @@ export function createShatter(canvas) {
     // лёгкое замедление в полёте, чтобы стекло успели разглядеть
     const b = B < 0.16 ? B : 0.16 + (B - 0.16) * 0.62 + Math.pow(Math.max(0, B - 0.5), 2) * 0.55;
     const base = { uRes: [canvas.width, canvas.height], uView: [W, H], uPx: S.px, uT: t, uHit: [P.x, P.y], uWhite: white, uD: Math.max(W, H) * 0.95, uB: b, uG: 2100 * Math.max(0.8, H / 900) };
-    if (city && S.sig && sg > 0) upload(cityT, city);
+    if (city && S.sig && (sg > 0 || hit)) upload(cityT, city);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shotT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cityT);
     use(tvP, { ...base, uSig: sig, uLines: Math.min(H / 2.6, 330), uRoll: rollY, uOn: on, uKick: sg > 0 && sg < 0.8 ? 1 : 0, uCity: S.city || [1 / W, 1 / H, 0, 0], uShot: S.shot });
+    gl.uniform4fv(tvP.u["uBand[0]"], bands);
     gl.uniform1i(tvP.u.city, 0); gl.uniform1i(tvP.u.shot, 1);
     gl.bindVertexArray(empty);
     if (live) {
@@ -366,22 +375,33 @@ export function createShatter(canvas) {
     use(duP, { ...base, uFade: fade });
     gl.bindVertexArray(dustB.vao); gl.drawArrays(gl.POINTS, 0, dustB.n);
   }
+  // проскоки: 6 раз, по 0,1–0,22 с, чем ближе к концу — тем больше полос, дольше и чаще
+  function script(from, to) {
+    const n = 6;
+    return Array.from({ length: n }, (_, i) => {
+      const k = i / (n - 1), at = from + (to - from) * Math.pow((i + rnd(0, 0.35)) / n, 0.85), m = 1 + Math.round(k * 2.4 + rnd(0, 1)), y0 = Math.random();
+      return { at, end: at + 0.10 + 0.07 * k + rnd(0, 0.05), bands: Array.from({ length: m }, (_, j) => ({ y: 0.06 + 0.88 * ((y0 + (j + rnd(-0.2, 0.2)) / m + 1) % 1), h: (0.022 + 0.050 * k) * rnd(0.7, 1.3), dx: rnd(-0.07, 0.07), v: rnd(-0.25, 0.25) })) };
+    });
+  }
+  // Возвращает проскоки [{ at, end }] — звук шума в них проваливается.
   // hold — когда начинает ловиться сигнал, fade — за сколько он ловится
   function start(cityVideo, focus, hold, fade) {
     cancelAnimationFrame(raf);
     city = cityVideo;
     S.sig = [hold, fade]; S.city = cover(cityVideo, focus);
+    S.hits = script(BURST + 0.75, hold + fade * 0.42);
     const t0 = performance.now();
     draw(0.001);
     canvas.style.opacity = 1;
     const step = (now) => { raf = requestAnimationFrame(step); draw(Math.max(0.001, (now - t0) / 1000)); };
     raf = requestAnimationFrame(step);
+    return S.hits;
   }
   function stop() {
     cancelAnimationFrame(raf);
     raf = 0; city = null;
     canvas.style.opacity = 0;
-    if (S) S.sig = null;
+    if (S) S.sig = S.hits = null;
   }
   return { prepare, start, stop, get ready() { return !!S && !!glassB.n; }, drawAt: (t) => draw(t) };
 }

@@ -1374,7 +1374,7 @@
       if (!giftMod) giftMod = import("./gift.js").catch((e) => { giftMod = null; throw e; });
       const shown = Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "gift") return;
-        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, prepare: giftCard, onNew: newSphere, onLook: (d) => openReveal(d, true) });
+        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, prepare: giftCard, onCancel: stopGiftCard, onNew: newSphere, onLook: (d) => openReveal(d, true) });
         gift.show(list, pick);
         gsap.delayedCall(0.55, () => {
           if (run !== my || phase !== "gift") return;
@@ -1426,6 +1426,7 @@
       start();
     }
     function closePreview() { if (reveal) reveal.hide(); giftOf(null, giftFrom); }
+    function stopGiftCard() { run++; if (builder) builder.reset(); if (debrisV) debrisV.pause(); }
     async function giftCard(data, onProgress) {
       const my = ++run, gone = () => { if (run !== my) throw new Error("cancelled"); };
       preloadNext();

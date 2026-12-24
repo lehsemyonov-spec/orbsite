@@ -7,6 +7,7 @@
   <meta name="claude:search" content="Одноэкранный сайт-концепт вымышленного бренда «Родное» для портфолио дизайнера. Рука тянется к светящейся стеклянной сфере в тёмной вечерней комнате; по клику рука бросает сферу в экран, свет заливает экран, на чёрном прорастают белые трещины и осколки осыпаются вниз, открывая финальное меню. Тёплая тёмная палитра с янтарём, плёночное зерно, видео-hero.">
   <meta name="description" content="«Родное» — концепт. Тёплые воспоминания, которые можно держать в руках.">
   <meta name="theme-color" content="#1A120D">
+  <link rel="icon" href="assets/sphere-icon.webp" type="image/webp">
   <link rel="preload" href="assets/hero.webp" as="image" type="image/webp">
   <link rel="preload" href="fonts/cormorant-garamond-cyrillic-500-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/manrope-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -231,16 +232,17 @@
           <div class="gift__done" id="giftDone" role="group" aria-labelledby="giftDoneT" hidden>
             <h2 class="gift__title" id="giftDoneT">Письмо готово</h2>
             <p class="gift__to" id="giftDoneTo"></p>
+            <p class="gift__why">Почта не разрешает сайту прикрепить файл за тебя, поэтому осталось два шага.</p>
             <div class="gift__share" hidden>
               <button class="btn btn--primary" type="button" id="giftShare">Отправить с открыткой</button>
               <p>Выбери почту или мессенджер. Не получилось — отправь по шагам:</p>
             </div>
             <ol class="gift__steps">
-              <li><span>Сохрани видеооткрытку</span><button class="btn btn--sm gift__btn" type="button" id="giftSave">Скачать открытку</button></li>
-              <li><span>Открой письмо и прикрепи её</span><a class="btn btn--sm gift__btn" id="giftMail" href="mailto:" target="_blank" rel="noopener">Открыть почту</a></li>
+              <li><span>Сохрани видеооткрытку<small>Файл попадёт в загрузки</small></span><button class="btn btn--sm gift__btn" type="button" id="giftSave">Скачать открытку</button></li>
+              <li><span>Открой письмо и прикрепи её<small>Адрес, тема и текст уже будут на месте</small></span><a class="btn btn--sm gift__btn" id="giftMail" href="mailto:" target="_blank" rel="noopener">Открыть почту</a></li>
             </ol>
             <p class="gift__note" id="giftNote" role="status"></p>
-            <p class="gift__alt"><button type="button" class="gift__link" id="giftCopy">Скопировать письмо</button><button type="button" class="gift__link" id="giftEdit">Вернуться к письму</button></p>
+            <p class="gift__alt"><button type="button" class="gift__link" id="giftCopy">Почта не открылась? Скопировать текст</button><button type="button" class="gift__link" id="giftEdit">Исправить письмо</button></p>
           </div>
           <!-- подарок по ссылке (link.js, reveal.js) -->
           <div class="gift__done" id="giftLinkBox" role="group" aria-labelledby="giftLinkT" hidden>

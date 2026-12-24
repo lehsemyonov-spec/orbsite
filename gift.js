@@ -55,8 +55,8 @@ function ink(field) {
 }
 
 // prepare(sphere, onProgress) — видеооткрытка сферы: сохранённая или новая запись, 10 с
-// onLook(sphere) — показать подарок глазами получателя
-export function createGift({ reduced, prepare, onNew, onLook }) {
+// onCancel() — прервать запись, начатую в prepare; onLook(sphere) — показать подарок глазами получателя
+export function createGift({ reduced, prepare, onCancel, onNew, onLook }) {
   const root = $("#gift"), sheet = $("#giftSheet"), form = $("#giftForm"), done = $("#giftDone");
   const to = $("#giftTo"), subject = $("#giftSubject"), text = $("#giftText"), count = $("#giftCount");
   const picker = $("#giftSpheres"), none = $("#giftNone"), send = $("#giftSend"), err = $("#giftErr");
@@ -91,10 +91,11 @@ export function createGift({ reduced, prepare, onNew, onLook }) {
   }
   function setBusy(on, p = 0) {
     busy = on;
-    send.disabled = linkBtn.disabled = on || !list.length;
+    send.disabled = !list.length;                 // во время записи эта же кнопка её прерывает
+    linkBtn.disabled = on || !list.length;
     send.classList.toggle("is-recording", on);
     send.style.setProperty("--p", (p * 100).toFixed(1) + "%");
-    send.textContent = on ? `Готовим открытку… ${Math.round(p * 100)} %` : "Отправить письмом";
+    send.textContent = on ? `Готовим ${Math.round(p * 100)} % · отменить` : "Отправить письмом";
     picker.querySelectorAll("input").forEach((i) => { i.disabled = on; });
   }
   text.addEventListener("input", () => { count.textContent = text.value.length > 800 ? `${text.value.length} / 1000` : ""; });
@@ -102,7 +103,8 @@ export function createGift({ reduced, prepare, onNew, onLook }) {
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (busy || !chosen) return;
+    if (busy) { job++; setBusy(false); onCancel(); return; }
+    if (!chosen) return;
     if (to.value.trim() && !/^[^\s@,;?&]+@[^\s@,;?&]+\.[^\s@,;?&]+$/.test(to.value.trim())) { showErr("Проверь адрес: он должен быть вида имя@почта.ру"); to.focus(); return; }
     showErr("");
     const my = ++job, d = chosen;
@@ -163,6 +165,7 @@ export function createGift({ reduced, prepare, onNew, onLook }) {
     mail.href = mailLink(l, !longText);
     $("#giftDoneTo").textContent = l.to ? `Для: ${l.to}` : "";
     shareBtn.parentElement.hidden = !share;
+    done.querySelector(".gift__why").hidden = share;
     say("");
     openBox(done, share ? shareBtn : saveBtn);
   }

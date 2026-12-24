@@ -846,9 +846,9 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     mr.onstop = () => {
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
       st.dispose();
-      const cancelled = !rec || rec.cancelled;
+      const cancelled = !rec || rec.cancelled, away = rec && rec.away;
       rec = null;
-      if (cancelled) return reject(new Error("cancelled"));
+      if (cancelled) return reject(Object.assign(new Error("cancelled"), away ? { userText: "Запись прервалась: страница была свёрнута. Запусти ещё раз и не уходи с неё 10 секунд." } : {}));
       const mime = (mr.mimeType || type).split(";")[0];
       const ext = mime.includes("mp4") ? "mp4" : "webm";
       card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime, bg: kind, ...look };
@@ -860,6 +860,8 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     onProgress(0);
     return promise;
   }
+  // свёрнутая страница не рисует кадры — ролик вышел бы испорченным
+  document.addEventListener("visibilitychange", () => { if (document.hidden && rec && !rec.show && !rec.stopping) { rec.away = true; stopRec(true); } });
   function stopRec(cancel) {
     if (!rec) return;
     if (rec.show) { rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; return; }
@@ -1040,11 +1042,11 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   function setCardLabels(p) {
     const recNow = p != null;
     const [cb, sb] = mode === "view" ? [mineCard, mineShare] : [cardBtn, shareBtn];
-    cb.textContent = recNow ? `Запись открытки… ${Math.round(p * 100)} %` : "Скачать открытку";
+    cb.textContent = recNow ? `Запись ${Math.round(p * 100)} % · отменить` : "Скачать открытку";      // во время записи та же кнопка её прерывает
     cb.style.setProperty("--p", recNow ? (p * 100).toFixed(1) + "%" : "0%");
     cb.classList.toggle("is-recording", recNow);
     sb.textContent = "Отправить";
-    cb.disabled = sb.disabled = recNow;
+    cb.disabled = false; sb.disabled = recNow;
     [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...galleryBtns].forEach((i) => { i.disabled = recNow; });
     homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = mineGift.disabled = recNow;
   }
@@ -1064,7 +1066,8 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     try { await saveFile(c); } catch (e) { showError(e.userText || "Не получилось сохранить файл."); }
   }
   cardBtn.addEventListener("click", async () => {
-    if (step !== 4 || rec) return;
+    if (rec) return stopRec(true);
+    if (step !== 4) return;
     const c = await ensureCard();
     if (c && running) download(c);
   });
@@ -1084,7 +1087,8 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   }
   mineShare.addEventListener("click", () => shareCard(mineShare));
   mineCard.addEventListener("click", async () => {
-    if (mode !== "view" || rec) return;
+    if (rec) return stopRec(true);
+    if (mode !== "view") return;
     const c = await ensureCard();
     if (c && running) download(c);
   });
@@ -1320,7 +1324,7 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     requestAnimationFrame(wait);
   }
   return {
-    start, reset, skip, showSaved, flyHome, holdLeave, hit,
+    start, reset, skip, cancelRecord: () => stopRec(true), showSaved, flyHome, holdLeave, hit,
     get spot() { return { x: S.cx, y: S.cy, r: S.r }; },
     // открытка показанной сферы для письма: сохранённая или новая запись
     record: async (onProgress) => {

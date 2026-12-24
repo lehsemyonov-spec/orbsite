@@ -76,7 +76,14 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
   let step = 1, media = null, mediaJob = 0, running = false;
   // голос: voice — открытая запись, speak — она сейчас звучит (огонь дышит в такт)
   let voice = null, speak = null;
-  const voiceField = createVoiceField({ context: audioContext, onChange: (v) => { voice = v; cards = {}; card = null; updateNext(); }, onBusy: (on) => { talking = on; updateNext(); } });
+  const voiceField = createVoiceField({ context: audioContext, onChange: (v) => { voice = v; cards = {}; card = null; updateNext(); }, onBusy: (on) => { talking = on; if (on) draft.drop(); updateNext(); }, onAsk: () => draft.keep() });
+  // в предпросмотре на claude.ai страница перезагружается, когда разрешают микрофон: набранное ждёт в черновике 10 минут
+  const DRAFT = "rodnoe-draft";
+  const draft = {
+    keep() { try { sessionStorage.setItem(DRAFT, JSON.stringify({ t: Date.now(), name: nameIn.value, text: textIn.value, form, color })); } catch (e) { /* хранилище закрыто */ } },
+    drop() { try { sessionStorage.removeItem(DRAFT); } catch (e) { /* то же */ } },
+    take() { try { const d = JSON.parse(sessionStorage.getItem(DRAFT) || "null"); this.drop(); return d && Date.now() - d.t < 6e5 ? d : null; } catch (e) { return null; } },
+  };
   let talking = false;
   function hushVoice() { if (speak) { const s = speak; speak = null; s.stop(); } }
   function startVoice(outs, delay = 0.4) {
@@ -1164,6 +1171,8 @@ export function createBuilder({ video, reduced, audio, store, fast, initial, onG
     running = true;
     root.hidden = false;
     if (initial) { const l = initial(); setForm(l.form); setColor(l.color, true); }      // выбранное в галерее на главном экране
+    const d = draft.take();
+    if (d) { nameIn.value = String(d.name || "").slice(0, 40); textIn.value = String(d.text || "").slice(0, 300); countEl.textContent = `${textIn.value.length} / 300`; setForm(d.form); setColor(d.color, true); }
     // окно — сразу, живой фон под ним — следом
     gsap.set(root, { autoAlpha: 1 });
     gsap.fromTo(panel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: "power1.out" });

@@ -32,8 +32,9 @@ export function play(v, ac, outs, onEnd) {
   return stop;
 }
 
-// поле «Голос» на третьем шаге. context() — AudioContext (по нажатию); onChange(voice | null); onBusy(идёт запись)
-export function createVoiceField({ context, onChange, onBusy }) {
+// поле «Голос» на третьем шаге. context() — AudioContext (по нажатию); onChange(voice | null); onBusy(идёт запись);
+// onAsk() — сейчас спросим разрешение на микрофон
+export function createVoiceField({ context, onChange, onBusy, onAsk }) {
   const box = $("#bVoice"), rec = $("#vRec"), file = $("#vFile"), hear = $("#vPlay"), del = $("#vDel"), label = $("#vLabel"), bar = $("#vBar"), err = $("#vErr");
   let voice = null, live = null, stopPlay = null, job = 0;
   const say = (t) => { err.textContent = t || ""; err.hidden = !t; };
@@ -63,6 +64,7 @@ export function createVoiceField({ context, onChange, onBusy }) {
     if (live) return stopLive();
     say("");
     const ac = context(), my = ++job;
+    onAsk();
     let stream;
     try {
       if (!navigator.mediaDevices || !window.MediaRecorder) throw Object.assign(new Error(), { name: "NotFoundError" });

@@ -18,8 +18,8 @@ export function level(v, t) {
   for (let k = -2; k <= 2; k++) if (v.env[i + k] != null) { s += v.env[i + k]; n++; }
   return n ? s / n : 0;
 }
-// играть голос в узлы outs через delay секунд (по часам звука — не опоздает, даже если страница занята); возвращает остановку
-export function play(v, ac, outs, onEnd, delay = 0) {
+// играть голос в узлы outs; возвращает остановку
+export function play(v, ac, outs, onEnd) {
   const s = ac.createBufferSource(), g = ac.createGain();
   // громкость выравниваем: тихая запись не потеряется
   let peak = 0; const d = v.buffer.getChannelData(0); for (let i = 0; i < d.length; i += 16) peak = Math.max(peak, Math.abs(d[i]));
@@ -28,14 +28,13 @@ export function play(v, ac, outs, onEnd, delay = 0) {
   let on = true;
   const stop = () => { if (!on) return; on = false; try { s.stop(); } catch (e) { /* уже */ } g.disconnect(); if (onEnd) onEnd(); };
   s.onended = stop;
-  s.start(delay ? ac.currentTime + delay : 0, 0, v.dur);
+  s.start(0, 0, v.dur);
   return stop;
 }
 
-// поле «Голос» во вкладке «Пожелание» (одно на конструктор и «Ваша сфера», переезжает между ними). context() — AudioContext (по нажатию); onChange(voice | null); onBusy(идёт запись);
+// поле «Голос» на третьем шаге. context() — AudioContext (по нажатию); onChange(voice | null); onBusy(идёт запись);
 // onAsk() — сейчас спросим разрешение на микрофон
 export function createVoiceField({ context, onChange, onBusy, onAsk }) {
-  let heard = 0;                 // с какого момента играет «Послушать»
   const box = $("#bVoice"), rec = $("#vRec"), file = $("#vFile"), hear = $("#vPlay"), del = $("#vDel"), label = $("#vLabel"), bar = $("#vBar"), err = $("#vErr");
   let voice = null, live = null, stopPlay = null, job = 0;
   const say = (t) => { err.textContent = t || ""; err.hidden = !t; };
@@ -102,11 +101,10 @@ export function createVoiceField({ context, onChange, onBusy, onAsk }) {
     if (stopPlay) return stopPlay();
     if (!voice) return;
     const ac = context();
-    heard = performance.now();
     stopPlay = play(voice, ac, [ac.destination], () => { stopPlay = null; draw(); });
     draw();
   });
   del.addEventListener("click", () => { job++; set(null); });
   draw();
-  return { get playing() { return stopPlay ? { t0: heard } : null; }, load(v) { this.quiet(); say(""); voice = v; draw(); }, quiet() { job++; stopLive(true); if (stopPlay) stopPlay(); }, reset() { this.quiet(); say(""); voice = null; draw(); } };
+  return { get voice() { return voice; }, get live() { return !!live; }, quiet() { job++; stopLive(true); if (stopPlay) stopPlay(); }, reset() { this.quiet(); say(""); voice = null; draw(); } };
 }

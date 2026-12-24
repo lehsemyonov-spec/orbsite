@@ -130,7 +130,7 @@
           <h3>Что внутри</h3>
           <dl class="about__sides">
             <div><dt>Слова</dt><dd>Имя того, кому сфера, и&nbsp;то, что хочется ему сказать.</dd></div>
-            <div><dt>Воспоминание</dt><dd>Фотография или короткое видео. А фигурка внутри передаст пожелание или скажет поздравление твоим голосом.</dd></div>
+            <div><dt>Воспоминание</dt><dd>Фотография, короткое видео или поздравление твоим голосом, если захочешь добавить.</dd></div>
             <div><dt>Баран</dt><dd>Знак 2027&nbsp;года: упрямый, тёплый и&nbsp;домашний.</dd></div>
           </dl>
         </div>
@@ -285,6 +285,15 @@
               <span class="builder__drop-hint">Фото: JPG, PNG, WebP, HEIC — до 15 МБ<br>Видео: MP4, MOV, WebM — до 60 с</span>
             </label>
             <div class="builder__preview" id="bPreview" hidden></div>
+            <div class="voice" id="bVoice" data-state="empty">
+              <button class="btn btn--ghost btn--sm" type="button" id="vRec">Записать голос</button>
+              <label class="voice__file"><input type="file" id="vFile" accept="audio/*,.m4a,.mp3,.ogg,.wav,.webm"><span>или выбрать запись</span></label>
+              <span class="voice__label" id="vLabel" role="status"></span>
+              <button class="voice__link" type="button" id="vPlay">Послушать</button>
+              <button class="voice__link" type="button" id="vDel">Удалить</button>
+              <i class="voice__bar" id="vBar"></i>
+              <p class="builder__error" id="vErr" role="alert" hidden></p>
+            </div>
             <p class="builder__error" id="bError" role="alert" hidden></p>
           </fieldset>
           <div class="builder__nav" id="bNav">
@@ -297,22 +306,12 @@
               <div class="look__tabs" role="tablist" aria-label="Вид сферы">
                 <button type="button" role="tab" id="bTab1" aria-controls="bPane1" aria-selected="true">Форма</button>
                 <button type="button" role="tab" id="bTab2" aria-controls="bPane2" aria-selected="false" tabindex="-1">Дизайн</button>
-                <button type="button" role="tab" id="bTab3" aria-controls="bPane3" aria-selected="false" tabindex="-1">Пожелание</button>
+                <button type="button" role="tab" id="bTab3" aria-controls="bPane3" aria-selected="false" tabindex="-1">Внутри</button>
                 <button type="button" role="tab" id="bTab4" aria-controls="bPane4" aria-selected="false" tabindex="-1">Фон</button>
               </div>
               <div class="look__pane" role="tabpanel" id="bPane1" aria-labelledby="bTab1"><div class="tiles" id="bForms" role="radiogroup" aria-label="Форма"></div></div>
               <div class="look__pane colors" role="tabpanel" id="bPane2" aria-labelledby="bTab2" hidden><div class="colors__list" id="bOrbs" role="radiogroup" aria-label="Дизайн"></div><button class="colors__all" type="button" data-gallery>Все</button></div>
-              <div class="look__pane" role="tabpanel" id="bPane3" aria-labelledby="bTab3" hidden><div class="tiles" id="bFigs" role="radiogroup" aria-label="Фигурка с пожеланием"></div><p class="wish" data-wish></p>
-                <div class="voice" id="bVoice" data-state="empty">
-                  <button class="btn btn--ghost btn--sm" type="button" id="vRec">Записать голос</button>
-                  <label class="voice__file"><input type="file" id="vFile" accept="audio/*,.m4a,.mp3,.ogg,.wav,.webm"><span>или выбрать запись</span></label>
-                  <span class="voice__label" id="vLabel" role="status"></span>
-                  <button class="voice__link" type="button" id="vPlay">Послушать</button>
-                  <button class="voice__link" type="button" id="vDel">Удалить</button>
-                  <i class="voice__bar" id="vBar"></i>
-                  <p class="builder__error" id="vErr" role="alert" hidden></p>
-                </div>
-              </div>
+              <div class="look__pane" role="tabpanel" id="bPane3" aria-labelledby="bTab3" hidden><div class="tiles" id="bFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
               <div class="look__pane card-bg" role="tabpanel" id="bPane4" aria-labelledby="bTab4" hidden><div id="bWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
             </div>
             <button class="btn btn--ghost btn--sm builder__film" type="button" id="bFilm">Посмотреть ролик</button>
@@ -333,12 +332,12 @@
               <div class="look__tabs" role="tablist" aria-label="Вид сферы">
                 <button type="button" role="tab" id="mTab1" aria-controls="mPane1" aria-selected="true">Форма</button>
                 <button type="button" role="tab" id="mTab2" aria-controls="mPane2" aria-selected="false" tabindex="-1">Дизайн</button>
-                <button type="button" role="tab" id="mTab3" aria-controls="mPane3" aria-selected="false" tabindex="-1">Пожелание</button>
+                <button type="button" role="tab" id="mTab3" aria-controls="mPane3" aria-selected="false" tabindex="-1">Внутри</button>
                 <button type="button" role="tab" id="mTab4" aria-controls="mPane4" aria-selected="false" tabindex="-1">Фон</button>
               </div>
               <div class="look__pane" role="tabpanel" id="mPane1" aria-labelledby="mTab1"><div class="tiles" id="mForms" role="radiogroup" aria-label="Форма"></div></div>
               <div class="look__pane colors" role="tabpanel" id="mPane2" aria-labelledby="mTab2" hidden><div class="colors__list" id="mOrbs" role="radiogroup" aria-label="Дизайн"></div><button class="colors__all" type="button" data-gallery>Все</button></div>
-              <div class="look__pane" role="tabpanel" id="mPane3" aria-labelledby="mTab3" hidden><div class="tiles" id="mFigs" role="radiogroup" aria-label="Фигурка с пожеланием"></div><p class="wish" data-wish></p></div>
+              <div class="look__pane" role="tabpanel" id="mPane3" aria-labelledby="mTab3" hidden><div class="tiles" id="mFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
               <div class="look__pane card-bg" role="tabpanel" id="mPane4" aria-labelledby="mTab4" hidden><div id="mWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
             </div>
             <button class="btn btn--primary btn--sm builder__film" type="button" id="bMineGift">Подарить</button>

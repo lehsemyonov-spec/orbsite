@@ -433,45 +433,18 @@ export function makeSnow(n) {
 export function makeFigure() {
   const m = glowBlend(new THREE.ShaderMaterial({
     depthTest: false,
-    // uFit — фигурка меньше и выше, под ней место для пожелания; uWish — насколько оно проявилось; uSay — громкость голоса
-    // сейчас и немного раньше: фигурка пульсирует, а от неё расходятся волны
-    uniforms: { uMap: { value: null }, uText: { value: null }, uFit: { value: 0 }, uWish: { value: 0 }, uSay: { value: new Array(8).fill(0) }, tone: { value: new THREE.Color("#ffc46e") }, uK: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uMap: { value: null }, uK: { value: 0 }, uTime: { value: 0 } },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D uMap, uText; uniform float uK, uTime, uFit, uWish, uSay[8]; uniform vec3 tone; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D uMap; uniform float uK, uTime; varying vec2 vUv;
       void main() {
         float s = fract(uTime * 0.14) * 3.0 - 0.6, sweep = exp(-pow((vUv.x + vUv.y * 0.6 - s) * 5.0, 2.0));   // пробегающий блик
-        float say = uSay[0], z = mix(1.0, 0.68, uFit) * (1.0 + 0.11 * say); vec2 q = (vUv - vec2(0.5, 0.5 + 0.12 * uFit)) / z + 0.5;
-        vec3 c = max(abs(q.x - 0.5), abs(q.y - 0.5)) < 0.5 ? texture2D(uMap, q).rgb * (0.95 + 1.1 * sweep + 1.3 * say) : vec3(0.0);
-        // волны голоса: чем дальше кольцо, тем раньше оно вышло
-        float d = length(vUv - 0.5), at = clamp((d - 0.16) / 0.34, 0.0, 1.0) * 7.0, h = 0.0;
-        for (int i = 0; i < 8; i++) h += uSay[i] * max(1.0 - abs(at - float(i)), 0.0);
-        c += tone * h * pow(0.5 + 0.5 * cos((d * 15.0 - uTime * 2.6) * 6.2832), 10.0) * smoothstep(0.16, 0.26, d) * smoothstep(0.5, 0.36, d) * 0.85;
-        // пожелание: проявляется слева направо
-        vec2 w = vec2(vUv.x, (vUv.y - 0.12) / 0.21); float x = uWish * 1.3 - 0.15 - vUv.x;
-        if (w.y > 0.0 && w.y < 1.0) c += texture2D(uText, w).rgb * smoothstep(0.0, 0.15, x) * (1.0 + 1.8 * smoothstep(0.0, 0.03, x) * smoothstep(0.15, 0.03, x) + 0.5 * sweep);
-        // под строкой огонь притушен, чтобы она читалась
-        vec2 e = (vUv - vec2(0.5, 0.225)) / vec2(0.46, 0.13); float shade = 0.78 * uFit * smoothstep(-0.1, 0.5, uWish) * smoothstep(1.0, 0.25, dot(e, e)) * uK;
-        gl_FragColor = vec4(linearToOutputTexel(vec4(c * uK, 1.0)).rgb, shade);
+        gl_FragColor = linearToOutputTexel(vec4(texture2D(uMap, vUv).rgb * (0.95 + 1.1 * sweep) * uK, 1.0));
       }`,
   }));
-  m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;      // alpha — только чтобы притушить огонь под строкой
   const p = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.72), m);
   p.renderOrder = 4; p.visible = false;
-  const maps = {}, cv = document.createElement("canvas"), text = new THREE.CanvasTexture(cv);
-  let want = null, line = "";
-  cv.width = 1024; cv.height = 215; text.colorSpace = THREE.SRGBColorSpace; text.anisotropy = 4;
-  m.uniforms.uText.value = text;
-  p.userData.wish = async (s) => {                          // пожелание под фигуркой, на чёрном — как и рисунок
-    line = s || "";
-    try { await document.fonts.load('400 90px "Marck Script"', "Aя"); } catch (e) { /* запасной шрифт */ }
-    if (line !== (s || "")) return;
-    const g = cv.getContext("2d");
-    let k = 132;
-    g.fillStyle = "#000"; g.fillRect(0, 0, 1024, 215);
-    do { g.font = `400 ${k}px "Marck Script", "Segoe Print", cursive`; k -= 4; } while (g.measureText(line).width > 800 && k > 40);
-    g.textAlign = "center"; g.textBaseline = "middle"; g.shadowColor = "#a85a10"; g.shadowBlur = 18; g.fillStyle = "#ffe7b8"; g.fillText(line, 512, 108);
-    text.needsUpdate = true;
-  };
+  const maps = {};
+  let want = null;
   p.userData.show = (src) => {                             // null — без фигурки
     want = src || null;
     m.uniforms.uMap.value = maps[src] || null;

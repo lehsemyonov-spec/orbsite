@@ -37,8 +37,8 @@ const SEAM_WARM = new THREE.Color("#ffc46e");
 
 const GIFT_HAND = false;          // рука под сферой в подарке во льду: выключена, ждёт новой картинки (assets/hand-up.webp)
 const TH = 0.055;                 // толщина стенки осколка (радиус сферы — 1)
-// видеооткрытка: размер кадра (постановка — film.js)
-const CARD = { w: 1280, h: 720 };
+// видеооткрытка: размер кадра и кадров в секунду (постановка — film.js, запись — record.js)
+const CARD = { w: 1280, h: 720, fps: 30 };
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const fileSafe = (s) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 40).trim();
 const LIMIT_PHOTO = 15 * 1024 * 1024;
@@ -102,7 +102,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     speak = me;
   }
   // расписание ролика: зависит от того, что внутри сферы (film.js)
-  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: voice ? null : figure });
+  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: voice ? null : figure, asp: media ? (media.kind === "video" ? (media.el.videoWidth || 16) / (media.el.videoHeight || 9) : media.bitmap.width / media.bitmap.height) : 1.78 });
 
   // ---------- Three.js ----------
   let renderer = null;
@@ -632,7 +632,10 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    if (paused) return;
+    if (paused || (rec && rec.off)) return;       // при записи по кадрам время ведёт она
+    paint(now);
+  }
+  function paint(now) {
     const dt = Math.min(0.05, (now - (last || now)) / 1000);
     last = now;
     const t = now / 1000;
@@ -714,7 +717,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const su = shell.material.uniforms;
     su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = warm; su.uCalm.value = calm; su.uBoost.value = (D ? D.boost : fl * 1.5) + talk * 0.75;
     shell.visible = glass.k > 0.002;
-    if (D) { shell.visible = D.body; su.uGap.value = D.gap; su.uCut.value = D.cut; su.uWave.value = D.wave; su.uWaveK.value = D.waveK; snow.visible = D.body && warm > 0.01 && D.gap < 0.02; rings.visible = D.body && D.gap < 0.5; }
+    if (D) { shell.visible = D.body; su.uGap.value = D.gap; su.uSeam.value = D.seam; su.uCut.value = D.cut; su.uWave.value = D.wave; su.uWaveK.value = D.waveK; snow.visible = D.body && warm > 0.01 && D.gap < 0.02; rings.visible = D.body && D.gap < 0.5; }
     else if (su.uCut.value > -8 || su.uWaveK.value) { su.uGap.value = su.uWaveK.value = 0; su.uCut.value = -9; }
     shell2.visible = shell.visible && su.uCut.value > -8;
     if (parts) { parts.visible = shell.visible; parts2.visible = shell2.visible; }
@@ -739,7 +742,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     }
     snow.material.uniforms.uScale.value = snowScale(renderer.getPixelRatio() * S.H, camera);
     if (!(rec && rec.show)) { if (viewWall) { spillOn(viewWall, 0.8 + 0.6 * talk, warm); viewWall.update(renderer, t); } else if (night) night.update(renderer, t, warm, rimC); }
-    if (rec && (rec.show || (rec.t0 && rec.odd++ % 3))) { /* экран закрыт роликом; при записи силы нужны ему — экран обновляем реже */ }
+    if (rec && (rec.show || (rec.t0 && rec.odd++ % (rec.off ? 15 : 3)))) { /* экран закрыт роликом; при записи силы нужны ему — экран обновляем реже */ }
     else if (glow) glow.render(scene, camera, backdrop, 1 + fl * 1.6);
     else { scene.background = backdrop; renderer.render(scene, camera); scene.background = null; }
     if (!rec) tuneQuality(dt);
@@ -760,12 +763,14 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       tmpP.set(0, -(SH.low || 1.02) - 0.03, 0).project(cam);
       halo.visible = false;                        // в открытке свечение настоящее и на телефоне
       film.front.visible = film.world.visible = true;
+      if (!rec.t0) { film.warm(); shell2.visible = true; if (parts2) parts2.visible = true; }
       rec.glow.render(scene, cam, rec.bg, 0.9 + D.boost * 1.1, { floor: (tmpP.y + 1) / 2, shine: rec.shine * Math.min(1, D.base * 1.4) * (1 - D.push), ex: rec.t0 ? D.ex : 0, vignette: 0.55, base: D.base, fires: D.fires });
       film.front.visible = film.world.visible = false;
       halo.visible = true;
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
-      if (rec.show) { if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startSound(() => [audioContext().destination], soundOn()); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
+      if (rec.off) { /* кадры отсчитывает renderCard */ }
+      else if (rec.show) { if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startSound(() => [audioContext().destination], soundOn()); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
       else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startSound(() => [rec.mix], true); } }
       else if (rt >= rec.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
@@ -789,7 +794,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (tuneLv === 3 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(1); layout(); }
   }
 
-  // ---------- видеооткрытка: canvas + MediaRecorder, 10 с, 1280×720 ----------
+  // ---------- видеооткрытка: запись по кадрам (record.js) или MediaRecorder, 1280×720 ----------
   let rec = null, card = null;          // card — готовый файл { blob, name, type, bg } для выбранного фона
   // фон открытки — из галереи (walls.js); записанные открытки помним по фону и цвету
   let cardBg = "none", cards = {}, wallImgs = {};
@@ -876,7 +881,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
   }
   // сцена открытки 1280×720 на своём холсте: для записи и для просмотра
-  function cardStage(cv, img) {
+  function cardStage(cv, img, still) {
     cv.width = CARD.w; cv.height = CARD.h;
     let r2;
     try { r2 = new THREE.WebGLRenderer({ canvas: cv, antialias: false, alpha: false }); } catch (e) { return null; }
@@ -889,17 +894,74 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const dist = Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2));
     cam.setViewOffset(CARD.w, CARD.h, 0, space ? 68 : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media });
+    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media, still });
     const half = CARD.h / 2 / rr, near = half / (0.80 * SHAPES[form].side);      // near — чтобы сторона заняла весь экран
+    {
+      const g = document.createElement("canvas").getContext("2d"), W = textCanvas.width, side = SHAPES[form].side, L = layoutText(g, W, nameIn.value.trim(), textIn.value.trim());
+      const top = L.names.length ? L.names[0][1] - L.ns * 0.75 : L.y0, low = L.y0 + (L.names.length ? L.ns * 0.2 + 40 : 0) + L.lh * L.lines.length, ext = Math.max(W / 2 - top, low - W / 2) / W * 1.8 * side;
+      plan.nearText = Math.max(1, half / (ext * 1.07 + (0.36 * side * half) / dist));      // слова чуть ближе к камере, чем середина сферы
+    }
     scene.add(film.front, film.world);
     // оборот начинается с лицевой стороны (текст к зрителю)
     spin = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; drag = null;
     return { t0: 0, warm: 0, odd: 0, plan, near, half, len: plan.len, renderer: r2, camera: cam, bg, wall, night, film, dist, rr, shine: space ? 0 : img ? 0.20 : 0.55, glow: g2, spin0: spin,
       dispose() { g2.dispose(); film.dispose(); if (night) night.dispose(); else if (wall) wall.dispose(); else if (bg.dispose) bg.dispose(); r2.dispose(); } };
   }
+  let making = null;
   function makePostcard(onProgress, img) {
     if (card) return Promise.resolve(card);
     if (rec) return rec.promise;
+    if (!making) making = renderCard(onProgress, img).finally(() => { making = null; });
+    return making;
+  }
+  const keepCard = (blob, ext, kind, key, look) => {
+    card = { blob, name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: blob.type, bg: kind, ...look };
+    cards[key] = card;
+    if (store && savedId) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
+    return card;
+  };
+  const cancelled = () => Object.assign(new Error("cancelled"), {});
+  // запись по кадрам (record.js): ролик рисуется по своему времени, а не по часам
+  async function renderCard(onProgress, img) {
+    const plan = cardPlan(), bitrate = Math.round(Math.min(9e6, (32e6 * 8) / plan.len)), kind = cardBg, key = cardKey(), look = { color, form, figure };
+    const R = gl ? await import("./record.js").catch(() => null) : null;
+    const kit = R && await R.prepare({ w: CARD.w, h: CARD.h, bitrate, video: media && media.kind === "video" ? media.blob : null });
+    if (!running || rec) throw cancelled();
+    const st = kit && cardStage(document.createElement("canvas"), img, kit.reader && kit.reader.still);
+    if (!st) return recordLive(onProgress, img);
+    let done, fail;
+    const mine = rec = Object.assign(st, { off: true, onProgress() {}, promise: new Promise((r, f) => { done = r; fail = f; }), cancelled: false }), map = mediaPlane.material.map;
+    mine.promise.catch(() => {});
+    let blob = null, failed = false;
+    try {
+      onProgress(0);
+      if (st.film.video) { const v = mediaPlane.material.map = st.film.video; v.repeat.copy(map.repeat); v.offset.copy(map.offset); }      // в сфере — те же кадры, что и во весь экран
+      const ac = new OfflineAudioContext(2, Math.ceil(plan.len * 48000), 48000);
+      playMusic(ac, [ac.destination], plan, !!voice);
+      if (voice) playVoice(voice, ac, [ac.destination], null, VOICE_AT);
+      const [sound] = await Promise.all([ac.startRendering(), st.film.loaded]);
+      const v0 = performance.now(), M = plan.media;
+      if (!mine.cancelled) { paint(v0); paint(v0 + 1); }             // прогрев
+      mine.t0 = v0; last = v0;
+      if (voice) speak = { t0: v0 + VOICE_AT * 1000, stop() {} };
+      const steps = shell.material.uniforms.uSteps;
+      blob = await R.render({
+        kit, canvas: st.renderer.domElement, fps: CARD.fps, len: plan.len, bitrate, sound, from: M ? M.open : 0, dur: M ? M.heal + 0.3 - M.open : 0,
+        paint: (t) => paint(v0 + t * 1000), show: (c) => st.film.show(c), stopped: () => mine.cancelled, onProgress,
+        onSlow() { if (steps.value > 11) steps.value = Math.max(11, steps.value - 4); },      // слабая видеокарта: огонь чуть проще, зато быстрее
+      });
+    } catch (e) { failed = !mine.cancelled; }
+    mediaPlane.material.map = map;
+    shell.material.uniforms.uSteps.value = steps3(); shell.material.uniforms.uFlash.value = 0;
+    st.dispose(); hushVoice();
+    rec = null; last = 0;
+    if (blob && !mine.cancelled) { const c = keepCard(blob, "mp4", kind, key, look); done(c); return c; }
+    if (failed && running) { const c = await recordLive(onProgress, img); done(c); return c; }
+    fail(cancelled());
+    throw cancelled();
+  }
+  // запись по-старому, в реальном времени: где нет WebCodecs
+  function recordLive(onProgress, img) {
     const type = recorderType();
     if (!gl || !type) return Promise.reject(Object.assign(new Error("rec"), { userText: "Этот браузер не умеет записывать видео. Но ролик можно посмотреть: нажми на сферу." }));
     const st = cardStage(document.createElement("canvas"), img);
@@ -922,26 +984,24 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
       st.dispose();
       hushVoice();
-      const cancelled = !rec || rec.cancelled, away = rec && rec.away;
+      const stopped = !rec || rec.cancelled, away = rec && rec.away;
       rec = null;
-      if (cancelled) return reject(Object.assign(new Error("cancelled"), away ? { userText: "Запись прервалась: страница была свёрнута. Запусти ещё раз и не уходи с неё, пока идёт запись." } : {}));
+      if (stopped) return reject(Object.assign(new Error("cancelled"), away ? { userText: "Запись прервалась: страница была свёрнута. Запусти ещё раз и не уходи с неё, пока идёт запись." } : {}));
       const mime = (mr.mimeType || type).split(";")[0];
       const ext = mime.includes("mp4") ? "mp4" : "webm";
-      card = { blob: new Blob(chunks, { type: mime }), name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: mime, bg: kind, ...look };
-      cards[key] = card;
-      if (store && savedId) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
-      resolve(card);
+      resolve(keepCard(new Blob(chunks, { type: mime }), ext, kind, key, look));
     };
     rec = Object.assign(st, { recorder: mr, onProgress, promise, cancelled: false });
     onProgress(0);
     return promise;
   }
   // свёрнутая страница не рисует кадры — ролик вышел бы испорченным
-  document.addEventListener("visibilitychange", () => { if (document.hidden && rec && !rec.show && !rec.stopping) { rec.away = true; stopRec(true); } });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && rec && !rec.show && !rec.off && !rec.stopping) { rec.away = true; stopRec(true); } });
   function stopRec(cancel) {
     if (!rec) return;
     if (rec.show) { hushVoice(); rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; return; }
     if (cancel) rec.cancelled = true;
+    if (rec.off) return;                         // запись по кадрам остановится сама на ближайшем кадре
     if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
     rec.stopping = true;
     if (rec.recorder.state !== "inactive") rec.recorder.stop();
@@ -1195,7 +1255,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   shareBtn.addEventListener("click", async () => {
     if (step !== 4 || rec) return;
     if (!card) {
-      // запись идёт 10 с — после неё браузер требует новое нажатие, поэтому «Отправить» нажимают ещё раз
+      // запись занимает время — после неё браузер требует новое нажатие, поэтому «Отправить» нажимают ещё раз
       await ensureCard();
       if (card && running) shareBtn.classList.add("is-ready");
       return;

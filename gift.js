@@ -54,7 +54,7 @@ function ink(field) {
   ["keydown", "keyup", "blur", "focus", "pointerup"].forEach((t) => field.addEventListener(t, () => requestAnimationFrame(scroll)));
 }
 
-// prepare(sphere, onProgress) — видеооткрытка сферы: сохранённая или новая запись, 10 с
+// prepare(sphere, onProgress) — видеооткрытка сферы: сохранённая или новая запись
 // onCancel() — прервать запись, начатую в prepare; onLook(sphere) — показать подарок глазами получателя
 export function createGift({ reduced, prepare, onCancel, onNew, onLook }) {
   const root = $("#gift"), sheet = $("#giftSheet"), form = $("#giftForm"), done = $("#giftDone");

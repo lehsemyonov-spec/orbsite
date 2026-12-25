@@ -40,16 +40,16 @@ export function glowBlend(m) {
 }
 
 // Раскол пополам (ролик): стекло рисуется дважды, каждый раз — своя половина (uSide), и половины расходятся от трещины,
-// которая бежит снизу вверх (uCut — докуда дошла, uGap — насколько разошлись). uWave — полоса света, поверхность под ней дрожит.
-const SPLIT_U = () => ({ uSide: { value: 0 }, uGap: { value: 0 }, uCut: { value: -9 }, uWave: { value: 9 }, uWaveK: { value: 0 }, uRight: { value: new THREE.Vector3(1, 0, 0) } });
+// которая бежит снизу вверх (uCut — докуда дошла, uGap — насколько разошлись, uSeam — яркость трещины). uWave — полоса света, поверхность под ней дрожит.
+const SPLIT_U = () => ({ uSide: { value: 0 }, uGap: { value: 0 }, uCut: { value: -9 }, uWave: { value: 9 }, uWaveK: { value: 0 }, uSeam: { value: 1 }, uRight: { value: new THREE.Vector3(1, 0, 0) } });
 const SPLIT_V = `uniform float uSide, uGap, uCut, uWave, uWaveK; uniform vec3 uRight; varying float vSd;
   vec3 torn(vec3 p, vec3 n, float T) {
     float b = exp(-pow((p.y - uWave) / 0.17, 2.0)) * uWaveK; vSd = dot(p, uRight) + 0.05 * (abs(fract(p.y * 2.7) - 0.5) * 4.0 - 1.0) + 0.02 * (abs(fract(p.y * 7.3 + 0.3) - 0.5) * 4.0 - 1.0);
     p += n * b * 0.035 * sin(p.y * 62.0 - T * 48.0);
     float o = uGap * smoothstep(uCut + 0.35, uCut - 0.35, p.y); return p + uRight * uSide * o * 0.95 + vec3(0.0, -0.10 * o * o, 0.0);
   }`;
-const SPLIT_F = `uniform float uSide, uCut, uWave, uWaveK; varying float vSd;
-  float seamGlow(float y) { return exp(-abs(vSd) * 34.0) * smoothstep(uCut + 0.12, uCut - 0.05, y) * step(-8.0, uCut); }`;
+const SPLIT_F = `uniform float uSide, uCut, uWave, uWaveK, uSeam; varying float vSd;
+  float seamGlow(float y) { return uSeam * exp(-abs(vSd) * 34.0) * smoothstep(uCut + 0.12, uCut - 0.05, y) * step(-8.0, uCut); }`;
 // вторая половина: та же сетка и материал, рисуется, только пока стекло расколото
 export function makeTwin(mesh) {
   const t = new THREE.Mesh(mesh.geometry, mesh.material), u = mesh.material.uniforms, one = mesh.onBeforeRender, inv = new THREE.Matrix4();
@@ -348,7 +348,7 @@ export function makeParts(form, shell) {
   if (!make) return null;
   const u = shell.material.uniforms, m = new THREE.ShaderMaterial({
     side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uCam: u.uCam, uRot: u.uRot, uK: u.uK, uWarm: u.uWarm, uTint: u.uTint, uBoost: u.uBoost, uTime: u.uTime, uSide: u.uSide, uGap: u.uGap, uCut: u.uCut, uWave: u.uWave, uWaveK: u.uWaveK, uRight: u.uRight },
+    uniforms: { uCam: u.uCam, uRot: u.uRot, uK: u.uK, uWarm: u.uWarm, uTint: u.uTint, uBoost: u.uBoost, uTime: u.uTime, uSide: u.uSide, uGap: u.uGap, uCut: u.uCut, uWave: u.uWave, uWaveK: u.uWaveK, uSeam: u.uSeam, uRight: u.uRight },
     vertexShader: `attribute vec3 aC; varying vec3 vP, vN, vC; uniform float uTime; ${SPLIT_V} void main() { vP = position; vN = normal; vC = aC; gl_Position = projectionMatrix * modelViewMatrix * vec4(torn(position, normal, uTime), 1.0); }`,
     fragmentShader: `uniform vec3 uCam; uniform mat3 uRot, uTint; uniform float uK, uWarm, uBoost, uTime; varying vec3 vP, vN, vC;
       ${ENV} ${SPLIT_F}

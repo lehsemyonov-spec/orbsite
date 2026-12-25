@@ -18,10 +18,14 @@ const SALVO = [{ x: -1.30, y: 0.50, t: 1.05, r: 0.62, dx: 0.16 }, { x: 1.28, y: 
 const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, FACE = 7.3;
 export const VOICE_AT = HIT + 0.6;
 
-// Расписание по содержимому: fig — есть фигурка, media — null | "image" | "video", dur — длина видео, chars — букв в тексте.
-export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = null }) {
+// Сколько держать поздравление, чтобы его успели прочесть не торопясь: 15 знаков в секунду (примерно 2,5 слова, как в
+// субтитрах для спокойного чтения) и полторы секунды, чтобы взгляд нашёл начало. 50 знаков — 5 с, 150 — 11,5 с, 300 — 21,5 с.
+const READ_CPS = 15, READ_START = 1.5;
+export const readTime = (chars) => Math.max(3.2, READ_START + chars / READ_CPS);
+// Расписание по содержимому: fig — есть фигурка, media — null | "image" | "video", dur — длина видео, asp — ширина к высоте, chars — букв в тексте.
+export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = null, asp = 1.78 }) {
   const P = { shots: [], n: 1 + (fig ? 1 : 0) + (media ? 1 : 0) };
-  const read = Math.min(8.5, Math.max(2.4, 1.6 + chars * 0.05));
+  const read = readTime(chars);
   let c = FACE;
   const near = (kind, side, hold) => { P.shots.push({ kind, side, blink: c, in: c + 0.32, hold: c + 1.05, out: c + 1.05 + hold }); c += 1.05 + hold + 0.75; };
   const turn = (to, d) => { P.shots.push({ kind: "turn", from: c - 0.35, d, to }); c += d - 0.35 + 0.1; };
@@ -31,6 +35,11 @@ export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = nul
     turn(P.n - 1, 1.7);
     const hold = media === "video" ? Math.max(1.2, dur - 0.15) : PHOTO, m = { wave: c, split: c + 0.85, open: c + 1.45 };
     m.full = m.open + 1.05; m.close = m.full + hold; m.heal = m.close + 0.75; m.done = m.heal + 0.95;
+    // как показать во весь экран: близкое к 16:9 заполняет кадр; вертикальное и квадратное встаёт посередине, а половинки
+    // стекла остаются по бокам, как раскрытый медальон (spread — насколько их развести); очень широкое — просто на фоне
+    m.fill = asp > 1.28 && asp < 2.47;
+    m.h = m.fill ? 0.52 : Math.min(0.468, 0.836 / asp); m.w = m.fill ? 0.909 : m.h * asp;
+    m.shell = asp <= 1.28; m.spread = m.shell ? Math.max(1, (m.w + 0.055) / 0.316) : 1;
     P.media = m; c = m.done + 0.15;
   }
   // под длинный голос последняя часть просто держится дольше
@@ -41,7 +50,8 @@ export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = nul
   return P;
 }
 
-// что происходит в момент t. near — во сколько раз приблизиться к стороне, чтобы она заняла экран
+// что происходит в момент t. near — во сколько раз приблизиться к стороне, чтобы она заняла экран; P.nearText — предел для слов:
+// длинное поздравление должно поместиться целиком
 export function direct(t, P, near) {
   const n = P.n, u = seg(t, RUSH, ARRIVE - RUSH), after = t - ARRIVE;
   let zoom = t < RUSH ? 0.012 + 0.016 * seg(t, 2.6, RUSH - 2.6) : t < ARRIVE ? 0.028 * Math.pow(1.30 / 0.028, u * u) : 1 + 0.30 * Math.exp(-after * 4.2) * Math.cos(after * 5.5);
@@ -55,9 +65,9 @@ export function direct(t, P, near) {
   }
   spin += turned * Math.PI * 2;
   blink = Math.max(blink, wink(P.last));
-  zoom *= 1 + (near - 1) * push + 0.035 * push * Math.sin(t * 0.5);
-  const M = P.media, wave = M ? seg(t, M.wave, 1.05) : 0, back = M ? smooth((t - M.heal) / 0.9) : 0;
-  const cut = M ? seg(t, M.split, 0.75) : 0, gap = M ? smooth((t - M.split - 0.12) / 1.0) * (1 - smooth((t - M.heal + 0.1) / 0.8)) : 0;
+  zoom *= 1 + ((side === 0 && P.nearText ? Math.min(near, P.nearText) : near) - 1) * push + 0.035 * push * Math.sin(t * 0.5);
+  const M = P.media, wave = M ? seg(t, M.wave, 1.05) : 0;
+  const cut = M ? seg(t, M.split, 0.75) : 0, gap = M ? smooth((t - M.split - 0.12) / 1.0) * (1 - smooth((t - M.heal + 0.1) / 0.9)) : 0, show = M ? smooth((t - M.open) / 1.05) * (1 - smooth((t - M.close) / 0.95)) : 0, open_ = M && M.shell ? show : 0;
   const fly = seg(t, P.fly, P.dark - P.fly), dark = t >= P.dark, lit = smooth((t - HIT) / 0.7), born = t - HIT, pop = born < 0 ? 0 : Math.exp(-born * 2.8);
   if (fly > 0) zoom *= Math.pow(26, Math.pow(fly, 2.1));
   const calm = 1 - push, shake = after > 0 && after < 0.7 ? Math.exp(-after * 6) * 0.05 : 0;
@@ -68,15 +78,16 @@ export function direct(t, P, near) {
     yaw: 0.13 * Math.sin(t * 0.45 - 0.7) * calm * (M ? 1 - gap : 1), pitch: (0.05 + 0.05 * Math.sin(t * 0.36)) * calm,
     push, side, lift: 0.62 * (1 - smooth((t - RUSH) / (ARRIVE - RUSH))),       // вдали предмет виден под надписью
     shakeX: shake * Math.sin(t * 71), shakeY: shake * Math.cos(t * 83),
-    body: t > 2.6 && !dark && !(M && t > M.full && t < M.close), warm: lit, text: smooth((born - 0.2) / 0.8) * (1 - gap) * (1 - smooth(fly * 2)),
+    body: t > 2.6 && !dark && !(M && !M.shell && t > M.full && t < M.close), warm: lit, text: smooth((born - 0.2) / 0.8) * (1 - smooth(gap * 1.6)) * (1 - smooth(fly * 2)),
     base: dark ? 0 : 0.38 * smooth((t - TEXT_OUT - 0.1) / 0.9) + 0.62 * lit, fires, snow: smooth((born - 0.05) / 1.6) * (dark ? 0.35 : 1) * (1 - 0.75 * push),
-    flash: pop * 1.6 + blink * 1.5 + (M ? gap * 0.15 : 0), boost: pop * 1.2 + blink * 1.15 + smooth(fly * 1.4) * 0.35,
+    flash: pop * 1.6 + blink * 1.5 + (M ? gap * 0.15 : 0), boost: pop * 1.2 + blink * 1.15 + smooth(fly * 1.4) * 0.35 - 0.42 * open_,
     warp: Math.sin(Math.PI * clamp(seg(t, RUSH - 0.15, ARRIVE - RUSH + 0.35))) + 1.1 * smooth(fly * 1.6) * (dark ? 0 : 1), ring: after > 0 && after < 1.1 ? after : -1, star: t > 2.7 && t < ARRIVE ? smooth((t - 2.7) / 0.6) * (1 - smooth(u * 1.5)) : 0,
     ex: smooth((t - 0.42) / 0.15) * (1 - smooth((t - P.len + 0.6) / 0.5)), flood: smooth((fly - 0.50) / 0.20) * (dark ? 1 - smooth((t - P.dark) / 0.28) : 1),
     title: seg(t, TEXT_IN, 1.35), titleOut: smooth((t - TEXT_OUT) / 0.5), sign: seg(t, P.sign, 1.4),
-    wave: wave > 0 && wave < 1 ? -1.5 + 3.2 * wave : 9, waveK: Math.sin(Math.PI * wave), cut: M && t > M.split && t < M.done ? (t < M.heal ? -1.5 + 3.4 * cut : 1.9 - 3.4 * back) : -9, gap,
+    wave: wave > 0 && wave < 1 ? -1.5 + 3.2 * wave : 9, waveK: Math.sin(Math.PI * wave), cut: M && t > M.split && t < M.done ? -1.5 + 3.4 * cut : -9, gap: gap * (1 + (M ? M.spread - 1 : 0) * show),      // раскол бежит снизу вверх, а смыкаются половинки разом
+    seam: M ? (1 - 0.7 * open_) * (1 - smooth((t - M.heal - 0.5) / 0.4)) : 1,
     mist: M ? smooth((t - M.split - 0.35) / 1.25) * (1 - smooth((t - M.heal + 0.25) / 1.0)) : 0, mistOut: M ? smooth((t - M.open - 0.35) / 1.0) * (1 - smooth((t - M.close) / 0.45)) : 0,
-    show: M ? smooth((t - M.open) / 1.05) * (1 - smooth((t - M.close) / 0.95)) : 0, videoOn: !!M && t >= M.open && t < M.heal + 0.2,
+    show, videoReady: !!M && t >= M.wave - 1.4 && t < M.open, videoOn: !!M && t >= M.open && t < M.heal + 0.2,
   };
 }
 
@@ -205,47 +216,51 @@ const mist = () => overlay({ T: val(0), p: val(0), o: val(0), a: val(new THREE.C
     col = col * d * (0.45 + 1.1 * pow(g, 2.0)) + mix(b, c, 0.4) * (ray * 0.55 + exp(-r * r * 20.0) * 0.30) * body * (1.0 - o) * (1.0 - p * 0.6);
     gl_FragColor = linearToOutputTexel(vec4(col, 1.0)) * vec4(1.0, 1.0, 1.0, 0.0) + vec4(0.0, 0.0, 0.0, clamp(d * 0.92, 0.0, 1.0));
   }`, 26);
-// g — от круга в сфере до полного кадра; если фото вертикальное, по бокам — оно же, размытое
-const screen = () => overlay({ map: val(null), g: val(0), asp: val(1), r0: val(0.3), a: val(new THREE.Color()), T: val(0), px: val(new THREE.Vector2(0.01, 0.01)) }, `varying vec2 v; uniform sampler2D map; uniform float g, asp, r0, T; uniform vec3 a; uniform vec2 px;
+// g — от круга в сфере до полного показа; H1 — его половинные размеры; fill — заполняет весь кадр, иначе рамка со скруглением,
+// тонким светом по краю и мягкой тенью, а вокруг видна сцена
+const screen = () => overlay({ map: val(null), g: val(0), asp: val(1), r0: val(0.3), H1: val(new THREE.Vector2(0.91, 0.52)), fill: val(1), a: val(new THREE.Color()), T: val(0) }, `varying vec2 v; uniform sampler2D map; uniform float g, asp, r0, T, fill; uniform vec2 H1; uniform vec3 a;
   void main() {
-    vec2 q = (v - 0.5) * vec2(1.7778, 1.0), H = mix(vec2(r0), vec2(0.8889, 0.5) + 0.02, g); float rad = mix(r0, 0.0, smoothstep(0.55, 1.0, g));
+    vec2 q = (v - 0.5) * vec2(1.7778, 1.0), H = mix(vec2(r0), H1, g); float rad = mix(r0, mix(0.022, 0.0, fill), smoothstep(0.55, 1.0, g));
     vec2 e = abs(q) - H + rad; float d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - rad;
     vec2 s = q / (2.0 * H), k = H.x / H.y > asp ? vec2(1.0, asp * H.y / H.x) : vec2(H.x / (H.y * asp), 1.0);                       // cover
-    vec2 cu = s * k; float cut = min(k.x, k.y); vec3 col;
-    if (cut > 0.72 || g < 0.02) col = texture2D(map, cu + 0.5).rgb;
-    else {
-      vec2 ct = H.x / H.y > asp ? vec2(s.x * H.x / (H.y * asp), s.y) : vec2(s.x, s.y * asp * H.y / H.x); vec3 bl = vec3(0.0); float w = 0.0;
-      for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) { float t = exp(-float(i * i + j * j) * 0.14); bl += texture2D(map, clamp(cu * 0.92 + 0.5 + vec2(float(i), float(j)) * 0.028, 0.002, 0.998), 5.0).rgb * t; w += t; }
-      float mixk = smoothstep(0.35, 0.9, g), inn = smoothstep(0.503, 0.499, max(abs(ct.x), abs(ct.y))); col = mix(texture2D(map, cu + 0.5).rgb, mix(bl / w * 0.38, texture2D(map, ct + 0.5).rgb, inn), mixk);
-    }
-    float in1 = smoothstep(0.004, -0.004, d), rim = exp(-abs(d) * 60.0) * (1.0 - smoothstep(0.85, 1.0, g));
-    vec4 o = linearToOutputTexel(vec4(col, 1.0)); gl_FragColor = vec4(o.rgb * in1 + a * rim * 1.6, in1);
+    vec3 col = texture2D(map, s * k + 0.5).rgb;
+    float in1 = smoothstep(0.002, -0.002, d), rim = exp(-abs(d) * 60.0) * (1.0 - smoothstep(0.85, 1.0, g)) + (1.0 - fill) * g * (exp(-abs(d) * 420.0) * 0.55 + exp(-max(d, 0.0) * 26.0) * 0.16 * (1.0 - in1) * (0.9 + 0.1 * sin(T * 0.9)));
+    float dim = (1.0 - fill) * g * (0.26 + 0.34 * exp(-max(d, 0.0) * 9.0));
+    vec4 o = linearToOutputTexel(vec4(col, 1.0)); gl_FragColor = vec4(o.rgb * in1 + a * rim * 1.6, max(in1, dim));
   }`, 27);
 
 // mist — три цвета тумана дизайна; media — { kind, el | bitmap }
-export function createFilm({ name, lite, plan, colors, media }) {
+// still — запись по кадрам: видео не играет само, кадры приходят через show(canvas)
+export function createFilm({ name, lite, plan, colors, media, still }) {
   const front = new THREE.Group(), world = new THREE.Group();      // front едет вместе с камерой
   const head = title(2.45, 0.0), sign = title(2.5, 0.0), fw = fireworks(plan.bursts, lite), sn = snowfall(lite ? 150 : 260), sl = speedLines(), mi = mist(), sc = screen();
   front.add(head, sign, fw, sn, sl, mi, sc);
   front.visible = world.visible = false;
   ["a", "b", "c"].forEach((k, i) => mi.material.uniforms[k].value.set(colors[i])); sc.material.uniforms.a.value.set(colors[1]);
-  let tex = null, playing = false;
+  let tex = null, playing = false, ready = false, vc = null;
   if (media) {
     if (media.kind === "image") {
       const b = media.bitmap, k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement("canvas");
       c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
       tex = new THREE.CanvasTexture(c); sc.material.uniforms.asp.value = b.width / b.height;
-    } else { tex = new THREE.VideoTexture(media.el); sc.material.uniforms.asp.value = (media.el.videoWidth || 16) / (media.el.videoHeight || 9); }
+    } else {
+      if (still) { vc = document.createElement("canvas"); vc.width = still.width; vc.height = still.height; vc.getContext("2d").drawImage(still, 0, 0); }
+      tex = vc ? new THREE.CanvasTexture(vc) : new THREE.VideoTexture(media.el); sc.material.uniforms.asp.value = (media.el.videoWidth || 16) / (media.el.videoHeight || 9); }
     tex.colorSpace = THREE.SRGBColorSpace; if (media.kind === "video") { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; }
     sc.material.uniforms.map.value = tex;
+    const M = plan.media; sc.material.uniforms.H1.value.set(M.w, M.h); sc.material.uniforms.fill.value = M.fill ? 1 : 0;
   }
-  Promise.all([document.fonts.load(`600 120px ${SERIF}`, "Aя"), document.fonts.load(`400 90px ${HAND}`, "Aя")]).catch(() => {}).then(() => {
+  const loaded = Promise.all([document.fonts.load(`600 120px ${SERIF}`, "Aя"), document.fonts.load(`400 90px ${HAND}`, "Aя")]).catch(() => {}).then(() => {
     head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 290, y: 330 }, { text: "это для тебя!", font: `400 %px ${HAND}`, size: 170, y: 560 }]);
     sign.material.uniforms.map.value = titleTexture([{ text: "С наилучшими", font: `400 %px ${HAND}`, size: 230, y: 320 }, { text: "пожеланиями", font: `400 %px ${HAND}`, size: 230, y: 560 }]);
   });
   const q = new THREE.Vector3();
   return {
-    front, world,
+    front, world, loaded,
+    video: vc ? tex : null,
+    show(c) { vc.getContext("2d").drawImage(c, 0, 0, vc.width, vc.height); tex.needsUpdate = true; },
+    // прогрев: первый раз нарисовать всё сразу, пока экран чёрный, — чтобы посреди ролика ничего не собиралось на ходу
+    warm() { for (const m of [head, sign, fw, sn, sl, mi, sc]) m.visible = m !== sc || !!tex; },
     // камера: dist — расстояние до сферы при zoom 1, aim — на что смотрим, half — сколько видно от середины вверх при zoom 1
     camera(cam, d, dist, aim, half) {
       const z = dist / d.zoom;
@@ -264,13 +279,14 @@ export function createFilm({ name, lite, plan, colors, media }) {
       sl.visible = d.warp > 0.001 || d.ring > 0 || d.star > 0 || d.flood > 0.001;
       const m = mi.material.uniforms; m.T.value = t; m.p.value = d.mist; m.o.value = d.mistOut; mi.visible = d.mist > 0.001 && d.mistOut < 0.999;
       const c = sc.material.uniforms; c.g.value = d.show; c.r0.value = r0; c.T.value = t; sc.visible = !!tex && d.show > 0.001;
-      if (media && media.kind === "video" && d.videoOn !== playing) {       // видео идёт с начала и до конца, один раз
+      if (media && media.kind === "video" && !vc && d.videoReady && !ready) { ready = true; media.el.pause(); media.el.currentTime = 0; }      // к расколу видео уже стоит на первом кадре
+      if (media && media.kind === "video" && !vc && d.videoOn !== playing) {       // видео идёт с начала и до конца, один раз
         playing = d.videoOn; const v = media.el;
-        if (playing) { v.loop = false; v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); } else { v.loop = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+        if (playing) { v.loop = false; if (v.currentTime > 0.05) v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); } else { ready = false; v.loop = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
       }
     },
     dispose() {
-      if (media && media.kind === "video") media.el.loop = true;
+      if (media && media.kind === "video" && !vc) { media.el.loop = true; const p = media.el.play(); if (p && p.catch) p.catch(() => {}); }
       for (const o of [head, sign, fw, sn, sl, mi, sc]) { o.geometry.dispose(); const m = o.material.uniforms.map; if (m && m.value) m.value.dispose(); o.material.dispose(); }
       front.removeFromParent(); world.removeFromParent();
     },

@@ -1009,9 +1009,11 @@
       r.onerror = () => rej(r.error);
     }).then((db) => migrate(db).then(() => db)).catch((e) => { dbp = null; throw e; }));
     const tx = async (mode, fn) => run(await open(), mode, fn);
+    const keep = () => { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* не умеет */ } };
     return {
       list: () => tx("readonly", (st) => st.getAll()).then((all) => all.filter((v) => (v.owner || "") === account.nick)),
-      put: (v) => tx("readwrite", (st) => st.put({ ...v, at: Date.now(), owner: account.nick }, v.id)).then((r) => { cloudSoon(); return r; }),
+      // просим браузер не выбрасывать полку, когда ему не хватает места
+      put: (v) => (keep(), tx("readwrite", (st) => st.put({ ...v, at: Date.now(), owner: account.nick }, v.id))).then((r) => { cloudSoon(); return r; }),
       // сферы, собранные без входа, переходят к вошедшему
       adopt: () => tx("readwrite", (st) => {
         st.getAll().onsuccess = (e) => e.target.result.forEach((v) => { if (!v.owner) st.put({ ...v, owner: account.nick }, v.id); });
@@ -1023,6 +1025,7 @@
       write: (id, f, add) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { const v = e.target.result; if (v || add) st.put({ owner: account.nick, ...v, ...f }, id); }; }),
       erase: (id) => tx("readwrite", (st) => st.delete(id)),
       mine() { return this.list(); },
+      has: (id) => tx("readonly", (st) => st.count(id)).then((n) => n > 0),
     };
   })();
   function showMineLinks(on) { document.querySelectorAll(".nav__mine").forEach((el) => { el.hidden = !on; }); }
@@ -1044,6 +1047,19 @@
   const markCloud = () => { body.dataset.cloud = !SERVER ? "" : account.cloud ? "in" : "site"; };      // какие слова о хранении показывать (styles.css)
   markCloud();
   if (account.cloud) setTimeout(() => loadCloud().then(() => cloud.start(account.nick)).catch(() => {}), 1200);      // не мешаем первому экрану
+
+  // ---------- копия полки файлом ----------
+  let backupMod = null, backup = null;
+  function openBackup() {
+    if (!backupMod) backupMod = import("./backup.js").catch((e) => { backupMod = null; throw e; });
+    backupMod.then((m) => {
+      if (!backup) backup = m.createBackup({
+        store: sphereStore, fill: (v) => (v.far ? loadCloud().then(() => cloud.fill(v)) : v),
+        onAdded: () => { updateMineLinks(); scenes.create.refreshShelf(); cloudSoon(); },
+      });
+      backup.open();
+    }).catch(() => {});
+  }
 
   // «Мои сферы» с главного экрана
   // галерея дизайнов: с главного экрана — собрать такую, из конструктора и с полки — примерить на свою
@@ -1316,7 +1332,7 @@
       if (!shelfMod) shelfMod = import("./shelf.js").catch((e) => { shelfMod = null; throw e; });
       Promise.all([shelfMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "shelf") return;
-        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere });
+        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere, onBackup: openBackup });
         shelf.show(list);
         cloudSoon();
         gsap.delayedCall(0.55, () => {                       // стеллаж закрыл экран — убираем то, что было под ним

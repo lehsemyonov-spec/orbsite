@@ -101,6 +101,21 @@
       </form>
     </dialog>
 
+    <!-- Копия полки файлом (backup.js) -->
+    <dialog class="login" id="backup" aria-labelledby="backupT">
+      <div class="login__form">
+        <h2 class="login__title" id="backupT">Копия полки</h2>
+        <p class="login__text">Один файл со всеми сферами: слова, фото, видео и&nbsp;голос. Если полка пропадёт или ты сменишь устройство, открой его здесь, и&nbsp;сферы вернутся.</p>
+        <p class="login__hint" id="backupInfo"></p>
+        <div class="backup__acts">
+          <button class="btn btn--primary btn--sm" type="button" id="backupSave">Скачать копию</button>
+          <label class="btn btn--ghost btn--sm" id="backupOpen"><input type="file" id="backupFile" accept=".zip,application/zip,application/x-zip-compressed">Открыть копию</label>
+        </div>
+        <p class="login__hint backup__note" id="backupNote" role="status"></p>
+        <div class="login__nav"><button class="btn btn--ghost btn--sm" type="button" id="backupClose">Закрыть</button></div>
+      </div>
+    </dialog>
+
     <!-- Галерея дизайнов сферы (designs.js) -->
     <dialog class="designs" id="designs" aria-labelledby="designsT">
       <button class="btn btn--ghost btn--sm designs__close" id="designsClose" type="button">← Назад</button>
@@ -149,7 +164,7 @@
           <div>
             <div data-when="none">
             <p>Имена, слова, фотографии и&nbsp;голос хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим. Ник и&nbsp;пароль тоже остаются здесь: они нужны, чтобы у&nbsp;каждого на&nbsp;этом устройстве была своя полка. Подарок по&nbsp;ссылке хранится в&nbsp;самой ссылке: его увидит тот, кому ты&nbsp;её&nbsp;отправишь.</p>
-            <p>Поэтому на&nbsp;другом устройстве полка будет пустой, а&nbsp;очистка данных сайта её опустошит. Дорогие сферы лучше сразу сохранять открыткой.</p>
+            <p>Поэтому на&nbsp;другом устройстве полка будет пустой, а&nbsp;очистка данных сайта её опустошит. Чтобы этого не случилось, на&nbsp;полке есть кнопка «Копия полки»: она сохраняет все сферы одним файлом.</p>
             </div>
             <div data-when="site in">
             <p>Пока ты не&nbsp;вошёл, имена, слова, фотографии и&nbsp;голос остаются в&nbsp;твоём браузере. Если войти, сферы хранятся ещё и&nbsp;на&nbsp;сервере сайта: так полка открывается на&nbsp;любом устройстве и&nbsp;не&nbsp;пропадает вместе с&nbsp;браузером.</p>
@@ -214,6 +229,7 @@
             <button class="btn btn--ghost btn--sm" type="button" id="shelfNext" aria-label="Следующая полка">→</button>
           </div>
           <button class="btn btn--ghost btn--sm" type="button" id="shelfNew">Создать сферу</button>
+          <button class="btn btn--ghost btn--sm" type="button" id="shelfBackup">Копия полки</button>
         </div>
       </div>
       <!-- «Подарить сферу»: записка и ссылка (gift.js) -->

@@ -99,7 +99,7 @@ export function makeLamps(canvas, reduced) {
   };
 }
 
-export function createShelf({ reduced, onOpen, onNew }) {
+export function createShelf({ reduced, onOpen, onNew, onBackup }) {
   const root = $("#shelf"), canvas = $("#shelfGl"), spots = $("#shelfSpots"), note = $("#shelfNote");
   const pager = $("#shelfPager"), prev = $("#shelfPrev"), next = $("#shelfNext"), pageEl = $("#shelfPage");
   let list = [], page = 0, places = [], shown = false, gl = null, raf = 0, last = 0, busy = false;
@@ -176,6 +176,7 @@ export function createShelf({ reduced, onOpen, onNew }) {
   prev.addEventListener("click", () => turn(-1));
   next.addEventListener("click", () => turn(1));
   $("#shelfNew").addEventListener("click", () => { if (!busy && shown) onNew(); });
+  $("#shelfBackup").addEventListener("click", () => { if (!busy && shown) onBackup(); });
   window.addEventListener("resize", () => { if (shown) layout(); });
 
   function show(items) {

@@ -1940,7 +1940,7 @@
 
   // ---------- «Об авторе» ----------
   // Ссылки автора. Пока строка пустая, кнопка видна, но не нажимается
-  const AUTHOR = { channel: "", support: "" };
+  const AUTHOR = { channel: "https://t.me/Izbushka_Design", support: "https://pay.cloudtips.ru/p/113ff4e0" };
   [["#authorChannel", AUTHOR.channel], ["#authorSupport", AUTHOR.support]].forEach(([id, url]) => {
     const a = $(id);
     if (url) a.href = url; else { a.setAttribute("aria-disabled", "true"); a.textContent = "Ссылка скоро появится"; }

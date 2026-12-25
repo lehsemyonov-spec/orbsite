@@ -1,4 +1,4 @@
-// Подарок глазами получателя: сфера во льду → три удара → тепло, слова и письмо.
+// Подарок глазами получателя: сфера во льду → три удара → тепло, слова и записка.
 // Сферу и лёд рисует конструктор (sphere.js: showSaved(..., frozen) и hit), здесь — текст, кнопки и порядок.
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -47,7 +47,7 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
     $("#revealPeek").hidden = !preview;
     letter.textContent = d.letter || "";
     letter.hidden = !d.letter;
-    keep.textContent = preview ? "Вернуться к письму" : "Поставить на мою полку";
+    keep.textContent = preview ? "Вернуться" : "Поставить на мою полку";
     $("#revealAnswer").hidden = preview;
     keep.disabled = false; err.hidden = true;
     cold.hidden = false; warm.hidden = true; btn.hidden = false; root.hidden = false;

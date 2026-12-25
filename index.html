@@ -138,7 +138,7 @@
           <h3>Как это устроено</h3>
           <div>
             <p>Ты пишешь имя и&nbsp;слова, добавляешь снимок. Сфера собирается из&nbsp;осколков в&nbsp;космосе и&nbsp;загорается от&nbsp;света пульсара. Остаётся выбрать форму, цвет и&nbsp;фон: тепло может стать сердцем, звездой, ёлочкой или барашком.</p>
-            <p>Готовую можно поставить на&nbsp;полку, скачать видеооткрыткой или отправить вместе с&nbsp;письмом. А&nbsp;можно подарить ссылкой: человек получит сферу во&nbsp;льду и&nbsp;сам её&nbsp;разобьёт.</p>
+            <p>Готовую можно поставить на&nbsp;полку, скачать видеооткрыткой или подарить ссылкой: человек получит сферу во&nbsp;льду и&nbsp;сам её&nbsp;разобьёт.</p>
           </div>
         </div>
         <div class="about__row">
@@ -207,55 +207,36 @@
           <button class="btn btn--ghost btn--sm" type="button" id="shelfNew">Создать сферу</button>
         </div>
       </div>
-      <!-- «Подарить сферу»: письмо (gift.js) -->
+      <!-- «Подарить сферу»: записка и ссылка (gift.js) -->
       <div class="gift" id="gift" hidden>
         <div class="gift__env" aria-hidden="true"><i class="gift__flap"></i><i class="gift__body"></i></div>
         <div class="gift__sheet" id="giftSheet">
           <form class="gift__form" id="giftForm" novalidate autocomplete="off">
             <h2 class="gift__h">Подарить сферу</h2>
             <i class="gift__stamp" aria-hidden="true"></i>
-            <label class="gift__row"><span>Кому</span><input id="giftTo" type="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="почта близкого человека"></label>
-            <label class="gift__row"><span>Тема</span><input id="giftSubject" type="text" maxlength="80" placeholder="Сфера для тебя"></label>
-            <label class="gift__letter"><span class="gift__h">Текст письма</span><textarea id="giftText" maxlength="1000" placeholder="Напиши то, что давно хотелось сказать…"></textarea></label>
+            <label class="gift__row"><span>От кого</span><input id="giftFrom" type="text" maxlength="40" placeholder="твоё имя"></label>
+            <label class="gift__letter"><span class="gift__h">Записка</span><textarea id="giftText" maxlength="1000" placeholder="Напиши то, что давно хотелось сказать…"></textarea></label>
             <div class="gift__attach">
               <span class="gift__cap" id="giftCap">Какую сферу подарить</span>
               <div class="gift__spheres" id="giftSpheres" role="radiogroup" aria-labelledby="giftCap"></div>
               <p class="gift__none" id="giftNone" hidden>На полке пока пусто. <button type="button" class="gift__link" id="giftNew">Создать сферу</button></p>
             </div>
             <div class="gift__foot">
-              <p class="gift__err" id="giftErr" role="alert" hidden></p>
               <span class="gift__count" id="giftCount"></span>
-              <button class="btn btn--sm gift__btn" type="button" id="giftLink">Подарить ссылкой</button>
-              <button class="btn btn--primary btn--sm" type="submit" id="giftSend">Отправить письмом</button>
+              <button class="btn btn--primary btn--sm" type="submit" id="giftLink">Получить ссылку</button>
             </div>
           </form>
-          <div class="gift__done" id="giftDone" role="group" aria-labelledby="giftDoneT" hidden>
-            <h2 class="gift__title" id="giftDoneT">Письмо готово</h2>
-            <p class="gift__to" id="giftDoneTo"></p>
-            <p class="gift__why">Почта не разрешает сайту прикрепить файл за тебя, поэтому осталось два шага.</p>
-            <div class="gift__share" hidden>
-              <button class="btn btn--primary" type="button" id="giftShare">Отправить с открыткой</button>
-              <p>Выбери почту или мессенджер. Не получилось — отправь по шагам:</p>
-            </div>
-            <ol class="gift__steps">
-              <li><span>Сохрани видеооткрытку<small>Файл попадёт в загрузки</small></span><button class="btn btn--sm gift__btn" type="button" id="giftSave">Скачать открытку</button></li>
-              <li><span>Открой письмо и прикрепи её<small>Адрес, тема и текст уже будут на месте</small></span><a class="btn btn--sm gift__btn" id="giftMail" href="mailto:" target="_blank" rel="noopener">Открыть почту</a></li>
-            </ol>
-            <p class="gift__note" id="giftNote" role="status"></p>
-            <p class="gift__alt"><button type="button" class="gift__link" id="giftCopy">Почта не открылась? Скопировать текст</button><button type="button" class="gift__link" id="giftEdit">Исправить письмо</button></p>
-          </div>
           <!-- подарок по ссылке (link.js, reveal.js) -->
           <div class="gift__done" id="giftLinkBox" role="group" aria-labelledby="giftLinkT" hidden>
             <h2 class="gift__title" id="giftLinkT">Сфера во льду</h2>
-            <p class="gift__to">По ссылке откроется замёрзшая сфера. Лёд нужно разбить, и внутри найдутся твои слова и письмо.</p>
-            <label class="gift__from"><span>От кого</span><input id="giftFrom" type="text" maxlength="40" autocomplete="off" placeholder="твоё имя"></label>
+            <p class="gift__to">По ссылке откроется замёрзшая сфера. Лёд нужно разбить, и внутри найдутся твои слова и записка.</p>
             <div class="gift__acts">
               <button class="btn btn--primary" type="button" id="giftLinkCopy">Скопировать ссылку</button>
               <button class="btn gift__btn" type="button" id="giftLinkShare" hidden>Отправить ссылку</button>
               <button class="btn gift__btn" type="button" id="giftLinkLook">Посмотреть, что увидит получатель</button>
             </div>
             <p class="gift__note" id="giftLinkNote" role="status"></p>
-            <p class="gift__alt"><button type="button" class="gift__link" id="giftLinkEdit">Вернуться к письму</button></p>
+            <p class="gift__alt"><button type="button" class="gift__link" id="giftLinkEdit">Исправить записку</button></p>
           </div>
         </div>
       </div>

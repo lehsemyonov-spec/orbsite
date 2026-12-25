@@ -1449,7 +1449,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       gsap.fromTo(shell.material.uniforms.uFlash, { value: last ? 4 : 1.6 }, { value: 0, duration: last ? 1.6 : 0.8, ease: "power2.out" });
       if (last) {
         const old = ice;
-        if (night && isNarrow()) gsap.to(night, { hand: 0.3, duration: 1.4, delay: 0.6 });      // на телефоне письмо ложится поверх руки
+        if (night && isNarrow()) gsap.to(night, { hand: 0.3, duration: 1.4, delay: 0.6 });      // на телефоне записка ложится поверх руки
         old.burst(d, reduced).then(() => { if (ice === old) { old.dispose(); ice = null; } });
         level = 3; readyT = 0;
         setText(true); setMediaSide();
@@ -1476,12 +1476,6 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   return {
     start, reset, skip, cancelRecord: () => stopRec(true), showSaved, flyHome, holdLeave, hit,
     get spot() { return { x: S.cx, y: S.cy, r: S.r }; },
-    // открытка показанной сферы для письма: сохранённая или новая запись
-    record: async (onProgress) => {
-      const img = card ? null : await loadWall();
-      if (!running) throw new Error("cancelled");
-      return makePostcard(onProgress, img);
-    },
     get mode() { return mode; },
     back: () => go(-1),
     get step() { return step; },

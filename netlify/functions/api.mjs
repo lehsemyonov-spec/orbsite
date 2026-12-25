@@ -121,6 +121,19 @@ async function route(db, req, method, [what, a, b, c]) {
   const nick = s.nick, all = async () => (await Promise.all((await db.list({ prefix: `sphere/${nick}/` })).blobs.map((x) => read(x.key).then((v) => v && { id: x.key.split("/")[2], ...v })))).filter(Boolean);
   if (method === "GET" && what === "spheres" && !a) return json({ nick, spheres: (await all()).filter((v) => v.ready).map(({ id, at, data, files }) => ({ id, at, data, files })) });
 
+  // весь аккаунт: файлы, сферы, ссылки на подарки, ник. Пароль спрашиваем ещё раз. Пользователь стирается последним:
+  // если что-то прервётся, удаление можно повторить
+  if (method === "POST" && what === "remove") {
+    const q = await body();
+    await guarded(nick, async () => same(await print(cut(q.pass, 100), u.salt), u.hash));
+    const keys = async (prefix) => (await db.list({ prefix })).blobs.map((x) => x.key), drop = async (l) => { for (let i = 0; i < l.length; i += 25) await Promise.all(l.slice(i, i + 25).map((k) => db.delete(k))); };
+    await drop((await all()).flatMap((v) => v.gifts || []).map((g) => `gift/${g}`));
+    await drop(await keys(`file/${nick}/`));
+    await drop(await keys(`sphere/${nick}/`));
+    await drop([`session/${sha(key[1])}`, `try/${nick}`, `user/${nick}`]);
+    return json({}, 200, cookie("", 0));
+  }
+
   const id = what === "gifts" ? null : a;
   if (what === "spheres") {
     if (!/^[a-z0-9]{6,30}$/.test(id || "")) throw new Stop(400, "id");

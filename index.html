@@ -6,7 +6,18 @@
   <title>Родное — всё родное помещается в ладони</title>
   <meta name="claude:search" content="«Родное»: сайт, где собирают хрустальную сферу с тёплыми словами, фото, видео и голосом для близкого человека. Сферу можно поставить на полку, скачать видеооткрыткой или подарить ссылкой: получатель сам разбивает лёд.">
   <meta name="description" content="Собери сферу с тёплыми словами, фото и голосом и подари её близкому человеку.">
+  <!-- картинка и слова, с которыми ссылка приходит в мессенджер; полный адрес подставляет сборка (netlify.toml) -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Родное">
+  <meta property="og:title" content="Всё родное помещается в ладони">
+  <meta property="og:description" content="Собери сферу с тёплыми словами, фото и голосом и подари её близкому человеку.">
+  <meta property="og:image" content="/assets/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Рука тянется к светящейся хрустальной сфере">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#1A120D">
+  <link rel="apple-touch-icon" href="assets/touch-icon.png">
   <link rel="icon" href="assets/sphere-icon.webp" type="image/webp">
   <link rel="preload" href="assets/hero.webp" as="image" type="image/webp">
   <link rel="preload" href="fonts/cormorant-garamond-cyrillic-500-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -65,7 +76,7 @@
           <button class="btn btn--ghost" type="button" data-about>Узнать больше</button>
         </div>
       </div>
-      <!-- после «Добавить открытку в библиотеку» -->
+      <!-- после «Поставить на полку» -->
       <div class="hero__copy" id="heroThanks" hidden>
         <h2 class="hero__title">Поздравляю вас!</h2>
         <p class="hero__sub">Вы&nbsp;только что собрали уникальное поздравление, которое можете отправить другому и&nbsp;увидеть, как теплота сферы на&nbsp;этом экране отражается в&nbsp;его душе!</p>
@@ -96,6 +107,7 @@
         <p class="login__hint" id="loginState" role="status" hidden></p>
         <p class="builder__error" id="loginErr" role="alert" hidden></p>
         <button class="login__link" id="loginForgot" type="button" hidden>Забыл пароль, задать новый</button>
+        <button class="login__link login__remove" id="loginRemove" type="button" hidden>Удалить аккаунт</button>
         <div class="login__nav">
           <button class="btn btn--ghost btn--sm" type="button" id="loginClose">Закрыть</button>
           <button class="btn btn--primary btn--sm" type="submit" id="loginGo">Войти</button>
@@ -170,7 +182,7 @@
             </div>
             <div data-when="site in">
             <p>Пока ты не&nbsp;вошёл, имена, слова, фотографии и&nbsp;голос остаются в&nbsp;твоём браузере. Если войти, сферы хранятся ещё и&nbsp;на&nbsp;сервере сайта: так полка открывается на&nbsp;любом устройстве и&nbsp;не&nbsp;пропадает вместе с&nbsp;браузером.</p>
-            <p>Подаренную сферу увидит тот, у&nbsp;кого есть ссылка. Удалишь сферу с&nbsp;полки, и&nbsp;она исчезнет с&nbsp;сервера вместе с&nbsp;фото, голосом и&nbsp;ссылками на&nbsp;неё.</p>
+            <p>Подаренную сферу увидит тот, у&nbsp;кого есть ссылка. Удалишь сферу с&nbsp;полки, и&nbsp;она исчезнет с&nbsp;сервера вместе с&nbsp;фото, голосом и&nbsp;ссылками на&nbsp;неё. Весь аккаунт можно удалить в&nbsp;окне входа.</p>
             </div>
           </div>
         </div>
@@ -356,14 +368,14 @@
             <button class="btn btn--primary btn--sm" type="button" id="bCard">Скачать открытку</button>
             <button class="btn btn--ghost btn--sm" type="button" id="bShare" hidden>Отправить</button>
             <button class="btn btn--ghost btn--sm builder__wide" type="button" id="bHome">Вернуться домой</button>
-            <button class="btn btn--ghost btn--sm builder__add" type="button" id="bAdd">Добавить открытку в библиотеку</button>
+            <button class="btn btn--ghost btn--sm builder__add" type="button" id="bAdd">Поставить на полку</button>
             <p class="builder__error builder__add" id="bReadyErr" role="alert" hidden></p>
           </div>
           <p class="builder__privacy"><span data-when="local">Всё, что ты добавишь, остаётся только на твоём устройстве.</span><span data-when="in">Сфера сохранится на твоей полке и на сервере сайта.</span></p>
         </form>
-        <!-- «Ваша сфера»: сохранённая сфера (со стеллажа) -->
+        <!-- «Твоя сфера»: сохранённая сфера (со стеллажа) -->
         <div class="builder__panel builder__mine" id="bMine" hidden>
-          <h2 class="builder__title">Ваша сфера</h2>
+          <h2 class="builder__title">Твоя сфера</h2>
           <p class="builder__mine-for" id="bMineFor"></p>
           <div class="builder__done">
             <div class="look">

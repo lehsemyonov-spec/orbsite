@@ -640,6 +640,8 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .login__field .builder__input { background: rgba(255, 240, 220, .06); border-color: rgba(251, 243, 232, .24); }
 .login__hint { margin: 12px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .login__link { padding: 8px 0 0; border: 0; background: none; font: 500 14px/1.4 var(--sans); color: #ffd79c; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.login__remove { display: block; color: rgba(255, 170, 150, .8); }
+.login__remove[hidden] { display: none; }
 .login__nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 24px; }
 /* ---------- «О нас» ---------- */
 .about {

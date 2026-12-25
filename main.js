@@ -1165,7 +1165,7 @@
     $("#homeFlash").prepend(homeV);
     sound.mediaVolume(homeV, 0);
   }
-  // thanks — сферу добавили в библиотеку: дома ждёт поздравление
+  // thanks — сферу поставили на полку: дома ждёт поздравление
   function homeFromSphere(thanks) {
     if (state !== "scene-ready" || !activeScene) return;
     const sc = scenes[activeScene], hf = $("#homeFlash"), white = hf.querySelector(".home-flash__white");
@@ -1305,7 +1305,7 @@
         fast: () => seen.has("sphere"), onReady: () => seen.add("sphere"),
         onSaved: updateMineLinks,
         onHome: homeFromSphere,
-        // открыт ролик — космос замолкает, закрыли — возвращается (в «Ваша сфера» он и так молчит)
+        // открыт ролик — космос замолкает, закрыли — возвращается (в «Твоя сфера» он и так молчит)
         onFilm: (on, mode) => { sound.mediaVolume(debrisV, on || mode === "view" ? 0 : 1, on ? 0.25 : 0.6); },
         onNew: newFromMine,
         audioContext: () => sound.unlock(),
@@ -1779,7 +1779,7 @@
   $("#sceneHome").addEventListener("click", () => { const sc = scenes[activeScene]; if (!(sc && sc.holdLeave && sc.holdLeave())) goHome(); });
   // ---------- окно входа ----------
   const login = $("#login"), nickIn = $("#loginNick"), passIn = $("#loginPass"), loginErr = $("#loginErr"), forgot = $("#loginForgot");
-  let renew = false, fresh = false, entering = false;
+  let renew = false, fresh = false, entering = false, removing = false;
   const loginError = (t) => { loginErr.textContent = t; loginErr.hidden = !t; };
   function showNick() { markCloud(); cloudState(); $("#navLogin").textContent = account.nick ? "@" + account.nick : "Войти"; }
   function openLogin(force) {
@@ -1800,6 +1800,9 @@
       : on ? "Новые сферы сохраняются на этой полке. Если выйти, они никуда не денутся: войди снова под тем же ником."
       : "Введи ник, и сферы будут храниться под ним. Если ник новый, для него появится новая полка.";
     $("#loginFields").hidden = on;
+    $("#loginRemove").hidden = !account.cloud;
+    removing = false;
+    nickIn.parentElement.hidden = false;
     $("#loginGo").textContent = on ? "Выйти" : "Войти";
     cloudState();
     login.showModal();
@@ -1839,7 +1842,7 @@
     if (!r.code) return true;
     $("#loginT").textContent = "@" + r.nick;
     $("#loginText").textContent = "Готово. Запиши код восстановления: он понадобится, если забудешь пароль. Больше мы его не покажем.";
-    $("#loginFields").hidden = forgot.hidden = true;
+    $("#loginFields").hidden = forgot.hidden = $("#loginRemove").hidden = true;
     loginError("");
     loginCode(r.code);
     $("#loginGo").textContent = "Код записан";
@@ -1854,12 +1857,39 @@
     account.leave();
     return true;
   }
+  // удалить аккаунт: сначала предупреждение и пароль, потом — всё с сервера
+  $("#loginRemove").addEventListener("click", () => {
+    removing = true;
+    loginError("");
+    $("#loginT").textContent = "Удалить аккаунт?";
+    $("#loginText").textContent = "С сервера исчезнут все сферы, фото, видео и голос, а отправленные ссылки перестанут открываться. Вернуть это будет нельзя. В этом браузере останутся только те сферы, что уже загружены сюда. Если сферы дороги, сначала сделай копию полки.";
+    $("#loginRemove").hidden = $("#loginState").hidden = true;
+    $("#loginFields").hidden = false;
+    nickIn.parentElement.hidden = $("#loginCodeRow").hidden = true;
+    $("#loginHint").textContent = "";
+    $("#loginPassL").textContent = "Пароль";
+    $("#loginGo").textContent = "Удалить навсегда";
+    passIn.value = "";
+    passIn.focus();
+  });
+  async function removeAccount() {
+    if (!passIn.value) { loginError("Введи пароль, чтобы подтвердить."); passIn.focus(); return; }
+    const m = await loadCloud();
+    try { await m.call("POST", "remove", { pass: passIn.value }); }
+    catch (e) { loginError(e.code === "wrong" ? "Пароль не подошёл." : SAID[e.code] || "Удалить не получилось. Попробуй ещё раз."); return; }
+    await cloud.release().catch(() => {});
+    cloud.stop();
+    account.leave();
+    loginDone();
+    notice("Аккаунт удалён", "На сервере больше ничего не осталось.");
+  }
   // короткое сообщение в том же окне
   function notice(title, text) {
+    if (login.open) login.close();
     openLogin(true);
     $("#loginT").textContent = title;
     $("#loginText").textContent = text;
-    $("#loginFields").hidden = $("#loginGo").hidden = $("#loginState").hidden = true;
+    $("#loginFields").hidden = $("#loginGo").hidden = $("#loginState").hidden = $("#loginRemove").hidden = true;
   }
   $("#loginNewCopy").addEventListener("click", async (e) => { try { await navigator.clipboard.writeText($("#loginNewCode").textContent); e.target.textContent = "Скопировано"; } catch (x) { e.target.textContent = "Не вышло, перепиши"; } });
   $("#navLogin").addEventListener("click", openLogin);
@@ -1879,6 +1909,11 @@
     e.preventDefault();
     if (entering) return;
     if (!$("#loginNew").hidden) { login.close(); return; }
+    if (removing) {
+      entering = true;
+      try { await removeAccount(); } catch (x) { loginError("Удалить не получилось. Попробуй ещё раз."); } finally { entering = false; }
+      return;
+    }
     if (account.cloud) {
       entering = true;
       try { if (!await leaveCloud()) return; } catch (x) { loginError("Выйти не получилось. Попробуй ещё раз."); return; }

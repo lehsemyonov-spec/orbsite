@@ -125,6 +125,8 @@ export function createCloud({ store, onChange, onLost, onState }) {
     removed(id) { if (nick) { setTombs([...tombs(), id]); soon(); } },
     // на чужом компьютере после выхода ничего не остаётся: стираем то, что целиком есть на сервере
     async forget() { for (const v of await store.mine()) if (v.sync && v.sync >= (v.at || v.createdAt || 1) && !v.big) await store.erase(v.id); },
+    // аккаунт удалён: сферы, которые целиком есть в этом браузере, остаются на полке без ника, остальных больше нет
+    async release() { for (const v of await store.mine()) if (v.far) await store.erase(v.id); else await store.write(v.id, { owner: "", sync: null, big: null }); try { localStorage.removeItem(TOMB()); } catch (e) { /* хранилище закрыто */ } },
     // сфера с другого устройства: докачать её файлы
     async fill(v) {
       if (!v.far) return v;

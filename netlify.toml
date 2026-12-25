@@ -1,7 +1,8 @@
 # В публикацию идёт только сам сайт: без исходников роликов, документации и инструментов
 [build]
+  # картинке для мессенджеров нужен полный адрес сайта: Netlify даёт его в $URL
   # метка data-server говорит сайту, что рядом есть сервер (netlify/functions)
-  command = "rm -rf dist && mkdir dist && cp -r index.html styles.css *.js assets fonts vendor dist/ && rm -rf dist/assets/src && sed -i 's/<html /<html data-server /' dist/index.html"
+  command = "rm -rf dist && mkdir dist && cp -r index.html styles.css *.js assets fonts vendor dist/ && rm -rf dist/assets/src && sed -i 's/<html /<html data-server /; s|content=\"/assets/share.jpg\"|content=\"'$URL'/assets/share.jpg\"|' dist/index.html"
   publish = "dist"
 
 [build.environment]

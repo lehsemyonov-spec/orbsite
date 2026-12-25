@@ -48,8 +48,8 @@ const LIMIT_VIDEO_S = 60;
 const isNarrow = () => window.innerWidth < 760 || window.innerWidth / window.innerHeight < 0.8;
 
 // store — хранилище сферы в браузере (IndexedDB, см. main.js): list / put / patch / del.
-// fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу добавили в библиотеку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
-// onNew — «Создать новую» из «Ваша сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Ваша сфера»;
+// fast() — сборку уже видели; onReady — сфера зажжена впервые; onSaved — сферу поставили на полку (на главном экране появляются «Мои сферы»); onHome — «Вернуться домой»;
+// onNew — «Создать новую» из «Твоя сфера»; onDeleted — сфера удалена; onFilm(on, mode) — открыт или закрыт просмотр ролика; onGift(id) — «Подарить» из «Твоя сфера»;
 // audioContext() — общий AudioContext страницы (голос и музыка ролика); soundOn() — включён ли звук на сайте.
 export function createBuilder({ video, reduced, store, fast, initial, onGallery, onReady, onSaved, onHome, onNew, onDeleted, onFilm, onGift, audioContext, soundOn }) {
   // ---------- DOM ----------
@@ -69,7 +69,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   const formInputs = [...root.querySelectorAll("[data-form]")], figInputs = [...root.querySelectorAll("[data-figure]")];
   const backBtn = $("#bBack"), skipBtn = $("#bSkip"), nextBtn = $("#bNext");
   const nav = $("#bNav"), done = $("#bDone"), cardBtn = $("#bCard"), shareBtn = $("#bShare"), homeBtn = $("#bHome"), addBtn = $("#bAdd"), readyErr = $("#bReadyErr");
-  // «Ваша сфера»
+  // «Твоя сфера»
   const mine = $("#bMine"), mineFor = $("#bMineFor"), mineCard = $("#bMineCard"), mineShare = $("#bMineShare");
   const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr"), mineGift = $("#bMineGift");
   let savedId = null;             // запись в хранилище у сферы, открытой с полки; у новой её ещё нет
@@ -342,7 +342,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     S.px = pul.x; S.py = pul.y;
     const pr = (mode === "view" ? mine : panel).getBoundingClientRect();
     if (mode === "view" && !onHit) {
-      // «Ваша сфера»: ровно посередине свободного места, кольца целиком в кадре
+      // «Твоя сфера»: ровно посередине свободного места, кольца целиком в кадре
       const narrow = isNarrow(), left = narrow ? 0 : pr.right, right = S.W, top = narrow ? 66 : 0, bottom = narrow ? pr.top : S.H;
       S.cx = (left + right) / 2; S.cy = (top + bottom) / 2;
       S.r = Math.max(60, Math.min((right - left) / 2 / 1.42, (bottom - top) / 2 / (narrow ? 1.2 : 1.45), 330));
@@ -457,7 +457,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     setColor(color, true);
     if (tuneLv) shell.material.uniforms.uSteps.value = steps3();
     [...frags, ...crystals].forEach((f) => { f.p = level >= 2 || (level === 1 && !restSet.includes(f)) ? 1 : 0; f.vis = level >= 2 ? 0 : 1; });
-    if (running) layout();                       // заодно перерисует фон «Ваша сфера»
+    if (running) layout();                       // заодно перерисует фон «Твоя сфера»
     if (level === 3) gsap.fromTo(shell.material.uniforms.uFlash, { value: 2.4 }, { value: 0, duration: 1, ease: "power2.out" });
   }
   // движение фигурки в окне: начинается, когда она повернулась к зрителю, и повторяется, пока на неё смотрят
@@ -1145,7 +1145,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (running && next === 4 && onReady) onReady();
     if (running) updateNext();
   }
-  // «Добавить открытку в библиотеку»: сфера встаёт на полку «Мои сферы», дальше — домой через пульсар
+  // «Поставить на полку»: сфера встаёт на полку «Мои сферы», дальше — домой через пульсар
   let adding = false;
   async function addToShelf() {
     if (step !== 4 || mode !== "build" || rec || busy || adding) return;
@@ -1372,8 +1372,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (gl && S.d) { camera.position.z = S.d; camera.updateMatrixWorld(); }
   }
   window.addEventListener("resize", () => { if (running) layout(); });
-  // ---------- «Ваша сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
-  // фон окна «Ваша сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней можно добавить руку (GIFT_HAND)
+  // ---------- «Твоя сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
+  // фон окна «Твоя сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней можно добавить руку (GIFT_HAND)
   let viewWall = null, viewKey = "", viewTex = null, night = null;
   function dropView() { if (viewWall) viewWall.dispose(); else if (viewTex) viewTex.dispose(); if (night) night.dispose(); viewWall = viewTex = night = null; viewKey = ""; }
   async function viewBackdrop(fade) {

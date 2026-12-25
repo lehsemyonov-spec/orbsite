@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Собирает готовый сайт в dist/. Запуск из корня проекта:
+#   bash tools/build-site.sh [адрес сайта] [server]
+# адрес нужен картинке для мессенджеров (на Netlify берётся сам из $URL); server — рядом есть функции из netlify/functions
+set -euo pipefail
+site="${1:-${URL:-}}"; site="${site%/}"
+[ -d assets ] && [ -f index.html ] || { echo "Запусти из корня проекта"; exit 1; }
+rm -rf dist && mkdir dist
+cp -r index.html styles.css ./*.js assets fonts vendor dist/
+rm -rf dist/assets/src
+# Видео — самое тяжёлое, поэтому браузер хранит его год и не качает заново. В имени папки отпечаток содержимого:
+# поменялось видео — поменялся адрес, и посетители сразу получат новое.
+v="video/$(cat assets/*.mp4 assets/*.webm | sha1sum | cut -c1-10)"
+mkdir -p "dist/$v"
+mv dist/assets/*.mp4 dist/assets/*.webm "dist/$v/"
+sed -i -E "s#assets/([a-z-]+)\.(mp4|webm)#$v/\1.\2#g" dist/index.html dist/main.js
+sed -i "s#\`assets/\${name}\.\${#\`$v/\${name}.\${#g" dist/main.js
+if grep -nE 'assets/[^"`]*\.(mp4|webm)' dist/index.html dist/main.js; then echo "Остались старые адреса видео"; exit 1; fi
+[ -n "$site" ] && sed -i "s|content=\"/assets/share.jpg\"|content=\"$site/assets/share.jpg\"|" dist/index.html
+if [ "${2:-}" = server ] || [ "${NETLIFY:-}" = true ]; then sed -i 's/<html /<html data-server /' dist/index.html; fi
+echo "Готово: dist/ ($(du -sh dist | cut -f1)), видео в $v"

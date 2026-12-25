@@ -1,8 +1,7 @@
 # В публикацию идёт только сам сайт: без исходников роликов, документации и инструментов
 [build]
-  # картинке для мессенджеров нужен полный адрес сайта: Netlify даёт его в $URL
-  # метка data-server говорит сайту, что рядом есть сервер (netlify/functions)
-  command = "rm -rf dist && mkdir dist && cp -r index.html styles.css *.js assets fonts vendor dist/ && rm -rf dist/assets/src && sed -i 's/<html /<html data-server /; s|content=\"/assets/share.jpg\"|content=\"'$URL'/assets/share.jpg\"|' dist/index.html"
+  # сборка — в tools/build-site.sh: видео с вечным кэшем, адрес сайта для картинки в мессенджерах, метка «рядом есть сервер»
+  command = "bash tools/build-site.sh"
   publish = "dist"
 
 [build.environment]
@@ -12,11 +11,22 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-# имена файлов без версий: после замены картинки посетители увидят новую не позже чем через сутки
+# видео: в адресе отпечаток содержимого, поэтому браузер может хранить его год
+[[headers]]
+  for = "/video/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# картинки и звуки: неделя, после неё — старая сразу, новая догружается в фоне
 [[headers]]
   for = "/assets/*"
   [headers.values]
-    Cache-Control = "public, max-age=86400"
+    Cache-Control = "public, max-age=604800, stale-while-revalidate=2592000"
+
+[[headers]]
+  for = "/vendor/*"
+  [headers.values]
+    Cache-Control = "public, max-age=2592000"
 
 [[headers]]
   for = "/fonts/*"

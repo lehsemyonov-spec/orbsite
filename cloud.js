@@ -94,7 +94,7 @@ export function createCloud({ store, onChange, onLost, onState }) {
     }
     for (const s of far.values()) {
       if (gone.has(s.id)) continue;
-      await store.write(s.id, { ...s.data, id: s.id, at: s.at, sync: s.at, mediaBlob: null, voiceBlob: null, card: null, far: Object.keys(s.files).length ? s.files : null }, true);
+      await store.write(s.id, { ...s.data, id: s.id, at: s.at, sync: s.at, mediaBlob: null, voiceBlob: null, card: null, cardTall: null, far: Object.keys(s.files).length ? s.files : null }, true);
       changed = true; stop();
     }
     return changed;

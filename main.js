@@ -1019,7 +1019,7 @@
         st.getAll().onsuccess = (e) => e.target.result.forEach((v) => { if (!v.owner) st.put({ ...v, owner: account.nick }, v.id); });
       }),
       // записанная открытка (card) остаётся в браузере, всё остальное уходит на сервер
-      patch(id, f) { const own = "card" in f; return this.write(id, own ? f : { ...f, at: Date.now() }).then(() => { if (!own) cloudSoon(); }); },
+      patch(id, f) { const own = "card" in f || "cardTall" in f; return this.write(id, own ? f : { ...f, at: Date.now() }).then(() => { if (!own) cloudSoon(); }); },
       del: (id) => tx("readwrite", (st) => st.delete(id)).then(() => { if (cloud) cloud.removed(id); }),
       // для cloud.js: записать как есть; add — создать, если такой ещё нет
       write: (id, f, add) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { const v = e.target.result; if (v || add) st.put({ owner: account.nick, ...v, ...f }, id); }; }),

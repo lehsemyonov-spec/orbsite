@@ -2,6 +2,7 @@
 //   id    — короткое имя латиницей, больше не менять (записано в сохранённых сферах)
 //   color — однотонный; src — картинка 3:2 или 16:9, thumb — уменьшенная для галереи
 //   dim   — насколько притемнить, 0…1; at — что держать в кадре, если картинку приходится обрезать (как object-position)
+//   tallAt — то же для вертикального ролика; tallSrc — отдельная картинка 9:16 для него (файл в assets/walls/), если есть
 //   gone  — убран из выбора, но остаётся у сфер, сохранённых с ним
 //   fx    — чем живёт картинка (см. createWall). Движения мелкие и медленные: главной остаётся сфера.
 import * as THREE from "./vendor/three.module.min.js";
@@ -20,17 +21,17 @@ export const WALLS = [
   { id: "c-wine", name: "Винный", color: "#4d0c1a" },
   { id: "c-gold", name: "Золотой", color: "#b07a1e" },
   { id: "c-cream", name: "Сливочный", color: "#e6d8bf" },
-  pic("red", "Праздник", { sway: 1, glint: 1, dust: [1.5, 0.95, 0.35], glitter: 1 }),
-  pic("fireworks", "Салют", { burst: 1, lights: 0.8, dust: [1.1, 1.1, 1.3] }),
-  pic("fair", "Ярмарка", { lights: 1, glint: 0.7, dust: [1.1, 1.1, 1.2] }),
-  pic("morning", "Морозное утро", { sway: 0.7, glint: 0.5, dust: [1.4, 1.4, 1.4], glitter: 0.7 }),
-  pic("sunrise", "Рассвет", { lights: 0.7, glint: 0.5, dust: [1.3, 1.1, 1.3] }),
-  pic("mandarin", "Мандарины", { sway: 0.7, lights: 0.5, glint: 0.8 }),
-  pic("candy", "Карамель", { glint: 1, dust: [1.4, 1.1, 1.25], glitter: 0.8 }),
-  pic("tree", "Ёлка", { sway: 0.8, lights: 1.2, glint: 0.8 }),
-  pic("fireplace", "Камин", { fire: [0.05, 0.37, 0.12, 0.17], glint: 0.35, dust: [1.6, 0.6, 0.15], up: 1 }),
-  pic("forest", "Лес", { sway: 0.8, lights: 0.7, dust: [0.55, 0.65, 0.95] }),
-  pic("aurora", "Сияние", { wave: 1, lights: 0.8, glint: 0.4 }),
+  pic("red", "Праздник", { sway: 1, glint: 1, dust: [1.5, 0.95, 0.35], glitter: 1 }, { tallAt: "0% 50%" }),
+  pic("fireworks", "Салют", { burst: 1, lights: 0.8, dust: [1.1, 1.1, 1.3] }, { tallAt: "0% 50%" }),
+  pic("fair", "Ярмарка", { lights: 1, glint: 0.7, dust: [1.1, 1.1, 1.2] }, { tallAt: "100% 50%" }),
+  pic("morning", "Морозное утро", { sway: 0.7, glint: 0.5, dust: [1.4, 1.4, 1.4], glitter: 0.7 }, { tallAt: "100% 50%" }),
+  pic("sunrise", "Рассвет", { lights: 0.7, glint: 0.5, dust: [1.3, 1.1, 1.3] }, { tallAt: "0% 50%" }),
+  pic("mandarin", "Мандарины", { sway: 0.7, lights: 0.5, glint: 0.8 }, { tallAt: "100% 50%" }),
+  pic("candy", "Карамель", { glint: 1, dust: [1.4, 1.1, 1.25], glitter: 0.8 }, { tallAt: "0% 50%" }),
+  pic("tree", "Ёлка", { sway: 0.8, lights: 1.2, glint: 0.8 }, { tallAt: "100% 50%" }),
+  pic("fireplace", "Камин", { fire: [0.05, 0.37, 0.12, 0.17], glint: 0.35, dust: [1.6, 0.6, 0.15], up: 1 }, { tallAt: "0% 50%" }),
+  pic("forest", "Лес", { sway: 0.8, lights: 0.7, dust: [0.55, 0.65, 0.95] }, { tallAt: "100% 50%" }),
+  pic("aurora", "Сияние", { wave: 1, lights: 0.8, glint: 0.4 }, { tallAt: "0% 50%" }),
   { id: "window", name: "Окно", src: "assets/final-bg.webp", thumb: "assets/walls/window-s.webp", dim: 0.35, at: "78% 50%", gone: true, fx: { lights: 0.35, dust: [0.8, 0.85, 1.0] } },
   { id: "space", name: "Космос", gone: true },                           // живая петля обломков с пульсаром
 ];
@@ -62,8 +63,8 @@ export function fillWalls(box) {
 // Однотонный фон (img нет) — как стена в студии: пятно света за сферой, к краям темнее, редкие блёстки.
 // Свет сферы: spill — её цвет и сила, cen — где она на картинке, lit — докуда уже загорелась обстановка (ролик), base —
 // какой она видна до этого. zoom, pan — ход камеры; fall — сила снега.
-export function createWall(w, img, { small, still } = {}) {
-  const flat = !img, f = w.fx || (flat ? { dust: [0.75, 0.62, 0.45], glitter: 1 } : {}), iw = flat ? 1280 : img.naturalWidth, ih = flat ? 720 : img.naturalHeight, k = Math.min(1, (small ? 1100 : 1536) / iw);
+export function createWall(w, img, { small, still, tall } = {}) {
+  const flat = !img, f = w.fx || (flat ? { dust: [0.75, 0.62, 0.45], glitter: 1 } : {}), iw = flat ? (tall ? 720 : 1280) : img.naturalWidth, ih = flat ? (tall ? 1280 : 720) : img.naturalHeight, k = Math.min(1, (small && !tall ? 1100 : 1536) / iw);
   const c0 = new THREE.Color(w.color || "#000"), src = flat ? new THREE.DataTexture(new Uint8Array([c0.clone().convertLinearToSRGB().r * 255, c0.clone().convertLinearToSRGB().g * 255, c0.clone().convertLinearToSRGB().b * 255, 255]), 1, 1) : new THREE.Texture(img);
   src.colorSpace = THREE.SRGBColorSpace; src.minFilter = THREE.LinearFilter; src.generateMipmaps = false; src.needsUpdate = true;
   const rt = new THREE.WebGLRenderTarget(Math.round(iw * k), Math.round(ih * k), { type: THREE.HalfFloatType, depthBuffer: false });
@@ -77,7 +78,7 @@ export function createWall(w, img, { small, still } = {}) {
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main() {
-        vec2 v = 0.5 + (vUv - 0.5) / zoom + pan, c = v - 0.5, p = 0.5 + c * (0.982 - 0.010 * sin(T * 0.13));             // кадр едва заметно «дышит»
+        vec2 v = mix(vec2(0.5), cen, step(1.001, zoom)); v += (vUv - v) / zoom + pan; vec2 c = v - 0.5, p = 0.5 + c * (0.982 - 0.010 * sin(T * 0.13));             // кадр едва заметно «дышит»
         float side = smoothstep(0.20, 0.40, abs(c.x)), sg = step(0.5, v.x) * 2.3;
         p.x += sway * side * smoothstep(0.05, 0.7, v.y) * (0.0026 * sin(T * 0.62 + v.y * 5.0 + sg) + 0.0012 * sin(T * 1.13 + v.y * 13.0 + sg));
         p.y += sway * side * smoothstep(0.1, 0.8, v.y) * 0.0016 * sin(T * 0.8 + v.x * 17.0);
@@ -126,7 +127,7 @@ export function createWall(w, img, { small, still } = {}) {
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
   quad.frustumCulled = false; scene.add(quad);
   return {
-    texture: rt.texture, naturalWidth: iw, naturalHeight: ih, at: (w.at || "50% 50%").split(" ").map((x) => parseFloat(x) / 100), on: m.uniforms.on, u: m.uniforms,
+    texture: rt.texture, naturalWidth: iw, naturalHeight: ih, at: ((tall && !w.tallSrc && w.tallAt) || w.at || "50% 50%").split(" ").map((x) => parseFloat(x) / 100), on: m.uniforms.on, u: m.uniforms,
     update(renderer, t) { m.uniforms.T.value = still ? 3 : t; renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); },
     dispose() { rt.dispose(); src.dispose(); m.dispose(); quad.geometry.dispose(); },
   };

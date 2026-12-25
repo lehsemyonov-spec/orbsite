@@ -19,7 +19,7 @@ export async function prepare({ w, h, bitrate, video }) {
     if (video) {
       const input = new M.Input({ source: new M.BlobSource(video), formats: [M.MP4, M.QTFF, M.WEBM, M.MATROSKA] }), track = await input.getPrimaryVideoTrack();
       if (!track || !(await track.canDecode())) return null;
-      const t0 = await track.getFirstTimestamp(), tw = track.displayWidth, th = track.displayHeight, k = Math.min(1, 1280 / tw, 720 / th);
+      const t0 = await track.getFirstTimestamp(), tw = track.displayWidth, th = track.displayHeight, k = Math.min(1, Math.max(w / tw, h / th));
       const sink = new M.CanvasSink(track, { width: Math.max(2, Math.round((tw * k) / 2) * 2), height: Math.max(2, Math.round((th * k) / 2) * 2), fit: "fill", poolSize: 3 });
       reader = { first: async () => (await sink.getCanvas(t0)).canvas, frames: (list) => sink.canvasesAtTimestamps(list.map((t) => t + t0)) };
       reader.still = await reader.first();       // заодно проверка, что файл и правда читается

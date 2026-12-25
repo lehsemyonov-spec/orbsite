@@ -39,7 +39,8 @@ const SEAM_WARM = new THREE.Color("#ffc46e");
 const GIFT_HAND = false;          // рука под сферой в подарке во льду: выключена, ждёт новой картинки (assets/hand-up.webp)
 const TH = 0.055;                 // толщина стенки осколка (радиус сферы — 1)
 // видеооткрытка: размер кадра и кадров в секунду (постановка — film.js, запись — record.js)
-const CARD = { w: 1280, h: 720, fps: 30 };
+const portrait = () => window.innerHeight > window.innerWidth;
+const WIDE = { w: 1280, h: 720, fps: 30 }, TALL = { w: 720, h: 1280, fps: 30 };      // ролик для компьютера и для телефона
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const fileSafe = (s) => s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 40).trim();
 const LIMIT_PHOTO = 15 * 1024 * 1024;
@@ -104,7 +105,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
   const openVideo = async (file) => { const m = await loadVideo(file), ac = audioContext(); m.sound = ac ? await openTrack(m.blob, ac) : null; return m; };
   // расписание ролика: зависит от того, что внутри сферы (film.js)
-  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: figure, sound: !!(media && media.sound), asp: media ? (media.kind === "video" ? (media.el.videoWidth || 16) / (media.el.videoHeight || 9) : media.bitmap.width / media.bitmap.height) : 1.78 });
+  const cardPlan = () => planFilm({ tall: CARD === TALL, fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: figure, sound: !!(media && media.sound), asp: media ? (media.kind === "video" ? (media.el.videoWidth || 16) / (media.el.videoHeight || 9) : media.bitmap.width / media.bitmap.height) : 1.78 });
 
   // ---------- Three.js ----------
   let renderer = null;
@@ -756,7 +757,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       snow.material.uniforms.uScale.value = snowScale(CARD.h, cam);
       film.step(D, rt, rimC, (0.72 * SH.side * D.zoom) / rec.half / 2);
       const px = -Math.sin(D.yaw) * 0.055, py = Math.sin(D.pitch) * 0.05, zoom = 1.13 + 0.10 * (Math.min(D.zoom, 3) - 1);      // фон дальше сферы и движется меньше неё
-      if (rec.wall) { const u = rec.wall.u; spillOn(rec.wall, lamp, 1); u.zoom.value = zoom; u.pan.value.set(px, py); u.fall.value = D.snow; rec.wall.update(rec.renderer, t); }
+      if (rec.wall) { const u = rec.wall.u; spillOn(rec.wall, lamp, 1); u.zoom.value = zoom; u.pan.value.set(px * rec.panK, py); u.fall.value = D.snow; rec.wall.update(rec.renderer, t); }
       else if (rec.night) { const u = rec.night.u; tmpP.set(0, 0, 0).project(cam); rec.night.layout(CARD.w, CARD.h, { x: (tmpP.x + 1) * CARD.w / 2, y: (1 - tmpP.y) * CARD.h / 2, r: Math.max(30, rec.rr * Math.min(D.zoom, 3)) }, 1); u.power.value = 1 + 1.6 * lamp; u.fall.value = D.snow; u.pan.value.set(px * 3, -py * 3); rec.night.update(rec.renderer, t, D.warm, rimC); }
       tmpP.set(0, -(SH.low || 1.02) - 0.03, 0).project(cam);
       halo.visible = false;                        // в открытке свечение настоящее и на телефоне
@@ -793,10 +794,18 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
 
   // ---------- видеооткрытка: запись по кадрам (record.js) или MediaRecorder, 1280×720 ----------
+  // формат ролика: на телефоне сразу вертикальный, на компьютере горизонтальный; переключатель — рядом с «Посмотреть ролик»
+  let CARD = portrait() ? TALL : WIDE;
+  const fmtInputs = [...document.querySelectorAll("[data-fmt]")];
+  function setFormat(tall) {
+    CARD = tall ? TALL : WIDE;
+    fmtInputs.forEach((i) => { i.checked = (i.value === "tall") === tall; });
+    pickCard();
+  }
   let rec = null, card = null;          // card — готовый файл { blob, name, type, bg } для выбранного фона
   // фон открытки — из галереи (walls.js); записанные открытки помним по фону и цвету
   let cardBg = "none", cards = {}, wallImgs = {};
-  const cardKey = () => `${cardBg} ${color} ${form} ${figure}`;
+  const cardKey = () => `${cardBg} ${color} ${form} ${figure}${CARD === TALL ? " tall" : ""}`;
   function setCardBg(kind) {
     cardBg = wallOf(kind).id;
     pickCard();
@@ -808,6 +817,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     card = cards[cardKey()] || null;            // такая уже записана — отдаётся без новой записи
     [shareBtn, mineShare].forEach((b) => b.classList.toggle("is-ready", !!card));
   }
+  fmtInputs.forEach((i) => i.addEventListener("change", () => { if (i.checked && !rec) setFormat(i.value === "tall"); }));
+  setFormat(CARD === TALL);
   bgInputs.forEach((i) => i.addEventListener("change", () => { if (!i.checked || rec) return; setCardBg(i.value); if (store && savedId) store.patch(savedId, { bg: cardBg }).catch(() => {}); }));
   function pickColor(id) {
     if (rec) return;
@@ -837,30 +848,32 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     onGallery({ color, form }, (c, f) => { pickForm(f); pickColor(c); }, () => { paused = false; last = 0; });
   }));
   // картинка выбранного фона; для чёрного и космоса — null
-  function loadWall() {
+  function loadWall(film) {      // film — для ролика: у вертикального может быть своя картинка
     const w = wallOf(cardBg);
     if (!w.src) return Promise.resolve(null);
-    if (!wallImgs[w.id]) {
+    const src = film && CARD === TALL && w.tallSrc ? w.tallSrc : w.src;
+    if (!wallImgs[src]) {
       const im = new Image();
-      im.src = w.src;
-      wallImgs[w.id] = im.decode().then(() => im).catch(() => {
-        delete wallImgs[w.id];
+      im.src = src;
+      wallImgs[src] = im.decode().then(() => im).catch(() => {
+        delete wallImgs[src];
         throw Object.assign(new Error("bg"), { userText: "Фон не загрузился. Попробуй ещё раз или выбери другой." });
       });
     }
-    return wallImgs[w.id];
+    return wallImgs[src];
   }
   // { bg — цвет или текстура, wall — живая картинка (её надо рисовать каждый кадр) }
   function cardBackground(img) {
     const w = wallOf(cardBg);
     if (img) {
-      const wall = createWall(w, img, { still: reduced });
-      coverTexture(wall.texture, wall, CARD.w / CARD.h, wall.at);
+      const wall = createWall(w, img, { still: reduced, tall: CARD === TALL }), T = wall.texture;
+      coverTexture(T, wall, CARD.w / CARD.h, wall.at);
+      wall.u.cen.value.set(T.offset.x + T.repeat.x / 2, T.offset.y + T.repeat.y / 2);
       return { bg: wall.texture, wall };
     }
     if (w.id === "none") { const night = createNight({ still: reduced }); return { bg: night.texture, night }; }      // темнота с мерцающими снежинками
     if (w.color) {
-      const wall = createWall(w, null, { still: reduced });
+      const wall = createWall(w, null, { still: reduced, tall: CARD === TALL });
       coverTexture(wall.texture, wall, CARD.w / CARD.h);
       return { bg: wall.texture, wall };
     }
@@ -877,7 +890,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
     return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
   }
-  // сцена открытки 1280×720 на своём холсте: для записи и для просмотра
+  // сцена открытки 1280×720 или 720×1280 на своём холсте: для записи и для просмотра
   function cardStage(cv, img, still) {
     cv.width = CARD.w; cv.height = CARD.h;
     let r2;
@@ -887,22 +900,22 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     r2.outputColorSpace = THREE.SRGBColorSpace;
     r2.toneMapping = THREE.NoToneMapping;
     const cam = new THREE.PerspectiveCamera(camera.fov, CARD.w / CARD.h, 0.1, 4000), space = cardBg === "space";
-    const rr = (space ? 215 : 240) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1) * (SHAPES[form].fit || 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const tall = CARD === TALL, rr = (tall ? 226 : space ? 215 : 240) * ((SHAPES[form].low || 1) > 1.2 ? 0.9 : 1) * (SHAPES[form].fit || 1), t = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const dist = Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2));
-    cam.setViewOffset(CARD.w, CARD.h, 0, space ? 68 : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
+    cam.setViewOffset(CARD.w, CARD.h, 0, space ? (tall ? 190 : 68) : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media, still });
-    const half = CARD.h / 2 / rr, near = half / (0.80 * SHAPES[form].side);      // near — чтобы сторона заняла весь экран
+    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h });
+    const half = CARD.h / 2 / rr, halfW = half * CARD.w / CARD.h, near = tall ? halfW / (0.64 * SHAPES[form].side) : half / (0.80 * SHAPES[form].side);      // near — чтобы сторона заняла весь экран
     {
       const g = document.createElement("canvas").getContext("2d"), W = textCanvas.width, side = SHAPES[form].side, L = layoutText(g, W, nameIn.value.trim(), textIn.value.trim());
       const top = L.names.length ? L.names[0][1] - L.ns * 0.75 : L.y0, low = L.y0 + (L.names.length ? L.ns * 0.2 + 40 : 0) + L.lh * L.lines.length, ext = Math.max(W / 2 - top, low - W / 2) / W * 1.8 * side;
-      const fit = (e) => Math.max(1, half / (e * 1.07 + (0.36 * side * half) / dist));
-      plan.nearText = fit(ext); plan.nearFig = fit(0.76 * side);      // слова чуть ближе к камере, чем середина сферы
+      const fit = (e, h) => Math.max(1, h / (e * 1.07 + (0.36 * side * h) / dist));
+      plan.nearText = tall ? Math.min(fit(ext, half), fit(0.76 * side, halfW)) : fit(ext, half); plan.nearFig = fit(0.76 * side, tall ? halfW : half);      // слова чуть ближе к камере, чем середина сферы
     }
     scene.add(film.front, film.world);
     // оборот начинается с лицевой стороны (текст к зрителю)
     spin = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; drag = null;
-    return { t0: 0, warm: 0, odd: 0, plan, near, half, len: plan.len, renderer: r2, camera: cam, bg, wall, night, film, dist, rr, shine: space ? 0 : img ? 0.20 : 0.55, glow: g2, spin0: spin,
+    return { t0: 0, warm: 0, odd: 0, plan, near, half, len: plan.len, renderer: r2, camera: cam, bg, wall, night, film, dist, rr, panK: wall ? wall.texture.repeat.x : 1, shine: space ? 0 : img ? 0.20 : 0.55, glow: g2, spin0: spin,
       dispose() { g2.dispose(); film.dispose(); if (night) night.dispose(); else if (wall) wall.dispose(); else if (bg.dispose) bg.dispose(); r2.dispose(); } };
   }
   let making = null;
@@ -915,7 +928,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   const keepCard = (blob, ext, kind, key, look) => {
     card = { blob, name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: blob.type, bg: kind, rev: revNow(), ...look };
     cards[key] = card;
-    if (store && savedId && !bare) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
+    if (store && savedId && !bare) store.patch(savedId, CARD === TALL ? { cardTall: card } : { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
     return card;
   };
   const cancelled = () => Object.assign(new Error("cancelled"), {});
@@ -1038,12 +1051,14 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   async function openFilm({ once = false } = {}) {
     if (!gl || rec || busy || level !== 3 || film.open) return;
     const job = ++filmJob;
+    if (once) setFormat(portrait());             // получатель смотрит в том положении, в каком держит телефон
+    film.classList.toggle("is-tall", CARD === TALL);
     filmGet.hidden = !!onHit;                    // подарок ещё не свой: скачать его можно со своей полки
     film.showModal();
     hush(true);
     filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
     let img = null;
-    try { img = await loadWall(); } catch (e) { if (job === filmJob) { if (once) return film.close(); filmLoad.textContent = e.userText || "Ролик не открылся"; } return; }
+    try { img = await loadWall(true); } catch (e) { if (job === filmJob) { if (once) return film.close(); filmLoad.textContent = e.userText || "Ролик не открылся"; } return; }
     if (job !== filmJob || !film.open || rec) return;
     // холст каждый раз новый: у прежнего рисовальщик уже освобождён
     const cv = document.createElement("canvas"), st = cardStage(cv, img);
@@ -1157,7 +1172,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
         id, createdAt, color, form, figure, bg: cardBg,
         name: nameIn.value.trim(), text: textIn.value.trim(),
         mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null, voiceBlob: voice ? voice.blob : null,
-        card,                                      // если открытку уже записали; иначе запишется с полки
+        ...(CARD === TALL ? { card: null, cardTall: card } : { card, cardTall: null }),      // если открытку уже записали; иначе запишется с полки
       });
     } catch (e) { showError("Не получилось сохранить: в браузере нет места или он закрыт для записи. Скачай открытку."); return; }
     finally { adding = false; }
@@ -1212,7 +1227,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     cb.classList.toggle("is-recording", recNow);
     sb.textContent = "Отправить";
     cb.disabled = false; sb.disabled = recNow;
-    [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...galleryBtns].forEach((i) => { i.disabled = recNow; });
+    [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...fmtInputs, ...galleryBtns].forEach((i) => { i.disabled = recNow; });
     homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = mineGift.disabled = recNow;
   }
   async function ensureCard() {
@@ -1220,7 +1235,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (card) return card;
     setCardLabels(0);
     try {
-      const img = await loadWall();
+      const img = await loadWall(true);
       if (!running) return null;
       return await makePostcard((p) => setCardLabels(p), img);
     }
@@ -1443,6 +1458,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     await revReady;
     if (!running || mode !== "view" || savedId !== data.id) return;
     if (data.card && !data.bg) setCardBg(data.card.bg || "space");     // до выбора фона открытки писались на фоне космоса
+    if (isFresh(data.cardTall)) { const c = data.cardTall; cards[`${c.bg || "none"} ${colorOf(c.color)} ${shapeOf(c.form)} ${figureOf(c.figure).id} tall`] = c; pickCard(); }
     if (isFresh(data.card)) {                       // запись прежней версии ролика не берём — соберётся новая
       const kind = data.card.bg || "space";
       cards[`${kind} ${colorOf(data.card.color)} ${shapeOf(data.card.form)} ${figureOf(data.card.figure).id}`] = data.card;

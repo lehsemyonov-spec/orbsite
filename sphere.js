@@ -894,7 +894,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     {
       const g = document.createElement("canvas").getContext("2d"), W = textCanvas.width, side = SHAPES[form].side, L = layoutText(g, W, nameIn.value.trim(), textIn.value.trim());
       const top = L.names.length ? L.names[0][1] - L.ns * 0.75 : L.y0, low = L.y0 + (L.names.length ? L.ns * 0.2 + 40 : 0) + L.lh * L.lines.length, ext = Math.max(W / 2 - top, low - W / 2) / W * 1.8 * side;
-      plan.nearText = Math.max(1, half / (ext * 1.07 + (0.36 * side * half) / dist));      // слова чуть ближе к камере, чем середина сферы
+      const fit = (e) => Math.max(1, half / (e * 1.07 + (0.36 * side * half) / dist));
+      plan.nearText = fit(ext); plan.nearFig = fit(0.76 * side);      // слова чуть ближе к камере, чем середина сферы
     }
     scene.add(film.front, film.world);
     // оборот начинается с лицевой стороны (текст к зрителю)

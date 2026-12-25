@@ -51,7 +51,7 @@ export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = nul
 }
 
 // что происходит в момент t. near — во сколько раз приблизиться к стороне, чтобы она заняла экран; P.nearText — предел для слов:
-// длинное поздравление должно поместиться целиком
+// длинное поздравление должно поместиться целиком; P.nearFig — то же для фигурки
 export function direct(t, P, near) {
   const n = P.n, u = seg(t, RUSH, ARRIVE - RUSH), after = t - ARRIVE;
   let zoom = t < RUSH ? 0.012 + 0.016 * seg(t, 2.6, RUSH - 2.6) : t < ARRIVE ? 0.028 * Math.pow(1.30 / 0.028, u * u) : 1 + 0.30 * Math.exp(-after * 4.2) * Math.cos(after * 5.5);
@@ -65,7 +65,7 @@ export function direct(t, P, near) {
   }
   spin += turned * Math.PI * 2;
   blink = Math.max(blink, wink(P.last));
-  zoom *= 1 + ((side === 0 && P.nearText ? Math.min(near, P.nearText) : near) - 1) * push + 0.035 * push * Math.sin(t * 0.5);
+  zoom *= 1 + (Math.min(near, (side === 0 ? P.nearText : P.nearFig) || near) - 1) * push + 0.035 * push * Math.sin(t * 0.5);
   const M = P.media, wave = M ? seg(t, M.wave, 1.05) : 0;
   const cut = M ? seg(t, M.split, 0.75) : 0, gap = M ? smooth((t - M.split - 0.12) / 1.0) * (1 - smooth((t - M.heal + 0.1) / 0.9)) : 0, show = M ? smooth((t - M.open) / 1.05) * (1 - smooth((t - M.close) / 0.95)) : 0, open_ = M && M.shell ? show : 0;
   const fly = seg(t, P.fly, P.dark - P.fly), dark = t >= P.dark, lit = smooth((t - HIT) / 0.7), born = t - HIT, pop = born < 0 ? 0 : Math.exp(-born * 2.8);

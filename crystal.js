@@ -433,14 +433,19 @@ export function makeSnow(n) {
 // Картинка на чёрном: чёрное не добавляет света, поэтому фигурка светится прямо внутри огня.
 export function makeFigure() {
   const m = glowBlend(new THREE.ShaderMaterial({
-    depthTest: false,
-    uniforms: { uMap: { value: null }, uLay: { value: null }, uAct: { value: 0 }, uT: { value: -1 }, uK: { value: 0 }, uTime: { value: 0 } },
+    depthTest: false, defines: { ACT: 0 },
+    uniforms: { uMap: { value: null }, uLay: { value: null }, uT: { value: -1 }, uK: { value: 0 }, uTime: { value: 0 } },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform sampler2D uMap; uniform float uK, uTime; varying vec2 vUv;
       ${ACT_GLSL}
+#if ACT > 0
+      vec3 fig(vec2 v) { vec2 e = min(v, 1.0 - v); return act(vec2(v.x, 1.0 - v.y), uT) * (uT < 0.0 ? 1.0 : ss(0.0, 0.035, min(e.x, e.y))); }      // свет не обрывается краем картинки
+#else
+      vec3 fig(vec2 v) { return texture2D(uMap, v).rgb; }
+#endif
       void main() {
         float s = fract(uTime * 0.14) * 3.0 - 0.6, sweep = exp(-pow((vUv.x + vUv.y * 0.6 - s) * 5.0, 2.0));   // пробегающий блик
-        gl_FragColor = linearToOutputTexel(vec4((uAct > 0.5 ? act(vec2(vUv.x, 1.0 - vUv.y), uT) : texture2D(uMap, vUv).rgb) * (0.95 + 1.1 * sweep) * uK, 1.0));
+        gl_FragColor = linearToOutputTexel(vec4(fig(vUv) * (0.95 + 1.1 * sweep) * uK, 1.0));
       }`,
   }));
   const p = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.72), m);
@@ -452,7 +457,7 @@ export function makeFigure() {
     const put = () => {
       const lay = wantAct && wantAct.src;
       m.uniforms.uMap.value = maps[want] || null; m.uniforms.uLay.value = maps[lay] || null;
-      m.uniforms.uAct.value = wantAct && maps[want] && (!lay || maps[lay]) ? wantAct.n : 0;      // слои ещё едут — фигурка пока неподвижна
+      const n = wantAct && maps[want] && (!lay || maps[lay]) ? wantAct.n : 0; if (n !== m.defines.ACT) { m.defines.ACT = n; m.needsUpdate = true; }      // слои ещё едут — фигурка пока неподвижна
     };
     put();
     [want, wantAct && wantAct.src].forEach((s) => { if (s && !maps[s]) new THREE.TextureLoader().load(s, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; maps[s] = t; put(); }, undefined, () => { /* без фигурки */ }); });

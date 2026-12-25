@@ -3,7 +3,7 @@
 //   издалека врывается предмет, тормозит → заряд салюта зажигает его, пошёл снег → поворот к словам, мигнул, камера
 //   внутрь, слова во весь экран → поворот к фигурке, мигнул, наезд → поворот к фото/видео: волна света снизу вверх,
 //   раскол пополам, туман цвета дизайна, фото 4 с или видео до конца во весь экран, обратно, стекло срослось →
-//   мигнул, влетел в камеру → на тёмном «С наилучшими пожеланиями».
+//   мигнул, влетел в камеру → на тёмном «С наилучшими пожеланиями!».
 // Текст поверх сцены никогда не ложится: только в начале и в конце, на темноте.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend } from "./crystal.js";
@@ -252,7 +252,7 @@ export function createFilm({ name, lite, plan, colors, media, still }) {
   }
   const loaded = Promise.all([document.fonts.load(`600 120px ${SERIF}`, "Aя"), document.fonts.load(`400 90px ${HAND}`, "Aя")]).catch(() => {}).then(() => {
     head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 290, y: 330 }, { text: "это для тебя!", font: `400 %px ${HAND}`, size: 170, y: 560 }]);
-    sign.material.uniforms.map.value = titleTexture([{ text: "С наилучшими", font: `400 %px ${HAND}`, size: 230, y: 320 }, { text: "пожеланиями", font: `400 %px ${HAND}`, size: 230, y: 560 }]);
+    sign.material.uniforms.map.value = titleTexture([{ text: "С наилучшими", font: `400 %px ${HAND}`, size: 230, y: 320 }, { text: "пожеланиями!", font: `400 %px ${HAND}`, size: 230, y: 560 }]);
   });
   const q = new THREE.Vector3();
   return {

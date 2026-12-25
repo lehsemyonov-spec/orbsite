@@ -60,10 +60,11 @@ export const ACT_GLSL = `
     vec2 q = p; float e1 = exp(-pow((t - 0.95) / 0.13, 2.0)) * sin(t * 38.0) + joy * 0.25, e2 = exp(-pow((t - 1.5) / 0.13, 2.0)) * sin(t * 38.0) + joy * 0.25;
     vec2 a = p - vec2(0.158, 0.263), b = p - vec2(0.59, 0.263), c = p - vec2(0.165, 0.725);
     q.x += on * (0.024 * e1 * exp(-dot(a, a) * 260.0) - 0.024 * e2 * exp(-dot(b, b) * 260.0));
-    q.y += on * (0.022 * sin(t * 5.2) * ss(0.0, 0.5, t) * ss(4.4, 3.9, t) * exp(-dot(c, c) * 210.0)); q.x += joy * 0.0013 * sin(t * 88.0);
+    if (p.y > 0.699) q.y = max(p.y - on * 0.026 * (0.5 - 0.5 * cos(t * 5.2)) * ss(4.4, 3.9, t) * exp(-c.x * c.x * 380.0 - c.y * c.y * 210.0), 0.699);      // только вниз и ниже щеки: она лежит вплотную
+    q.x += joy * 0.0013 * sin(t * 88.0);
     vec3 col = pic(q);
     // старые глаза убираем, рисуем живые
-    float inL = ss(0.200, 0.208, q.x) * ss(0.350, 0.342, q.x), rx = q.x + max(q.y - 0.505, 0.0) * 0.55, inR = ss(0.402, 0.410, q.x) * ss(0.541, 0.535, rx), box = max(inL, inR) * ss(0.503, 0.509, q.y) * ss(0.582, 0.574, q.y);
+    float inL = ss(0.200, 0.208, q.x - max(q.y - 0.505, 0.0) * 0.55) * ss(0.350, 0.342, q.x), rx = q.x + max(q.y - 0.505, 0.0) * 0.55, inR = ss(0.402, 0.410, q.x) * ss(0.541, 0.535, rx), box = max(inL, inR) * ss(0.503, 0.509, q.y) * ss(0.582, 0.574, q.y);
     col *= 1.0 - box * (1.0 - old);
     float s = q.x < 0.375 ? -1.0 : 1.0; vec2 g = q - vec2(0.3745 + s * 0.0985, 0.543); g.y += g.x * s * 0.16; float w = 0.056, u = clamp(1.0 - g.x * g.x / (w * w), 0.0, 1.0), h = 0.050 * open * pow(u, 0.62), out_ = max(abs(g.x) - w, 0.0) * 1.5;
     float look = -0.017 * ss(0.68, 0.80, t) + 0.034 * ss(1.20, 1.36, t) - 0.017 * ss(1.78, 1.90, t); vec2 pu = g - vec2(look, 0.0);

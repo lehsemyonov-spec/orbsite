@@ -1,4 +1,4 @@
-// Подарок глазами получателя: сфера во льду → три удара → тепло, слова и записка.
+// Подарок глазами получателя: сфера во льду → три удара → тот же ролик, что в открытке → слова и записка.
 // Сферу и лёд рисует конструктор (sphere.js: showSaved(..., frozen) и hit), здесь — текст, кнопки и порядок.
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -6,8 +6,8 @@ const HINT = ["Сфера замёрзла в дороге. Коснись её,
 
 export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
   const root = $("#reveal"), cold = $("#revealCold"), warm = $("#revealWarm"), btn = $("#revealHit"), hint = $("#revealHint");
-  const letter = $("#revealLetter"), keep = $("#revealKeep"), err = $("#revealErr");
-  let builder = null, preview = false;
+  const letter = $("#revealLetter"), keep = $("#revealKeep"), load = $("#revealLoad"), err = $("#revealErr");
+  let builder = null, preview = false, ready = null, turn = 0;      // ready — фото и голос уже приехали
   const place = () => {
     if (root.hidden || !builder) return;
     const s = builder.spot, d = s.r * 2.3;
@@ -30,16 +30,27 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
     }
     btn.hidden = true;
     gsap.to(cold, { autoAlpha: 0, duration: 0.35, onComplete: () => { cold.hidden = true; } });
-    gsap.delayedCall(reduced ? 0.4 : 1.7, () => {
-      if (root.hidden) return;
+    const my = turn, wait = (s) => new Promise((r) => setTimeout(r, s * 1000));
+    (async () => {
+      await wait(reduced ? 0.4 : 1.7);
+      let late = true;
+      await Promise.race([Promise.resolve(ready).catch(() => {}).then(() => { late = false; }), wait(0.3)]);
+      if (late && my === turn) {
+        load.hidden = false;
+        await Promise.race([Promise.resolve(ready).catch(() => {}), wait(40)]);
+        load.hidden = true;
+      }
+      if (my !== turn) return;
+      if (!reduced) await builder.playGift();
+      if (my !== turn || root.hidden) return;
       warm.hidden = false;
       gsap.set(warm, { autoAlpha: 1 });
       gsap.fromTo([...warm.children].filter((x) => !x.hidden), { autoAlpha: 0, y: reduced ? 0 : 16 }, { autoAlpha: 1, y: 0, duration: 0.7, stagger: 0.16, ease: "power2.out" });
       $("#revealT2").focus({ preventScroll: true });
-    });
+    })();
   }
-  function show(b, d, isPreview) {
-    builder = b; preview = isPreview;
+  function show(b, d, isPreview, coming) {
+    builder = b; preview = isPreview; ready = coming; turn++; load.hidden = true;
     $("#revealT").textContent = d.name ? `${d.name}, это тебе` : "Это тебе";
     $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : "Тебе прислали подарок";
     hint.textContent = HINT[0];
@@ -63,6 +74,6 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
     try { await onKeep(); } catch (e) { keep.disabled = false; err.textContent = "Не получилось сохранить: в браузере нет места или он закрыт для записи."; err.hidden = false; }
   });
   $("#revealAnswer").addEventListener("click", () => onAnswer());
-  function hide() { root.hidden = true; gsap.killTweensOf([root, cold, warm, hint]); builder = null; }
+  function hide() { turn++; root.hidden = true; gsap.killTweensOf([root, cold, warm, hint]); builder = null; }
   return { show, hide, struck };
 }

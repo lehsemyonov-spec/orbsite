@@ -79,16 +79,19 @@
     <button class="hit hit--sphere" id="sphereHit" type="button" data-throw aria-label="Взять сферу"></button>
     <button class="hit hit--hand" id="handHit" type="button" data-throw aria-label="Взять сферу" tabindex="-1"></button>
 
-    <!-- Условный вход: ник и пароль хранятся только в этом браузере -->
+    <!-- Вход: на своём адресе — через сервер, без сервера — условный (main.js) -->
     <dialog class="login" id="login" aria-labelledby="loginT">
       <form class="login__form" id="loginForm" novalidate>
         <h2 class="login__title" id="loginT">Твоя полка</h2>
         <p class="login__text" id="loginText">Введи ник, и сферы будут храниться под ним. Если ник новый, для него появится новая полка.</p>
         <div id="loginFields">
           <label class="login__field"><span>Ник в Telegram</span><input class="builder__input" id="loginNick" type="text" maxlength="60" autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="@nick"></label>
+          <label class="login__field" id="loginCodeRow" hidden><span>Код восстановления</span><input class="builder__input" id="loginCode" type="text" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></label>
           <label class="login__field"><span id="loginPassL">Пароль</span><input class="builder__input" id="loginPass" type="password" maxlength="60" autocomplete="current-password"></label>
-          <p class="login__hint">Вход условный и работает только в этом браузере. Придумай простой пароль, не от Telegram.</p>
+          <p class="login__hint" id="loginHint"></p>
         </div>
+        <div class="login__new" id="loginNew" hidden><b id="loginNewCode"></b><button class="login__link" id="loginNewCopy" type="button">Скопировать</button></div>
+        <p class="login__hint" id="loginState" role="status" hidden></p>
         <p class="builder__error" id="loginErr" role="alert" hidden></p>
         <button class="login__link" id="loginForgot" type="button" hidden>Забыл пароль, задать новый</button>
         <div class="login__nav">
@@ -144,8 +147,14 @@
         <div class="about__row">
           <h3>Личное остаётся личным</h3>
           <div>
+            <div data-when="none">
             <p>Имена, слова, фотографии и&nbsp;голос хранятся в&nbsp;твоём браузере и&nbsp;никуда не&nbsp;отправляются. Мы их не&nbsp;видим. Ник и&nbsp;пароль тоже остаются здесь: они нужны, чтобы у&nbsp;каждого на&nbsp;этом устройстве была своя полка. Подарок по&nbsp;ссылке хранится в&nbsp;самой ссылке: его увидит тот, кому ты&nbsp;её&nbsp;отправишь.</p>
             <p>Поэтому на&nbsp;другом устройстве полка будет пустой, а&nbsp;очистка данных сайта её опустошит. Дорогие сферы лучше сразу сохранять открыткой.</p>
+            </div>
+            <div data-when="site in">
+            <p>Пока ты не&nbsp;вошёл, имена, слова, фотографии и&nbsp;голос остаются в&nbsp;твоём браузере. Если войти, сферы хранятся ещё и&nbsp;на&nbsp;сервере сайта: так полка открывается на&nbsp;любом устройстве и&nbsp;не&nbsp;пропадает вместе с&nbsp;браузером.</p>
+            <p>Подаренную сферу увидит тот, у&nbsp;кого есть ссылка. Удалишь сферу с&nbsp;полки, и&nbsp;она исчезнет с&nbsp;сервера вместе с&nbsp;фото, голосом и&nbsp;ссылками на&nbsp;неё.</p>
+            </div>
           </div>
         </div>
         <footer class="about__foot">
@@ -302,7 +311,7 @@
             <button class="btn btn--ghost btn--sm builder__add" type="button" id="bAdd">Добавить открытку в библиотеку</button>
             <p class="builder__error builder__add" id="bReadyErr" role="alert" hidden></p>
           </div>
-          <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
+          <p class="builder__privacy"><span data-when="local">Всё, что ты добавишь, остаётся только на твоём устройстве.</span><span data-when="in">Сфера сохранится на твоей полке и на сервере сайта.</span></p>
         </form>
         <!-- «Ваша сфера»: сохранённая сфера (со стеллажа) -->
         <div class="builder__panel builder__mine" id="bMine" hidden>
@@ -331,7 +340,7 @@
             <button class="btn btn--ghost btn--sm" type="button" id="bMineDel">Удалить сферу</button>
           </div>
           <p class="builder__error" id="bMineErr" role="alert" hidden></p>
-          <p class="builder__privacy">Всё, что ты добавишь, остаётся только на твоём устройстве.</p>
+          <p class="builder__privacy"><span data-when="local">Всё, что ты добавишь, остаётся только на твоём устройстве.</span><span data-when="in">Сфера сохранится на твоей полке и на сервере сайта.</span></p>
         </div>
       </div>
       <!-- просмотр видеооткрытки (openFilm в sphere.js) -->
@@ -353,6 +362,7 @@
           <h2 class="reveal__title" id="revealT"></h2>
           <p class="reveal__hint" id="revealHint" role="status"></p>
         </div>
+        <p class="reveal__load" id="revealLoad" role="status" hidden>Достаём то, что внутри…</p>
         <div class="reveal__copy" id="revealWarm" hidden>
           <h2 class="reveal__title" id="revealT2" tabindex="-1"></h2>
           <p class="reveal__letter" id="revealLetter"></p>

@@ -1,0 +1,183 @@
+// Сервер «Родного»: аккаунты, полка на всех устройствах и подарки с фото, видео и голосом.
+// Одна функция Netlify на все адреса /api/…, данные — в Netlify Blobs (хранилище того же проекта, настраивать его не нужно).
+//   user/<ник>                      { salt, hash, code, epoch }   пароль и код восстановления — только отпечатками
+//   session/<отпечаток ключа>       { nick, epoch, till }
+//   try/<ник>                       { n, till }                   неудачные попытки входа
+//   sphere/<ник>/<id>               { at, data, files, ready, gifts }
+//   file/<ник>/<id>/<вид>/<номер>   часть фото, видео или голоса
+//   gift/<номер подарка>            { nick, id, from, letter, data, files }
+import { getStore } from "@netlify/blobs";
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+
+export const config = { path: "/api/*", rateLimit: { windowLimit: 240, windowSize: 60, aggregateBy: ["ip", "domain"] } };
+
+const PART = 3 * 1024 * 1024;                          // функция принимает до 6 МБ за раз, а файл в пути становится на треть больше
+const MAX_FILE = 40 * 1024 * 1024, MAX_SHELF = 300 * 1024 * 1024, MAX_SPHERES = 60, MAX_GIFTS = 40;
+const DAYS = 180, TRIES = 8, PAUSE = 10 * 60e3;
+const KINDS = { media: /^(image|video)\/[\w.+-]{1,40}$/, voice: /^(audio|video)\/[\w.+-]{1,40}(;\s*codecs=[\w.,"]{1,40})?$/ };
+const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000 };
+const ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";          // без похожих знаков: код переписывают от руки
+
+const hashPass = promisify(scrypt);
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+const same = (a, b) => { const x = Buffer.from(a, "hex"), y = Buffer.from(b, "hex"); return x.length === y.length && timingSafeEqual(x, y); };
+const print = async (pass, salt) => (await hashPass(pass.normalize("NFKC"), salt, 32)).toString("hex");
+const cleanCode = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const newCode = () => Array.from({ length: 12 }, (_, i) => (i && i % 4 === 0 ? "-" : "") + ABC[randomInt(ABC.length)]).join("");
+const cut = (v, n) => (typeof v === "string" ? v : "").slice(0, n);
+
+class Stop extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
+const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+const cookie = (v, age) => ({ "set-cookie": `rodnoe=${v}; Path=/api; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax` });
+
+export default async (req) => {
+  try {
+    const path = new URL(req.url).pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
+    // чужая страница не может добавить этот заголовок, поэтому и не может действовать от имени вошедшего
+    if (req.method !== "GET" && req.headers.get("x-rodnoe") !== "1") throw new Stop(403, "origin");
+    return await route(getStore({ name: "rodnoe", consistency: "strong" }), req, req.method, path);
+  } catch (e) {
+    if (e instanceof Stop) return json({ error: e.code }, e.status);
+    console.error(e);
+    return json({ error: "server" }, 500);
+  }
+};
+
+async function route(db, req, method, [what, a, b, c]) {
+  const read = (k) => db.get(k, { type: "json" });
+  const body = async () => {
+    const t = await req.text();
+    if (t.length > 20000) throw new Stop(413, "big");
+    try { const v = JSON.parse(t); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch { /* ниже */ }
+    throw new Stop(400, "body");
+  };
+
+  // ---------- вход ----------
+  const nickOf = (v) => { const n = String(v || "").toLowerCase(); if (!/^[a-z0-9_]{3,32}$/.test(n)) throw new Stop(400, "nick"); return n; };
+  const passOf = (v) => { if (typeof v !== "string" || v.length < 6 || v.length > 100) throw new Stop(400, "pass"); return v; };
+  const open = async (nick, epoch, more) => {
+    const key = randomBytes(32).toString("base64url");
+    await db.setJSON(`session/${sha(key)}`, { nick, epoch, till: Date.now() + DAYS * 864e5 });
+    return json({ nick, ...more }, 200, cookie(key, DAYS * 86400));
+  };
+  // проверка пароля или кода; после TRIES ошибок ник отдыхает
+  const guarded = async (nick, check) => {
+    const t = await read(`try/${nick}`), fresh = t && t.till > Date.now() ? t : { n: 0 };
+    if (fresh.n >= TRIES) throw new Stop(429, "wait");
+    if (await check()) { if (t) await db.delete(`try/${nick}`); return; }
+    await db.setJSON(`try/${nick}`, { n: fresh.n + 1, till: Date.now() + PAUSE });
+    throw new Stop(401, "wrong");
+  };
+  const secret = async (pass) => { const salt = randomBytes(16).toString("hex"), code = newCode(); return { code, user: { salt, hash: await print(pass, salt), code: sha(cleanCode(code)), epoch: randomBytes(6).toString("hex") } }; };
+
+  if (method === "POST" && what === "login") {
+    const q = await body(), nick = nickOf(q.nick), u = await read(`user/${nick}`);
+    if (!u) throw new Stop(404, "new");
+    await guarded(nick, async () => same(await print(cut(q.pass, 100), u.salt), u.hash));
+    return open(nick, u.epoch);
+  }
+  if (method === "POST" && what === "register") {
+    const q = await body(), nick = nickOf(q.nick), { code, user } = await secret(passOf(q.pass));
+    const r = await db.setJSON(`user/${nick}`, user, { onlyIfNew: true });
+    if (r && r.modified === false) throw new Stop(409, "taken");
+    return open(nick, user.epoch, { code });
+  }
+  if (method === "POST" && what === "recover") {
+    const q = await body(), nick = nickOf(q.nick), pass = passOf(q.pass), u = await read(`user/${nick}`);
+    if (!u) throw new Stop(404, "new");
+    await guarded(nick, async () => same(sha(cleanCode(q.code)), u.code));
+    const { code, user } = await secret(pass);              // новый epoch закрывает вход на всех прежних устройствах
+    await db.setJSON(`user/${nick}`, user);
+    return open(nick, user.epoch, { code });
+  }
+
+  const key = /(?:^|;\s*)rodnoe=([\w-]{20,80})/.exec(req.headers.get("cookie") || "");
+  if (method === "POST" && what === "logout") {
+    if (key) await db.delete(`session/${sha(key[1])}`);
+    return json({}, 200, cookie("", 0));
+  }
+
+  // ---------- файлы частями ----------
+  const sendPart = async (file, nick, id, kind, n) => {
+    if (!file || !/^\d{1,2}$/.test(n) || +n >= file.parts) throw new Stop(404, "file");
+    const part = await db.get(`file/${nick}/${id}/${kind}/${+n}`, { type: "arrayBuffer" });
+    if (!part) throw new Stop(404, "file");
+    return new Response(part, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "cache-control": "private, max-age=3600" } });
+  };
+
+  // ---------- подарок: открывается по номеру, без входа ----------
+  if (method === "GET" && what === "gifts") {
+    if (!/^[\w-]{22}$/.test(a || "")) throw new Stop(404, "gift");
+    const g = await read(`gift/${a}`);
+    if (!g) throw new Stop(404, "gift");
+    if (b) return sendPart(Object.hasOwn(g.files, b) ? g.files[b] : null, g.nick, g.id, b, c || "");
+    return json({ ...g.data, from: g.from, letter: g.letter, files: g.files });
+  }
+
+  // ---------- дальше только вошедшим ----------
+  const s = key && await read(`session/${sha(key[1])}`), u = s && s.till > Date.now() && await read(`user/${s.nick}`);
+  if (!u || u.epoch !== s.epoch) throw new Stop(401, "login");
+  const nick = s.nick, all = async () => (await Promise.all((await db.list({ prefix: `sphere/${nick}/` })).blobs.map((x) => read(x.key).then((v) => v && { id: x.key.split("/")[2], ...v })))).filter(Boolean);
+  if (method === "GET" && what === "spheres" && !a) return json({ nick, spheres: (await all()).filter((v) => v.ready).map(({ id, at, data, files }) => ({ id, at, data, files })) });
+
+  const id = what === "gifts" ? null : a;
+  if (what === "spheres") {
+    if (!/^[a-z0-9]{6,30}$/.test(id || "")) throw new Stop(400, "id");
+    const k = `sphere/${nick}/${id}`, old = await read(k);
+    // описание сферы и список её файлов; сами файлы — следом, частями
+    if (method === "PUT" && !b) {
+      const q = await body(), files = {}, data = {};
+      for (const [f, n] of Object.entries(FIELDS)) data[f] = cut(q.data && q.data[f], n);
+      data.createdAt = Number.isFinite(q.data && q.data.createdAt) ? q.data.createdAt : Date.now();
+      data.mediaKind = ["image", "video"].includes(q.data && q.data.mediaKind) ? q.data.mediaKind : null;
+      if (old) Object.assign(files, old.files);              // файлы у готовой сферы не меняются
+      else {
+        for (const f of Object.keys(KINDS)) {
+          const x = q.files && q.files[f];
+          if (!x) continue;
+          if (!Number.isInteger(x.size) || x.size < 1 || !KINDS[f].test(x.type)) throw new Stop(400, "file");
+          if (x.size > MAX_FILE) throw new Stop(413, "big");
+          files[f] = { size: x.size, type: x.type, parts: Math.ceil(x.size / PART) };
+        }
+        const mine = await all(), sum = (o) => Object.values(o).reduce((r, x) => r + x.size, 0);
+        if (mine.length >= MAX_SPHERES || mine.reduce((r, v) => r + sum(v.files), sum(files)) > MAX_SHELF) throw new Stop(413, "full");
+      }
+      const v = { at: Number.isFinite(q.at) ? q.at : Date.now(), data, files, ready: old ? old.ready : !Object.keys(files).length, gifts: old ? old.gifts : [] };
+      await db.setJSON(k, v);
+      return json({ ready: v.ready, files });
+    }
+    if (!old) { if (method === "DELETE") return json({}); throw new Stop(404, "sphere"); }
+    if (method === "PUT" && Object.hasOwn(old.files, b)) {
+      const f = old.files[b], n = +c, part = await req.arrayBuffer();
+      if (old.ready || !Number.isInteger(n) || n < 0 || n >= f.parts || part.byteLength !== Math.min(PART, f.size - n * PART)) throw new Stop(400, "part");
+      await db.set(`file/${nick}/${id}/${b}/${n}`, part);
+      return json({});
+    }
+    if (method === "POST" && b === "ready") {
+      const have = new Set((await db.list({ prefix: `file/${nick}/${id}/` })).blobs.map((x) => x.key));
+      for (const [f, x] of Object.entries(old.files)) for (let n = 0; n < x.parts; n++) if (!have.has(`file/${nick}/${id}/${f}/${n}`)) throw new Stop(409, "parts");
+      await db.setJSON(k, { ...old, ready: true });
+      return json({});
+    }
+    if (method === "GET" && b) return sendPart(Object.hasOwn(old.files, b) ? old.files[b] : null, nick, id, b, c || "");
+    if (method === "DELETE" && !b) {                         // вместе со сферой уходят её файлы и подарки
+      await Promise.all(old.gifts.map((g) => db.delete(`gift/${g}`)));
+      await Promise.all((await db.list({ prefix: `file/${nick}/${id}/` })).blobs.map((x) => db.delete(x.key)));
+      await db.delete(k);
+      return json({});
+    }
+  }
+  if (method === "POST" && what === "gifts" && !a) {
+    const q = await body();
+    if (!/^[a-z0-9]{6,30}$/.test(q.id || "")) throw new Stop(400, "id");
+    const k = `sphere/${nick}/${q.id}`, v = await read(k);
+    if (!v || !v.ready) throw new Stop(404, "sphere");
+    if (v.gifts.length >= MAX_GIFTS) throw new Stop(413, "gifts");
+    const g = randomBytes(16).toString("base64url");
+    await db.setJSON(`gift/${g}`, { nick, id: q.id, from: cut(q.from, FIELDS.from), letter: cut(q.letter, FIELDS.letter), data: v.data, files: v.files });
+    await db.setJSON(k, { ...v, gifts: [...v.gifts, g] });
+    return json({ gift: g });
+  }
+  throw new Stop(404, "path");
+}

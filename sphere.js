@@ -7,7 +7,7 @@
 //  шаг 3 «Добавь воспоминание»  → «Зажечь сферу» / «Пропустить»: пульсар вспыхивает, луч бьёт в сферу,
 //                                  она становится тёплой янтарной и загорается изнутри — готовая сфера.
 // «Назад» на шагах 2 и 3 возвращает сферу в состояние того шага; введённое сохраняется.
-// Ничего никуда не отправляется: имя, текст и файл живут только в памяти страницы.
+// Конструктор сам ничего не отправляет: имя, текст и файл живут в памяти страницы, на полку их кладёт store.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend, makeShell, makeParts, makeTwin, setStyle, makeSnow, makeFigure, makeGlow, COLORS, colorOf, tintMatrix, styleOf } from "./crystal.js";
 import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
@@ -16,9 +16,9 @@ import { FIGURES, figureOf } from "./figures.js";
 import { ACTS } from "./acts.js";
 import { isFresh, revNow, revReady } from "./version.js";
 import { makeIce } from "./ice.js";
-import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
+import { createVoiceField, openVoice, level as loud, play as playVoice, openTrack, playTrack } from "./voice.js";
 import { createNight } from "./night.js";
-import { createFilm, direct, planFilm, playMusic, VOICE_AT } from "./film.js";
+import { createFilm, direct, planFilm, playMusic, GIFT_FROM } from "./film.js";
 import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
@@ -90,20 +90,22 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   let talking = false;
   let music = null;               // остановка музыки ролика
   function hushVoice() { if (music) { music(); music = null; } if (speak) { const s = speak; speak = null; s.stop(); } }
-  function startSound(outs, audible) {
-    startVoice(outs);
-    const ac = audioContext();
-    if (ac && audible) music = playMusic(ac, outs(), rec.plan, !!voice);
-  }
-  function startVoice(outs, delay = VOICE_AT) {
+  // музыка, голос и звук видео по расписанию ролика; from — с какой секунды он идёт
+  function startSound(outs, audible, from = 0) {
     hushVoice();
-    if (!voice) return;
-    const me = { t0: performance.now() + delay * 1000, stop() { if (this.end) this.end(); } };
-    me.end = playVoice(voice, audioContext(), outs(), null, delay);
-    speak = me;
+    const ac = audioContext(), P = rec.plan, M = P.media, stops = [];
+    if (voice) {
+      const at = P.voiceAt - from;
+      speak = { t0: performance.now() + at * 1000, stop: ac ? playVoice(voice, ac, outs(), null, at) : () => {} };
+    }
+    if (!ac) return;
+    if (audible && M && media.sound) stops.push(playTrack(media.sound, ac, outs(), M.open - from, M.close - from));
+    if (audible) stops.push(playMusic(ac, outs(), P, from));
+    music = () => stops.forEach((f) => f());
   }
+  const openVideo = async (file) => { const m = await loadVideo(file), ac = audioContext(); m.sound = ac ? await openTrack(m.blob, ac) : null; return m; };
   // расписание ролика: зависит от того, что внутри сферы (film.js)
-  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: voice ? null : figure, asp: media ? (media.kind === "video" ? (media.el.videoWidth || 16) / (media.el.videoHeight || 9) : media.bitmap.width / media.bitmap.height) : 1.78 });
+  const cardPlan = () => planFilm({ fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: figure, sound: !!(media && media.sound), asp: media ? (media.kind === "video" ? (media.el.videoWidth || 16) / (media.el.videoHeight || 9) : media.bitmap.width / media.bitmap.height) : 1.78 });
 
   // ---------- Three.js ----------
   let renderer = null;
@@ -709,6 +711,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     // хрусталь, снег и стороны
     const fT = facing(textPlane), fM = facing(mediaPlane), fR = ram.material.uniforms.uMap.value ? facing(ram) : 0;
     const talk = speak ? loud(voice, (now - speak.t0) / 1000) : 0;      // огонь вспыхивает в такт словам
+    const said = speak ? (now - speak.t0) / 1000 : -1, lull = said < 0 ? 0 : Math.max(0, Math.min(1, said / 0.4, (voice.dur + 0.3 - said) / 0.4));
     const calm = (D ? D.text : 1) * Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
     const su = shell.material.uniforms;
     su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = warm; su.uCalm.value = calm; su.uBoost.value = (D ? D.boost : fl * 1.5) + talk * 0.75;
@@ -720,7 +723,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (ice) ice.step(dt, t);
     textPlane.material.opacity = op.text * fT * (D ? D.text : 1);
     mediaPlane.material.opacity = op.side * fM * (D ? D.text : 1);
-    ram.material.uniforms.uK.value = op.side * fR * (D ? D.text : 1); ram.material.uniforms.uTime.value = t;
+    ram.material.uniforms.uK.value = op.side * fR * (D ? D.text : 1); ram.material.uniforms.uTime.value = t; ram.material.uniforms.uTalk.value = talk; ram.material.uniforms.uLull.value = lull;
     ram.material.uniforms.uT.value = D ? (rec.plan.act && rt >= rec.plan.actAt && rt < rec.plan.actAt + ACTS[rec.plan.act].dur ? rt - rec.plan.actAt : -1) : actTime(now, op.side * fR);
     ram.visible = op.side * fR > 0.002;
     snow.visible = warm > 0.01 && glass.k > 0.01 && (!D || (D.body && D.gap < 0.02));
@@ -766,7 +769,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
       if (rec.off) { /* кадры отсчитывает renderCard */ }
-      else if (rec.show) { if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startSound(() => [audioContext().destination], soundOn()); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
+      else if (rec.show) { if (rec.once && rec.t0 && rt >= rec.len) $("#film").close(); else if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { const from = rec.t0 ? 0 : rec.from || 0; rec.t0 = now - from * 1000; startSound(() => [audioContext().destination], soundOn(), from); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
       else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startSound(() => [rec.mix], true); } }
       else if (rt >= rec.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
@@ -913,7 +916,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   const keepCard = (blob, ext, kind, key, look) => {
     card = { blob, name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: blob.type, bg: kind, rev: revNow(), ...look };
     cards[key] = card;
-    if (store && savedId) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
+    if (store && savedId && !bare) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
     return card;
   };
   const cancelled = () => Object.assign(new Error("cancelled"), {});
@@ -933,13 +936,14 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       onProgress(0);
       if (st.film.video) { const v = mediaPlane.material.map = st.film.video; v.repeat.copy(map.repeat); v.offset.copy(map.offset); }      // в сфере — те же кадры, что и во весь экран
       const ac = new OfflineAudioContext(2, Math.ceil(plan.len * 48000), 48000);
-      playMusic(ac, [ac.destination], plan, !!voice);
-      if (voice) playVoice(voice, ac, [ac.destination], null, VOICE_AT);
+      playMusic(ac, [ac.destination], plan);
+      if (voice) playVoice(voice, ac, [ac.destination], null, plan.voiceAt);
+      if (plan.media && media.sound) playTrack(media.sound, ac, [ac.destination], plan.media.open, plan.media.close);
       const [sound] = await Promise.all([ac.startRendering(), st.film.loaded]);
       const v0 = performance.now(), M = plan.media;
       if (!mine.cancelled) { paint(v0); paint(v0 + 1); }             // прогрев
       mine.t0 = v0; last = v0;
-      if (voice) speak = { t0: v0 + VOICE_AT * 1000, stop() {} };
+      if (voice) speak = { t0: v0 + plan.voiceAt * 1000, stop() {} };
       const steps = shell.material.uniforms.uSteps;
       blob = await R.render({
         kit, canvas: st.renderer.domElement, fps: CARD.fps, len: plan.len, bitrate, sound, from: M ? M.open : 0, dur: M ? M.heal + 0.3 - M.open : 0,
@@ -1008,20 +1012,31 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   // Нажатие на сферу: открытка играет сразу, без записи, — тот же кадр, оборот и вспышка, по кругу.
   const film = $("#film"), filmBar = $("#filmBar"), filmLoad = $("#filmLoad"), filmGet = $("#filmGet");
   let filmJob = 0;
-  async function openFilm() {
+  // подарок по ссылке: один показ, с места, где сфера уже горит; обещание — ролик закончился или его закрыли
+  function playGift() {
+    if (!gl) return Promise.resolve();
+    return new Promise((done) => {
+      film.addEventListener("close", done, { once: true });
+      openFilm({ from: GIFT_FROM, once: true });
+      if (!film.open) { film.removeEventListener("close", done); done(); }
+    });
+  }
+  async function openFilm({ from = 0, once = false } = {}) {
     if (!gl || rec || busy || level !== 3 || film.open) return;
     const job = ++filmJob;
+    filmGet.hidden = !!onHit;                    // подарок ещё не свой: скачать его можно со своей полки
     film.showModal();
     hush(true);
     filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
     let img = null;
-    try { img = await loadWall(); } catch (e) { if (job === filmJob) filmLoad.textContent = e.userText || "Ролик не открылся"; return; }
+    try { img = await loadWall(); } catch (e) { if (job === filmJob) { if (once) return film.close(); filmLoad.textContent = e.userText || "Ролик не открылся"; } return; }
     if (job !== filmJob || !film.open || rec) return;
     // холст каждый раз новый: у прежнего рисовальщик уже освобождён
     const cv = document.createElement("canvas"), st = cardStage(cv, img);
+    if (!st && once) return film.close();
     if (!st) { filmLoad.textContent = "Ролик не открылся"; return; }
     $("#filmBox").replaceChildren(cv);
-    rec = Object.assign(st, { show: true, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
+    rec = Object.assign(st, { show: true, from, once, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
     filmLoad.hidden = true;
   }
   // пока открыт ролик, звук сцены молчит: слышен только сам ролик
@@ -1033,7 +1048,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   film.addEventListener("click", (e) => { if (e.target === film) film.close(); });          // нажатие мимо ролика
   $("#filmClose").addEventListener("click", () => film.close());
   filmGet.addEventListener("click", () => { endFilm(); film.close(); (mode === "view" ? mineCard : cardBtn).click(); });
-  [$("#bFilm"), $("#mFilm")].forEach((b) => b.addEventListener("click", openFilm));
+  [$("#bFilm"), $("#mFilm")].forEach((b) => b.addEventListener("click", () => openFilm()));
 
   // ---------- вращение мышью / пальцем ----------
   let tap = null;                  // короткое нажатие без движения — открыть ролик
@@ -1160,7 +1175,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (!kind) return showError("Нужен JPG, PNG, WebP или HEIC либо видео MP4, MOV или WebM.");
     if (kind === "image" && file.size > LIMIT_PHOTO) return showError("Фото больше 15 МБ.");
     try {
-      const m = kind === "image" ? await loadImage(file) : await loadVideo(file);
+      const m = kind === "image" ? await loadImage(file) : await openVideo(file);
       if (job !== mediaJob) { releaseMedia(m); return; }
       clearMedia();
       media = m;
@@ -1381,6 +1396,17 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     }
     else if (viewTex && w.id === "space") coverTexture(viewTex, video, S.W / S.H);
   }
+  // фото, видео и голос сферы; у подарка по ссылке они приезжают, пока получатель разбивает лёд
+  async function attach(data) {
+    const same = () => running && mode === "view" && savedId === data.id;
+    let m = null, v = null;
+    if (data.mediaBlob) { try { m = data.mediaKind === "video" ? await openVideo(data.mediaBlob) : await loadImage(data.mediaBlob); } catch (e) { m = null; } }
+    if (data.voiceBlob) { try { v = await openVoice(data.voiceBlob, audioContext()); } catch (e) { v = null; } }
+    if (!same()) { releaseMedia(m); return; }
+    if (m) { media = m; if (level === 3) setMediaSide(); }
+    if (v) voice = v;
+  }
+  let bare = false;                // файлы сферы с другого устройства не докачались: открытку без них не запоминаем
   // frozen — подарок по ссылке: та же сфера, но холодная и во льду, без панели (см. hit)
   let ice = null, taps = 0, onHit = null;
   async function showSaved(data, frozen) {
@@ -1408,11 +1434,9 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       cards[`${kind} ${colorOf(data.card.color)} ${shapeOf(data.card.form)} ${figureOf(data.card.figure).id}`] = data.card;
       pickCard();
     }
-    if (data.mediaBlob) {
-      try { media = data.mediaKind === "video" ? await loadVideo(data.mediaBlob) : await loadImage(data.mediaBlob); }
-      catch (e) { media = null; }
-    }
-    if (data.voiceBlob && !frozen) { try { voice = await openVoice(data.voiceBlob, audioContext()); } catch (e) { voice = null; } }
+    await attach(data);
+    bare = !!data.far;
+    if (bare) showError("Фото, видео и голос не загрузились. Проверь интернет и открой сферу ещё раз.");
     if (!running || mode !== "view") return;
     root.hidden = false;
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });
@@ -1474,7 +1498,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     requestAnimationFrame(wait);
   }
   return {
-    start, reset, skip, cancelRecord: () => stopRec(true), showSaved, flyHome, holdLeave, hit,
+    start, reset, skip, cancelRecord: () => stopRec(true), showSaved, attach, playGift, flyHome, holdLeave, hit,
     get spot() { return { x: S.cx, y: S.cy, r: S.r }; },
     get mode() { return mode; },
     back: () => go(-1),

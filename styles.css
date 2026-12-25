@@ -662,6 +662,13 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .about__sides dt { font: 600 22px/1.25 var(--serif); color: #ffd79c; }
 .about__foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 30px; padding-top: 38px; border-top: 1px solid rgba(251, 243, 232, .16); }
 .about__foot p { margin: 0; font-size: 14px; color: var(--text-2); }
+/* слова о том, где хранятся сферы: без сервера, на сайте с сервером, для вошедшего (main.js: markCloud) */
+[data-when] { display: none; }
+body[data-cloud=""] [data-when~="none"], body:not([data-cloud="in"]) [data-when~="local"], body[data-cloud="site"] [data-when~="site"], body[data-cloud="in"] [data-when~="in"] { display: block; }
+.login__new { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 16px 0; padding: 12px 16px; border: 1px dashed rgba(255, 226, 176, .5); border-radius: 12px; }
+.login__new[hidden] { display: none; }
+.login__new b { font: 600 20px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; user-select: all; }
+
 /* ---------- «Подарить сферу»: записка на листе из конверта ---------- */
 .gift {
   --ink: #3b2214; --ink-2: #7d5a3c; --line: rgba(110, 70, 35, .28); --hand: "Marck Script", "Segoe Print", cursive;
@@ -831,6 +838,8 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .reveal__hit:focus-visible { outline: 1px solid rgba(190, 220, 255, .45); outline-offset: 6px; }
 .reveal__copy { position: absolute; left: var(--pad); top: 50%; transform: translateY(-50%); width: min(620px, 42vw); max-height: calc(100% - 180px); display: flex; flex-direction: column; pointer-events: auto; text-shadow: 0 0 6px rgba(6, 7, 18, .8), 0 0 22px rgba(6, 7, 18, .9); }
 .reveal__acts { text-shadow: none; }
+#filmGet[hidden] { display: none; }
+.reveal__load { position: absolute; left: 0; right: 0; bottom: calc(var(--pad) * 1.4); margin: 0; text-align: center; font-size: 18px; color: var(--text-2); }
 .reveal__peek { align-self: flex-start; margin: 0 0 22px; padding: 7px 16px; border: 1px solid rgba(255, 226, 176, .45); border-radius: 99px; font-size: 14px; color: #ffe2b0; background: rgba(20, 14, 26, .55); }
 .reveal__from { margin: 0 0 18px; font-size: clamp(20px, 1.9vw, 26px); color: #b9d3f2; }
 .reveal__title { margin: 0; font: 500 clamp(54px, 6.4vw, 104px)/1.02 var(--serif); overflow-wrap: anywhere; text-wrap: balance; outline: none; }

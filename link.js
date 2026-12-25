@@ -20,7 +20,7 @@ async function pipe(bytes, stream, max) {
   return new Uint8Array(await new Blob(out).arrayBuffer());
 }
 export async function pack(d) {
-  const raw = new TextEncoder().encode(JSON.stringify([1, d.name, d.text, d.color, d.form, d.figure, d.from, d.letter].map((v) => v || (v === 1 ? 1 : ""))));
+  const raw = new TextEncoder().encode(JSON.stringify([1, d.name, d.text, d.color, d.form, d.figure, d.from, d.letter, d.bg].map((v) => v || (v === 1 ? 1 : ""))));
   if (!window.CompressionStream) return PRE + "p" + toText(raw);
   return PRE + "z" + toText(await pipe(raw, new CompressionStream("deflate-raw"), 1e5));
 }
@@ -34,5 +34,5 @@ export async function unpack(hash) {
   if (!Array.isArray(a) || a[0] !== 1) throw new Error("link");
   const name = cut(a[1], LIM.name).trim(), text = cut(a[2], LIM.text).trim();
   if (!name && !text) throw new Error("link");
-  return { name, text, color: cut(a[3], 20), form: cut(a[4], 20), figure: cut(a[5], 20), from: cut(a[6], LIM.from).trim(), letter: cut(a[7], LIM.letter).trim() };
+  return { name, text, color: cut(a[3], 20), form: cut(a[4], 20), figure: cut(a[5], 20), from: cut(a[6], LIM.from).trim(), letter: cut(a[7], LIM.letter).trim(), bg: cut(a[8], 20) || "none" };
 }

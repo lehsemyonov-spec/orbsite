@@ -1,7 +1,15 @@
 # В публикацию идёт только сам сайт: без исходников роликов, документации и инструментов
 [build]
-  command = "rm -rf dist && mkdir dist && cp -r index.html styles.css *.js assets fonts vendor dist/ && rm -rf dist/assets/src"
+  # метка data-server говорит сайту, что рядом есть сервер (netlify/functions)
+  command = "rm -rf dist && mkdir dist && cp -r index.html styles.css *.js assets fonts vendor dist/ && rm -rf dist/assets/src && sed -i 's/<html /<html data-server /' dist/index.html"
   publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
 
 # имена файлов без версий: после замены картинки посетители увидят новую не позже чем через сутки
 [[headers]]

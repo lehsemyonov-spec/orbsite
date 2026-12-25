@@ -434,9 +434,9 @@ export function makeSnow(n) {
 export function makeFigure() {
   const m = glowBlend(new THREE.ShaderMaterial({
     depthTest: false, defines: { ACT: 0 },
-    uniforms: { uMap: { value: null }, uLay: { value: null }, uT: { value: -1 }, uK: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uMap: { value: null }, uLay: { value: null }, uT: { value: -1 }, uK: { value: 0 }, uTime: { value: 0 }, uTalk: { value: 0 }, uLull: { value: 0 } },      // uTalk — громкость голоса: фигурка пульсирует в такт; uLull — голос звучит, в паузах она притухает
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D uMap; uniform float uK, uTime; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D uMap; uniform float uK, uTime, uTalk, uLull; varying vec2 vUv;
       ${ACT_GLSL}
 #if ACT > 0
       vec3 fig(vec2 v) { vec2 e = min(v, 1.0 - v); return act(vec2(v.x, 1.0 - v.y), uT) * (uT < 0.0 ? 1.0 : ss(0.0, 0.035, min(e.x, e.y))); }      // свет не обрывается краем картинки
@@ -445,7 +445,9 @@ export function makeFigure() {
 #endif
       void main() {
         float s = fract(uTime * 0.14) * 3.0 - 0.6, sweep = exp(-pow((vUv.x + vUv.y * 0.6 - s) * 5.0, 2.0));   // пробегающий блик
-        gl_FragColor = linearToOutputTexel(vec4(fig(vUv) * (0.95 + 1.1 * sweep) * uK, 1.0));
+        vec2 v = 0.5 + (vUv - 0.5) / (1.0 + 0.10 * uTalk), q = vUv - 0.5;
+        vec3 c = fig(v) * (0.95 - 0.55 * uLull + 1.1 * sweep * (1.0 - uLull) + 2.6 * uTalk) + vec3(1.0, 0.42, 0.10) * uTalk * 0.40 * exp(-dot(q, q) * 13.0);
+        gl_FragColor = linearToOutputTexel(vec4(c * uK, 1.0));
       }`,
   }));
   const p = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.72), m);

@@ -948,10 +948,13 @@
     });
   }
   // ---------- Условный вход ----------
-  // Сервера нет: ники и отпечатки паролей лежат в localStorage. Это не защита, а способ развести полки на одном устройстве.
+  // На своём адресе (Netlify) вход настоящий: ник и пароль проверяет сервер, полка видна на всех устройствах (cloud.js).
+  // Там, где сервера нет (предпросмотр на claude.ai, папка без функций), вход условный: ники и отпечатки паролей лежат
+  // в localStorage и только разводят полки в одном браузере. Есть ли сервер, говорит метка data-server у <html>, её ставит сборка.
+  const SERVER = document.documentElement.hasAttribute("data-server");
   const account = (() => {
     const KEY = "rodnoe-account";
-    let d = { nick: "", users: {} };
+    let d = { nick: "", users: {}, cloud: false };
     try { d = { ...d, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) { /* хранилище закрыто — вход до перезагрузки */ }
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* то же */ } };
     const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -962,16 +965,18 @@
     }
     return {
       get nick() { return d.nick; },
+      get cloud() { return SERVER && !!d.nick && d.cloud; },
+      set(nick) { d.nick = nick; d.cloud = true; save(); },
       clean: (v) => v.trim().replace(/^(https?:\/\/)?t\.me\//i, "").replace(/^@/, "").toLowerCase(),
       // true — вошли; false — ник есть, пароль другой. renew — задать новый пароль
       async enter(nick, pass, renew) {
         const u = Object.hasOwn(d.users, nick) ? d.users[nick] : null;
         if (u && !renew) { const p = await print(pass, u.salt); if (p && u.hash && p !== u.hash) return false; }
         else { const salt = hex(crypto.getRandomValues(new Uint8Array(12))); d.users[nick] = { salt, hash: await print(pass, salt) }; }
-        d.nick = nick; save();
+        d.nick = nick; d.cloud = false; save();
         return true;
       },
-      leave() { d.nick = ""; save(); },
+      leave() { d.nick = ""; d.cloud = false; save(); },
     };
   })();
 
@@ -1006,18 +1011,39 @@
     const tx = async (mode, fn) => run(await open(), mode, fn);
     return {
       list: () => tx("readonly", (st) => st.getAll()).then((all) => all.filter((v) => (v.owner || "") === account.nick)),
-      put: (v) => tx("readwrite", (st) => st.put({ ...v, owner: account.nick }, v.id)),
+      put: (v) => tx("readwrite", (st) => st.put({ ...v, at: Date.now(), owner: account.nick }, v.id)).then((r) => { cloudSoon(); return r; }),
       // сферы, собранные без входа, переходят к вошедшему
       adopt: () => tx("readwrite", (st) => {
         st.getAll().onsuccess = (e) => e.target.result.forEach((v) => { if (!v.owner) st.put({ ...v, owner: account.nick }, v.id); });
       }),
-      patch: (id, f) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { if (e.target.result) st.put({ ...e.target.result, ...f }, id); }; }),
-      del: (id) => tx("readwrite", (st) => st.delete(id)),
+      // записанная открытка (card) остаётся в браузере, всё остальное уходит на сервер
+      patch(id, f) { const own = "card" in f; return this.write(id, own ? f : { ...f, at: Date.now() }).then(() => { if (!own) cloudSoon(); }); },
+      del: (id) => tx("readwrite", (st) => st.delete(id)).then(() => { if (cloud) cloud.removed(id); }),
+      // для cloud.js: записать как есть; add — создать, если такой ещё нет
+      write: (id, f, add) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { const v = e.target.result; if (v || add) st.put({ owner: account.nick, ...v, ...f }, id); }; }),
+      erase: (id) => tx("readwrite", (st) => st.delete(id)),
+      mine() { return this.list(); },
     };
   })();
   function showMineLinks(on) { document.querySelectorAll(".nav__mine").forEach((el) => { el.hidden = !on; }); }
   const updateMineLinks = () => sphereStore.list().then((l) => showMineLinks(l.length > 0)).catch(() => showMineLinks(false));
   updateMineLinks();
+
+  // ---------- полка на сервере ----------
+  let cloudMod = null, cloud = null;
+  const cloudSoon = () => { if (cloud) cloud.soon(); };
+  const loadCloud = () => (cloudMod ||= import("./cloud.js").catch((e) => { cloudMod = null; throw e; })).then((m) => {
+    if (!cloud) cloud = m.createCloud({
+      store: sphereStore, onState: () => cloudState(),
+      onChange: () => { updateMineLinks(); if (scenes.create.refreshShelf) scenes.create.refreshShelf(); },
+      onLost: () => { account.leave(); showNick(); updateMineLinks(); },
+    });
+    return m;
+  });
+  const cloudState = () => { const el = $("#loginState"); el.textContent = cloud && account.cloud ? cloud.text : ""; el.hidden = !el.textContent; };
+  const markCloud = () => { body.dataset.cloud = !SERVER ? "" : account.cloud ? "in" : "site"; };      // какие слова о хранении показывать (styles.css)
+  markCloud();
+  if (account.cloud) setTimeout(() => loadCloud().then(() => cloud.start(account.nick)).catch(() => {}), 1200);      // не мешаем первому экрану
 
   // «Мои сферы» с главного экрана
   // галерея дизайнов: с главного экрана — собрать такую, из конструктора и с полки — примерить на свою
@@ -1038,8 +1064,15 @@
     gsap.set(sceneEl, { autoAlpha: 1 });
     sceneEl.classList.add("is-dark");                  // до сферы — темнота
     stage.style.visibility = "hidden";
-    try { scenes.create.openReveal(await (await import("./link.js")).unpack(location.hash), false); }
-    catch (e) { forgetLink(); setState("scene-ready"); goHome(); }
+    try {
+      const far = /^#gift-s([\w-]{22})$/.exec(location.hash);      // s — подарок лежит на сервере, иначе весь он в самой ссылке
+      scenes.create.openReveal(far ? await (await import("./cloud.js")).openGift(far[1]) : await (await import("./link.js")).unpack(location.hash), false);
+    } catch (e) {
+      const net = e.code === "offline";
+      if (!net) forgetLink();
+      setState("scene-ready"); goHome();
+      notice("Подарок не открылся", net ? "Нет связи. Проверь интернет и открой ссылку ещё раз." : "Ссылка неполная, или сферу уже убрали с полки. Попроси прислать её ещё раз.");
+    }
   }
   function openMine(e, screen = "openShelf") {
     if (e) e.preventDefault();
@@ -1285,6 +1318,7 @@
         if (run !== my || phase !== "shelf") return;
         if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere });
         shelf.show(list);
+        cloudSoon();
         gsap.delayedCall(0.55, () => {                       // стеллаж закрыл экран — убираем то, что было под ним
           if (run !== my || phase !== "shelf") return;
           if (builder) builder.reset();
@@ -1292,6 +1326,11 @@
         });
       }).catch(() => { if (run === my && phase === "shelf") goHome(); });
       setState("scene-ready");
+    }
+    // сервер прислал сферы с другого устройства, пока открыта полка
+    function refreshShelf() {
+      const my = run;
+      if (phase === "shelf" && shelf) sphereStore.list().then((l) => { if (run === my && phase === "shelf") shelf.show(l); }).catch(() => {});
     }
     function stopVideos() {
       [cityV, ufoV, flyV, debrisV].forEach((v) => { if (!v) return; v.pause(); gsap.killTweensOf(v); gsap.set(v, { opacity: 0 }); sound.mediaVolume(v, 0, 0.2); });
@@ -1317,7 +1356,7 @@
       if (!giftMod) giftMod = import("./gift.js").catch((e) => { giftMod = null; throw e; });
       const shown = Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "gift") return;
-        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, onNew: newSphere, onLook: (d) => openReveal(d, true) });
+        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, onNew: newSphere, onLook: (d) => openReveal(d, true), share: () => (account.cloud ? shareGift : null), server: SERVER });
         gift.show(list, pick);
         gsap.delayedCall(0.55, () => {
           if (run !== my || phase !== "gift") return;
@@ -1329,6 +1368,8 @@
       return shown;
     }
     // ---- подарок по ссылке: сфера во льду (reveal.js). preview — смотрит сам даритель ----
+    // ссылка на подарок с фото, видео и голосом: они приедут с сервера
+    async function shareGift(d, from, letter, onProgress) { await loadCloud(); return cloud.gift(d.id, from, letter, onProgress); }
     let revealMod = null, reveal = null, gifted = null;
     function openReveal(data, preview) {
       const my = ++run;
@@ -1340,10 +1381,10 @@
         if (run !== my) return;
         const b = ensureBuilder(m);
         if (!reveal) reveal = r.createReveal({ reduced: reduceMQ.matches, onHit: iceHit, onKeep: keepGift, onAnswer: answerGift, onClose: closePreview });
-        await b.showSaved(data, reveal.struck);
+        await b.showSaved(preview ? data : { ...data, mediaBlob: null }, reveal.struck);
         if (run !== my) return;
         if (preview && gift) gift.fade();
-        reveal.show(b, data, preview);
+        reveal.show(b, data, preview, data.files && data.files.then((f) => { if (run !== my) return; Object.assign(gifted, f); return b.attach(f); }));
         setState("scene-ready");
       }).catch(() => { if (run === my) { if (preview) closePreview(); else { setState("scene-ready"); goHome(); } } });
     }
@@ -1354,8 +1395,9 @@
       if (last) sound.mediaVolume(debrisV, 1, 1.5);
     }
     async function keepGift() {
-      const { name, text, color, form, figure, from, letter } = gifted, createdAt = Date.now();
-      await sphereStore.put({ id: createdAt.toString(36) + Math.random().toString(36).slice(2, 7), createdAt, name, text, color, form, figure, from, letter, bg: "none", mediaKind: null, mediaBlob: null, card: null });
+      if (gifted.files) await gifted.files;                  // фото и голос могли ещё не доехать
+      const { name, text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null } = gifted, createdAt = Date.now();
+      await sphereStore.put({ id: createdAt.toString(36) + Math.random().toString(36).slice(2, 7), createdAt, name, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, card: null });
       updateMineLinks();
       forgetLink();
       reveal.hide();
@@ -1401,7 +1443,7 @@
       debrisV.currentTime = 0;
       tryPlay(debrisV);
       sound.mediaVolume(debrisV, 0);
-      return loadBuilder().then((m) => { if (run === my) return ensureBuilder(m).showSaved(data); }).catch(() => { if (run === my) openShelf(); });
+      return Promise.all([loadBuilder(), data.far ? loadCloud().then(() => cloud.fill(data)).catch(() => data) : data]).then(([m, full]) => { if (run === my) return ensureBuilder(m).showSaved(full); }).catch(() => { if (run === my) openShelf(); });
     }
     // «Создать новую»: сразу в конструктор — на живом фоне петли обломков
     function newFromMine() {
@@ -1704,7 +1746,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openGiftNew, openReveal, startShort, flyHome, holdLeave };
+    return { refreshShelf, preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openGiftNew, openReveal, startShort, flyHome, holdLeave };
   })();
 
   // ---------- События ----------
@@ -1721,24 +1763,89 @@
   $("#sceneHome").addEventListener("click", () => { const sc = scenes[activeScene]; if (!(sc && sc.holdLeave && sc.holdLeave())) goHome(); });
   // ---------- окно входа ----------
   const login = $("#login"), nickIn = $("#loginNick"), passIn = $("#loginPass"), loginErr = $("#loginErr"), forgot = $("#loginForgot");
-  let renew = false, entering = false;
+  let renew = false, fresh = false, entering = false;
   const loginError = (t) => { loginErr.textContent = t; loginErr.hidden = !t; };
-  function showNick() { $("#navLogin").textContent = account.nick ? "@" + account.nick : "Войти"; }
-  function openLogin() {
-    if (state !== "hero") return;
-    const on = !!account.nick;
-    renew = false;
+  function showNick() { markCloud(); cloudState(); $("#navLogin").textContent = account.nick ? "@" + account.nick : "Войти"; }
+  function openLogin(force) {
+    if (state !== "hero" && force !== true) return;
+    $("#loginGo").hidden = false;
+    const on = SERVER ? account.cloud : !!account.nick;
+    renew = fresh = false;
+    loginCode("");
+    $("#loginCodeRow").hidden = true;
+    nickIn.readOnly = false;
     loginError("");
     forgot.hidden = true;
     passIn.value = "";
     $("#loginPassL").textContent = "Пароль";
     $("#loginT").textContent = on ? "@" + account.nick : "Твоя полка";
-    $("#loginText").textContent = on ? "Новые сферы сохраняются на этой полке. Если выйти, они никуда не денутся: войди снова под тем же ником."
+    $("#loginHint").textContent = SERVER ? "Пароль от 6 знаков. Придумай новый, не от Telegram." : "Вход условный и работает только в этом браузере. Придумай простой пароль, не от Telegram.";
+    $("#loginText").textContent = SERVER ? (on ? "Полка открывается на любом устройстве: войди там под этим же ником." : "Войди, и сферы будут храниться на твоей полке и откроются на любом устройстве.")
+      : on ? "Новые сферы сохраняются на этой полке. Если выйти, они никуда не денутся: войди снова под тем же ником."
       : "Введи ник, и сферы будут храниться под ним. Если ник новый, для него появится новая полка.";
     $("#loginFields").hidden = on;
     $("#loginGo").textContent = on ? "Выйти" : "Войти";
+    cloudState();
     login.showModal();
   }
+  // показать код восстановления; пусто — спрятать
+  function loginCode(code) {
+    $("#loginNew").hidden = !code;
+    $("#loginNewCode").textContent = code;
+  }
+  function loginDone() {
+    passIn.value = $("#loginCode").value = "";
+    showNick();
+    updateMineLinks();
+  }
+  const SAID = { wrong: "Для этого ника пароль другой.", wait: "Слишком много попыток. Подожди 10 минут.", pass: "Пароль нужен от 6 знаков.", taken: "Этот ник только что заняли. Придумай другой.", offline: "Нет связи с сервером. Проверь интернет.", new: "Такого ника нет." };
+  // вход через сервер: renew — по коду восстановления, fresh — человек подтвердил, что заводит новую полку
+  async function enterCloud(nick) {
+    const m = await loadCloud();
+    let r;
+    try { r = await m.call("POST", renew ? "recover" : fresh ? "register" : "login", { nick, pass: passIn.value, code: $("#loginCode").value }); }
+    catch (e) {
+      if (e.code === "new" && !renew) {
+        fresh = true;
+        loginError("");
+        $("#loginText").textContent = `Полки @${nick} ещё нет. Завести новую? Если ошибка в нике, просто исправь его.`;
+        $("#loginGo").textContent = "Создать полку";
+        return false;
+      }
+      loginError(e.code === "wrong" && renew ? "Код не подошёл." : SAID[e.code] || "Войти не получилось. Попробуй ещё раз.");
+      if (e.code === "wrong" && !renew) forgot.hidden = false;
+      return false;
+    }
+    account.set(r.nick);
+    await sphereStore.adopt().catch(() => {});
+    cloud.start(r.nick);
+    loginDone();
+    if (!r.code) return true;
+    $("#loginT").textContent = "@" + r.nick;
+    $("#loginText").textContent = "Готово. Запиши код восстановления: он понадобится, если забудешь пароль. Больше мы его не покажем.";
+    $("#loginFields").hidden = forgot.hidden = true;
+    loginError("");
+    loginCode(r.code);
+    $("#loginGo").textContent = "Код записан";
+    return false;
+  }
+  async function leaveCloud() {
+    const m = await loadCloud();
+    await cloud.sync();                                      // последнее, что не успело уйти
+    try { await m.call("POST", "logout"); } catch (e) { loginError("Нет связи с сервером, поэтому выйти сейчас не получится."); return false; }
+    cloud.stop();
+    await cloud.forget().catch(() => {});
+    account.leave();
+    return true;
+  }
+  // короткое сообщение в том же окне
+  function notice(title, text) {
+    openLogin(true);
+    $("#loginT").textContent = title;
+    $("#loginText").textContent = text;
+    $("#loginFields").hidden = $("#loginGo").hidden = $("#loginState").hidden = true;
+  }
+  $("#loginNewCopy").addEventListener("click", async (e) => { try { await navigator.clipboard.writeText($("#loginNewCode").textContent); e.target.textContent = "Скопировано"; } catch (x) { e.target.textContent = "Не вышло, перепиши"; } });
   $("#navLogin").addEventListener("click", openLogin);
   $("#loginClose").addEventListener("click", () => login.close());
   login.addEventListener("click", (e) => { if (e.target === login) login.close(); });      // нажатие мимо окна
@@ -1749,27 +1856,31 @@
     loginError("");
     $("#loginPassL").textContent = "Новый пароль";
     passIn.value = "";
-    passIn.focus();
+    if (SERVER) { $("#loginCodeRow").hidden = false; $("#loginGo").textContent = "Сменить пароль"; $("#loginCode").focus(); } else passIn.focus();
   });
-  nickIn.addEventListener("input", () => { renew = false; forgot.hidden = true; loginError(""); $("#loginPassL").textContent = "Пароль"; });
+  nickIn.addEventListener("input", () => { renew = fresh = false; forgot.hidden = $("#loginCodeRow").hidden = true; loginError(""); $("#loginPassL").textContent = "Пароль"; $("#loginGo").textContent = "Войти"; });
   $("#loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (entering) return;
-    if (account.nick) account.leave();
+    if (!$("#loginNew").hidden) { login.close(); return; }
+    if (account.cloud) {
+      entering = true;
+      try { if (!await leaveCloud()) return; } catch (x) { loginError("Выйти не получилось. Попробуй ещё раз."); return; }
+      finally { entering = false; }
+    } else if (account.nick && !SERVER) account.leave();
     else {
       const nick = account.clean(nickIn.value);
       if (!/^[a-z0-9_]{3,32}$/.test(nick)) { loginError("Ник пишется латиницей, цифрами и «_», от 3 знаков."); nickIn.focus(); return; }
       if (!passIn.value) { loginError("Придумай пароль, подойдёт любой."); passIn.focus(); return; }
       entering = true;
       try {
+        if (SERVER) { if (await enterCloud(nick)) login.close(); return; }
         if (!await account.enter(nick, passIn.value, renew)) { loginError("Для этого ника пароль другой."); forgot.hidden = false; passIn.focus(); return; }
         await sphereStore.adopt().catch(() => {});
       } catch (x) { loginError("Войти не получилось. Попробуй ещё раз."); return; }
       finally { entering = false; }
     }
-    passIn.value = "";
-    showNick();
-    updateMineLinks();
+    loginDone();
     login.close();
   });
   showNick();

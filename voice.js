@@ -1,5 +1,5 @@
 // Голосовое поздравление: запись с микрофона или готовый файл, до 20 секунд. Хранится вместе со сферой, звучит в ролике
-// и заставляет огонь пульсировать в такт (level). Никуда не отправляется.
+// и заставляет фигурку и огонь пульсировать в такт (level). Никуда не отправляется.
 export const VOICE_MAX = 20;
 const $ = (s) => document.querySelector(s);
 const time = (t) => `0:${String(Math.min(59, Math.round(t))).padStart(2, "0")}`;
@@ -17,6 +17,23 @@ export function level(v, t) {
   const i = Math.floor(t * 30); let s = 0, n = 0;
   for (let k = -2; k <= 2; k++) if (v.env[i + k] != null) { s += v.env[i + k]; n++; }
   return n ? s / n : 0;
+}
+// звук загруженного видео: { buffer, dur } или null, если его нет или браузер не смог его достать
+export async function openTrack(blob, ac) {
+  try {
+    const buffer = await ac.decodeAudioData(await blob.arrayBuffer()), d = buffer.getChannelData(0);
+    let peak = 0; for (let i = 0; i < d.length; i += 16) peak = Math.max(peak, Math.abs(d[i]));
+    return peak > 0.004 ? { buffer, dur: buffer.duration } : null;
+  } catch (e) { return null; }
+}
+// звук видео: at — когда оно открылось, end — когда закрывается (секунды от этого момента)
+export function playTrack(v, ac, outs, at, end) {
+  const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + at;
+  s.buffer = v.buffer; s.connect(g); outs.forEach((o) => g.connect(o));
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.95, t + 0.5);
+  g.gain.setValueAtTime(0.95, t + end - at - 0.2); g.gain.linearRampToValueAtTime(0.0001, t + end - at + 0.6);
+  s.start(t); s.stop(t + end - at + 0.7);
+  return () => { try { s.stop(); } catch (e) { /* уже */ } g.disconnect(); };
 }
 // играть голос в узлы outs через delay секунд (по часам звука — не опоздает, даже если страница занята); возвращает остановку
 export function play(v, ac, outs, onEnd, delay = 0) {

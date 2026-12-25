@@ -45,6 +45,8 @@
           <a href="#" class="link" id="navDesigns">Сферы</a>
           <span class="nav__dot" aria-hidden="true">·</span>
           <a href="#about" class="link" data-about>О нас</a>
+          <span class="nav__dot" aria-hidden="true">·</span>
+          <a href="#author" class="link" data-author>Об авторе</a>
           <span class="nav__dot nav__mine" aria-hidden="true" hidden>·</span>
           <a href="#" class="link nav__mine" id="navMine" hidden>Мои сферы</a>
         </nav>
@@ -174,8 +176,38 @@
         </div>
         <footer class="about__foot">
           <button class="btn btn--primary" type="button" id="aboutGo">Взять сферу</button>
+          <a href="#author" class="link" data-author>Об авторе</a>
           <p>«Родное» — концепт. Бренд вымышлен.</p>
         </footer>
+      </div>
+    </section>
+
+    <!-- «Об авторе»: поделиться сайтом, канал, поддержка. Ссылки — AUTHOR в main.js -->
+    <section class="about author" id="author" aria-labelledby="authorT" hidden>
+      <button class="btn btn--ghost btn--sm about__close" id="authorClose" type="button">← Назад</button>
+      <div class="about__in">
+        <header class="about__head">
+          <h2 class="about__title" id="authorT">Тепло передаётся из&nbsp;рук в&nbsp;руки</h2>
+          <p class="about__lead">«Родное» появилось, чтобы важные слова не&nbsp;терялись в&nbsp;переписке. Понравилось здесь? Вот как можно помочь теплу идти дальше.</p>
+        </header>
+        <div class="author__grid">
+          <article class="author__card">
+            <h3>Поделись красотой с&nbsp;друзьями</h3>
+            <p>У&nbsp;каждого есть человек, которому давно хочется сказать что-то тёплое. Отправь друзьям ссылку: пусть и&nbsp;они соберут свои сферы и&nbsp;порадуют близких вместе с&nbsp;тобой.</p>
+            <button class="btn btn--primary" type="button" id="authorShare">Поделиться сайтом</button>
+            <p class="author__note" id="authorNote" role="status"></p>
+            <h3>Загляни ко&nbsp;мне в&nbsp;канал</h3>
+            <p>Там я&nbsp;выкладываю свои самые невероятные идеи. «Родное» — только одна из&nbsp;них.</p>
+            <a class="btn btn--ghost" id="authorChannel" target="_blank" rel="noopener">Подписаться на&nbsp;канал</a>
+          </article>
+          <article class="author__card author__card--gold">
+            <img src="assets/sphere-icon.webp" width="96" height="96" alt="" aria-hidden="true" loading="lazy" decoding="async">
+            <h3>Для самых лучших посетителей</h3>
+            <p>Ты уже здесь, значит, это про тебя. Если сфера вызвала у&nbsp;кого-то улыбку, можно сказать спасибо и&nbsp;её&nbsp;автору. Каждый перевод помогает появиться новым формам, фигуркам и&nbsp;фонам.</p>
+            <a class="btn btn--primary" id="authorSupport" target="_blank" rel="noopener">Поддержать автора</a>
+            <p class="author__small">Сумма любая. Спасибо, что ты есть!</p>
+          </article>
+        </div>
       </div>
     </section>
 
@@ -194,7 +226,7 @@
           <li><button class="menu__item" type="button" data-scene="mine"><span class="menu__name">Мои сферы</span><span class="menu__desc">всё, что уже хранится</span></button></li>
         </ul>
       </div>
-      <p class="final__foot">«Родное» — концепт. Бренд вымышлен. 2026. <button class="final__replay" id="replay" type="button" hidden>Показать сцены заново</button></p>
+      <p class="final__foot">«Родное» — концепт. Бренд вымышлен. 2026. <button class="final__replay" type="button" data-author>Об авторе</button> <button class="final__replay" id="replay" type="button" hidden>Показать сцены заново</button></p>
     </section>
 
     <!-- Сцены пунктов финального меню (data-scene). Видео каждой сцены создаёт её код в .scene__stage -->

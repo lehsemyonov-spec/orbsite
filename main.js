@@ -1908,28 +1908,53 @@
   $("#replay").addEventListener("click", () => { seen.clear(); goBack(); });
 
   // ---------- «О нас» ----------
-  const about = $("#about"), under = [$("#hero"), $("#sphereHit"), $("#handHit")];
-  let aboutFrom = null;
-  function openAbout(e) {
+  // страницы поверх главного экрана или меню: «О нас», «Об авторе»
+  const under = [$("#hero"), $("#sphereHit"), $("#handHit"), $("#final")];
+  let paper = null, paperFrom = null;                       // открытая страница и ссылка, с которой её открыли
+  function openPaper(el, e) {
     e.preventDefault();
-    if (state !== "hero" || !about.hidden) return;
-    aboutFrom = e.currentTarget;
-    about.hidden = false;
-    about.scrollTop = 0;
-    under.forEach((el) => { el.inert = true; });
-    gsap.fromTo(about, { autoAlpha: 0 }, { autoAlpha: 1, duration: reduceMQ.matches ? 0 : 0.45, ease: "power1.inOut", overwrite: true });
-    gsap.delayedCall(0.05, () => $("#aboutClose").focus({ preventScroll: true }));      // пока страница невидима, фокус не ставится
+    if (!["hero", "final"].includes(state) || paper === el) return;
+    const swap = paper;                                      // с одной страницы на другую: «Назад» вернёт на главный экран
+    if (!swap) paperFrom = e.currentTarget;
+    paper = el;
+    el.hidden = false;
+    el.scrollTop = 0;
+    under.forEach((x) => { x.inert = true; });
+    gsap.fromTo(el, { autoAlpha: 0 }, { autoAlpha: 1, duration: reduceMQ.matches ? 0 : 0.45, ease: "power1.inOut", overwrite: true, onComplete: () => { if (swap && paper === el) { swap.hidden = true; gsap.set(swap, { autoAlpha: 0 }); } } });
+    gsap.delayedCall(0.05, () => el.querySelector(".about__close").focus({ preventScroll: true }));      // пока страница невидима, фокус не ставится
   }
-  function closeAbout() {
-    if (about.hidden) return;
-    under.forEach((el) => { el.inert = false; });
-    gsap.to(about, { autoAlpha: 0, duration: reduceMQ.matches ? 0 : 0.35, ease: "power1.inOut", overwrite: true, onComplete: () => { about.hidden = true; } });
-    if (aboutFrom) aboutFrom.focus({ preventScroll: true });
+  function closePaper() {
+    if (!paper) return;
+    const el = paper;
+    paper = null;
+    under.forEach((x) => { x.inert = false; });
+    gsap.to(el, { autoAlpha: 0, duration: reduceMQ.matches ? 0 : 0.35, ease: "power1.inOut", overwrite: true, onComplete: () => { el.hidden = true; } });
+    if (paperFrom) paperFrom.focus({ preventScroll: true });
   }
-  document.querySelectorAll("[data-about]").forEach((el) => el.addEventListener("click", openAbout));
-  $("#aboutClose").addEventListener("click", closeAbout);
-  $("#aboutGo").addEventListener("click", () => { closeAbout(); startThrow(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAbout(); });
+  [["about", $("#about")], ["author", $("#author")]].forEach(([k, el]) => {
+    document.querySelectorAll(`[data-${k}]`).forEach((a) => a.addEventListener("click", (e) => openPaper(el, e)));
+    el.querySelector(".about__close").addEventListener("click", closePaper);
+  });
+  $("#aboutGo").addEventListener("click", () => { closePaper(); startThrow(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && paper) { e.stopImmediatePropagation(); closePaper(); } });
+
+  // ---------- «Об авторе» ----------
+  // Ссылки автора. Пока строка пустая, кнопка видна, но не нажимается
+  const AUTHOR = { channel: "", support: "" };
+  [["#authorChannel", AUTHOR.channel], ["#authorSupport", AUTHOR.support]].forEach(([id, url]) => {
+    const a = $(id);
+    if (url) a.href = url; else { a.setAttribute("aria-disabled", "true"); a.textContent = "Ссылка скоро появится"; }
+  });
+  $("#authorShare").addEventListener("click", async () => {
+    const note = $("#authorNote"), url = location.origin + location.pathname, text = "Посмотри, какая красота: здесь можно собрать сферу с тёплыми словами для близкого человека";
+    if (window.self !== window.top) { note.textContent = "Это предпросмотр сайта. Поделиться можно будет, когда он переедет на свой адрес."; return; }
+    if (navigator.share && window.matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: "Родное", text, url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(url); note.textContent = "Ссылка скопирована. Отправь её тем, кому хочешь тепла"; }
+    catch (e) { note.textContent = `Скопируй адрес: ${url}`; }
+  });
 
   $("#navDesigns").addEventListener("click", (e) => {
     e.preventDefault();

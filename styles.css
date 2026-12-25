@@ -1100,15 +1100,16 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .final__shade {
     background: linear-gradient(0deg, rgba(6, 8, 14, .92) 0%, rgba(6, 8, 14, .72) 42%, rgba(6, 8, 14, 0) 70%);
   }
-  .final__copy { top: auto; bottom: calc(56px + env(safe-area-inset-bottom)); transform: none; }
+  .final__copy { top: auto; bottom: calc(86px + env(safe-area-inset-bottom)); transform: none; }
   .final__title { font-size: clamp(38px, 11vw, 52px); }
   .final__sub { margin-bottom: 20px; }
   .menu__item { padding: 15px 36px 15px 0; flex-direction: column; gap: 2px; }
   .menu__name { font-size: 27px; }
   .menu__desc { font-size: 14px; }
   .menu__desc::before { content: ""; }
-  .final__replay { margin-left: 0; }
-  .final__foot { font-size: 11px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .final__foot span { display: block; }
+  .final__replay { margin: 0 16px 0 0; }
+  .final__foot { font-size: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

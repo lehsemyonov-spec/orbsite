@@ -16,7 +16,6 @@ const PHOTO = 4;                                    // с: сколько вис
 // залпы: место на экране (доли от середины, y вверх), момент разрыва, размах; dx — откуда взлетел заряд
 const SALVO = [{ x: -1.30, y: 0.50, t: 1.05, r: 0.62, dx: 0.16 }, { x: 1.28, y: 0.54, t: 1.55, r: 0.70, dx: -0.2 }, { x: -1.34, y: -0.48, t: 2.1, r: 0.56, dx: 0.1 }, { x: 1.32, y: -0.50, t: 2.6, r: 0.60, dx: -0.12 }];
 const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, FACE = 7.3;
-export const GIFT_FROM = FACE - 0.4;                // подарок по ссылке: сферу зажёг получатель, ролик подхватывает с этого места
 
 // Сколько держать поздравление, чтобы его успели прочесть не торопясь: 15 знаков в секунду (примерно 2,5 слова, как в
 // субтитрах для спокойного чтения) и полторы секунды, чтобы взгляд нашёл начало. 50 знаков — 5 с, 150 — 11,5 с, 300 — 21,5 с.
@@ -300,10 +299,9 @@ export function createFilm({ name, lite, plan, colors, media, still }) {
 // ---------- музыка ----------
 // Музыкальная шкатулка и перезвон на вспышках: всё синтезируется, файлов нет. Возвращает остановку. quiet — под голосом.
 const LOUD = 0.75, HUSH = 0.035;                     // музыка: обычная и под голосом
-// from — с какой секунды ролика начать (подарок по ссылке идёт не с начала)
-export function playMusic(ac, outs, P, from = 0) {
+export function playMusic(ac, outs, P) {
   const L = P.len;
-  const bus = ac.createGain(), t0 = ac.currentTime + 0.05 - from, src = [];
+  const bus = ac.createGain(), t0 = ac.currentTime + 0.05, src = [];
   bus.gain.value = LOUD;
   P.ducks.forEach(([a, b]) => { bus.gain.setValueAtTime(LOUD, t0 + a - 0.7); bus.gain.linearRampToValueAtTime(HUSH, t0 + a); bus.gain.setValueAtTime(HUSH, t0 + b); bus.gain.linearRampToValueAtTime(LOUD, t0 + b + 1.1); });
   bus.gain.setValueAtTime(LOUD, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
@@ -313,19 +311,17 @@ export function playMusic(ac, outs, P, from = 0) {
   bus.connect(echo); echo.connect(back); back.connect(echo); echo.connect(wet);
   outs.forEach((o) => { bus.connect(o); wet.connect(o); });
   const f = (n) => 440 * Math.pow(2, (n - 69) / 12);
-  const bell = (n, at, vol, len) => at >= from && [[1, 1], [2.01, 0.34], [3.02, 0.16], [5.4, 0.05]].forEach(([k, a]) => {
+  const bell = (n, at, vol, len) => [[1, 1], [2.01, 0.34], [3.02, 0.16], [5.4, 0.05]].forEach(([k, a]) => {
     const o = ac.createOscillator(), g = ac.createGain(), t = t0 + at;
     o.frequency.value = f(n) * k; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * a, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len / Math.sqrt(k));
     o.connect(g); g.connect(bus); o.start(t); o.stop(t + len + 0.05); src.push(o);
   });
   // сверхсвет: шум, который поднимается к прилёту
-  if (from < RUSH) {
   const nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
   const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain(), tc = t0 + RUSH - 0.55;
   n.buffer = nb; n.loop = true; bp.type = "bandpass"; bp.Q.value = 1.6; bp.frequency.setValueAtTime(500, tc); bp.frequency.exponentialRampToValueAtTime(5200, tc + 1.15);
   ng.gain.setValueAtTime(0.0001, tc); ng.gain.exponentialRampToValueAtTime(0.10, tc + 1.1); ng.gain.exponentialRampToValueAtTime(0.0001, tc + 1.9);
   n.connect(bp); bp.connect(ng); ng.connect(bus); n.start(tc); n.stop(tc + 2); src.push(n);
-  }
   [[76, 1.05], [83, 1.55], [81, 2.1], [88, 2.6]].forEach(([m, at]) => bell(m, at, 0.07, 1.8));                                              // залпы и имя
   [64, 71, 76, 80, 83, 88].forEach((m, i) => bell(m, HIT + i * 0.045, 0.13 - i * 0.012, 3.2));                                // вспышка
   // мелодия по аккордам E — C♯m — A — B, по пентатонике: не спорит со словами

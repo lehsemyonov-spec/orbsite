@@ -129,7 +129,7 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
     try { await navigator.share({ title: "Сфера для тебя", text: chosen.name ? `${chosen.name}, это тебе` : "Сфера для тебя", url: link }); }
     catch (e) { if (!e || e.name !== "AbortError") linkNote.textContent = "Поделиться не вышло. Скопируй ссылку"; }
   });
-  $("#giftLinkLook").addEventListener("click", () => onLook({ ...gift(), ...(share() ? { mediaKind: chosen.mediaKind, mediaBlob: chosen.mediaBlob, voiceBlob: chosen.voiceBlob } : {}) }));
+  $("#giftLinkLook").addEventListener("click", () => onLook({ ...gift(), ...(share() || framed ? { mediaKind: chosen.mediaKind, mediaBlob: chosen.mediaBlob, voiceBlob: chosen.voiceBlob } : {}) }));
   $("#giftLinkEdit").addEventListener("click", closeLink);
   async function copy(t) {
     try { await navigator.clipboard.writeText(t); return true; }

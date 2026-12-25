@@ -782,6 +782,7 @@ body[data-cloud=""] [data-when~="none"], body:not([data-cloud="in"]) [data-when~
 /* просмотр ролика */
 .film { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; color: var(--text); background: rgba(5, 4, 10, .88); }
 .film::backdrop { background: none; }
+.film.is-gift { background: #000; }          /* влетели в сферу: вокруг только темнота */
 .film__in { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(1100px, calc(100vw - 32px), calc((100dvh - 130px) * 16 / 9)); }
 .film__frame { position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 18px; background: #000; box-shadow: 0 30px 90px rgba(0, 0, 0, .6); }
 .film__frame canvas { position: absolute; inset: 0; display: block; width: 100% !important; height: 100% !important; }

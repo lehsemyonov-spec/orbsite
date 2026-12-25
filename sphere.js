@@ -18,7 +18,7 @@ import { isFresh, revNow, revReady } from "./version.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice, openTrack, playTrack } from "./voice.js";
 import { createNight } from "./night.js";
-import { createFilm, direct, planFilm, playMusic, GIFT_FROM } from "./film.js";
+import { createFilm, direct, planFilm, playMusic } from "./film.js";
 import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
@@ -90,17 +90,16 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   let talking = false;
   let music = null;               // остановка музыки ролика
   function hushVoice() { if (music) { music(); music = null; } if (speak) { const s = speak; speak = null; s.stop(); } }
-  // музыка, голос и звук видео по расписанию ролика; from — с какой секунды он идёт
-  function startSound(outs, audible, from = 0) {
+  // музыка, голос и звук видео по расписанию ролика
+  function startSound(outs, audible) {
     hushVoice();
     const ac = audioContext(), P = rec.plan, M = P.media, stops = [];
     if (voice) {
-      const at = P.voiceAt - from;
-      speak = { t0: performance.now() + at * 1000, stop: ac ? playVoice(voice, ac, outs(), null, at) : () => {} };
+      speak = { t0: performance.now() + P.voiceAt * 1000, stop: ac ? playVoice(voice, ac, outs(), null, P.voiceAt) : () => {} };
     }
     if (!ac) return;
-    if (audible && M && media.sound) stops.push(playTrack(media.sound, ac, outs(), M.open - from, M.close - from));
-    if (audible) stops.push(playMusic(ac, outs(), P, from));
+    if (audible && M && media.sound) stops.push(playTrack(media.sound, ac, outs(), M.open, M.close));
+    if (audible) stops.push(playMusic(ac, outs(), P));
     music = () => stops.forEach((f) => f());
   }
   const openVideo = async (file) => { const m = await loadVideo(file), ac = audioContext(); m.sound = ac ? await openTrack(m.blob, ac) : null; return m; };
@@ -769,7 +768,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
       if (rec.off) { /* кадры отсчитывает renderCard */ }
-      else if (rec.show) { if (rec.once && rec.t0 && rt >= rec.len) $("#film").close(); else if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { const from = rec.t0 ? 0 : rec.from || 0; rec.t0 = now - from * 1000; startSound(() => [audioContext().destination], soundOn(), from); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
+      else if (rec.show) { if (rec.once && rec.t0 && rt >= rec.len) $("#film").close(); else if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startSound(() => [audioContext().destination], soundOn()); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
       else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startSound(() => [rec.mix], true); } }
       else if (rt >= rec.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
@@ -1012,16 +1011,31 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   // Нажатие на сферу: открытка играет сразу, без записи, — тот же кадр, оборот и вспышка, по кругу.
   const film = $("#film"), filmBar = $("#filmBar"), filmLoad = $("#filmLoad"), filmGet = $("#filmGet");
   let filmJob = 0;
-  // подарок по ссылке: один показ, с места, где сфера уже горит; обещание — ролик закончился или его закрыли
-  function playGift() {
-    if (!gl) return Promise.resolve();
-    return new Promise((done) => {
+  // подарок по ссылке: камера влетает в зажжённую сферу, внутри темно, и ролик идёт с начала, один раз.
+  // Обещание — ролик закончился или его закрыли
+  async function playGift() {
+    if (!gl) return;
+    const id = savedId, z = camera.position.z, dive = { k: 0 };
+    canvas.style.transformOrigin = `${S.cx}px ${S.cy}px`;
+    gsap.fromTo(shell.material.uniforms.uFlash, { value: 0 }, { value: 2.2, duration: 1.1, ease: "power2.in" });
+    await gsap.to(dive, { k: 1, duration: 1.15, ease: "power3.in", onUpdate() {
+      if (!running) return;
+      camera.position.z = z + (1.12 - z) * dive.k; camera.updateMatrixWorld();
+      gsap.set(canvas, { scale: 1 + 0.9 * dive.k, opacity: 1 - Math.max(0, (dive.k - 0.55) / 0.45) });
+    } });
+    const back = () => { gsap.set(canvas, { scale: 1 }); shell.material.uniforms.uFlash.value = 0; if (running) layout(); };
+    if (!running || savedId !== id || mode !== "view") { gsap.set(canvas, { scale: 1, opacity: 1 }); return; }
+    back();
+    film.classList.add("is-gift");
+    await new Promise((done) => {
       film.addEventListener("close", done, { once: true });
-      openFilm({ from: GIFT_FROM, once: true });
+      openFilm({ once: true });
       if (!film.open) { film.removeEventListener("close", done); done(); }
     });
+    film.classList.remove("is-gift");
+    gsap.to(canvas, { opacity: 1, duration: 0.9, ease: "power1.inOut" });
   }
-  async function openFilm({ from = 0, once = false } = {}) {
+  async function openFilm({ once = false } = {}) {
     if (!gl || rec || busy || level !== 3 || film.open) return;
     const job = ++filmJob;
     filmGet.hidden = !!onHit;                    // подарок ещё не свой: скачать его можно со своей полки
@@ -1036,7 +1050,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (!st && once) return film.close();
     if (!st) { filmLoad.textContent = "Ролик не открылся"; return; }
     $("#filmBox").replaceChildren(cv);
-    rec = Object.assign(st, { show: true, from, once, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
+    rec = Object.assign(st, { show: true, once, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
     filmLoad.hidden = true;
   }
   // пока открыт ролик, звук сцены молчит: слышен только сам ролик

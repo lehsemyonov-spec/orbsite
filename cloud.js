@@ -134,11 +134,11 @@ export function createCloud({ store, onChange, onLost, onState }) {
     },
     // подарок с фото и голосом: сфера уже на сервере или отправляется сейчас. Возвращает { gift, big }
     async gift(id, from, letter, onProgress) {
-      const v = (await store.mine()).find((x) => x.id === id);
-      if (!v) throw new Error("sphere");
-      if (!v.sync || (v.at || 0) > v.sync) await push(v, onProgress);
-      const now = (await store.mine()).find((x) => x.id === id);
-      return { gift: (await call("POST", "gifts", { id, from, letter })).gift, big: ((now && now.big) || []).map((k) => (k === "media" && v.mediaKind === "image" ? "фото" : NAME[k])) };
+      const read = async () => { const v = (await store.mine()).find((x) => x.id === id); if (!v) throw new Error("sphere"); return v; };
+      let v = await read();
+      // дважды: если сферу меняли, пока уходила прежняя версия, в подарок должна попасть последняя
+      for (let i = 0; i < 2 && (!v.sync || (v.at || 0) > v.sync); i++) { await push(v, onProgress); v = await read(); }
+      return { gift: (await call("POST", "gifts", { id, from, letter })).gift, big: (v.big || []).map((k) => (k === "media" && v.mediaKind === "image" ? "фото" : NAME[k])) };
     },
     get text() {
       if (left.length) return `На сервер не поместились: ${left.join(", ")}. Они есть только в этом браузере.`;

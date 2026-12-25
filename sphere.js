@@ -13,7 +13,7 @@ import { glowBlend, makeShell, makeParts, makeTwin, setStyle, makeSnow, makeFigu
 import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
-import { ACTS, playAct } from "./acts.js";
+import { ACTS } from "./acts.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
 import { createNight } from "./night.js";
@@ -459,20 +459,15 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (level === 3) gsap.fromTo(shell.material.uniforms.uFlash, { value: 2.4 }, { value: 0, duration: 1, ease: "power2.out" });
   }
   // движение фигурки в окне: начинается, когда она повернулась к зрителю, и повторяется, пока на неё смотрят
-  const act = { t0: 0, loud: false, stop: null };       // loud — фигурку только что выбрали: один раз со звуком
+  const act = { t0: 0 };
   function actTime(now, seen) {
     const a = ACTS[figure];
     if (!a || voice || reduced || level !== 3) { act.t0 = 0; return -1; }
     if (seen < 0.05) act.t0 = 0;
-    else if (seen > 0.6 && (!act.t0 || now - act.t0 > (a.dur + 4) * 1000)) {
-      act.t0 = now;
-      if (act.loud && soundOn()) { hushAct(); const ac = audioContext(); if (ac) act.stop = playAct(ac, [ac.destination], figure); }
-      act.loud = false;
-    }
+    else if (seen > 0.6 && (!act.t0 || now - act.t0 > (a.dur + 4) * 1000)) act.t0 = now;
     const t = act.t0 ? (now - act.t0) / 1000 : -1;
     return t < a.dur ? t : -1;
   }
-  function hushAct() { if (act.stop) { act.stop(); act.stop = null; } act.loud = false; }
   function setFigure(id) {
     figure = figureOf(id).id;
     figInputs.forEach((i) => { i.checked = i.value === figure; });
@@ -826,9 +821,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
   function pickFigure(id) {
     if (rec || busy) return;
-    hushAct();
     setFigure(id);
-    if (gl && figureOf(figure).src) { face = { p: ram, t: performance.now() + 5000 }; act.loud = true; }      // сразу показываем, что выбрали
+    if (gl && figureOf(figure).src) face = { p: ram, t: performance.now() + 5000 };      // сразу показываем, что выбрали
     pickCard();
     if (store && savedId) store.patch(savedId, { figure }).catch(() => {});
   }
@@ -1015,7 +1009,6 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   async function openFilm() {
     if (!gl || rec || busy || level !== 3 || film.open) return;
     const job = ++filmJob;
-    hushAct();
     film.showModal();
     hush(true);
     filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
@@ -1313,7 +1306,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     busy = false;
     nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
     clearMedia();
-    hushVoice(); hushAct(); voiceField.reset(); voice = null; talking = false;
+    hushVoice(); voiceField.reset(); voice = null; talking = false;
     if (gl) {
       [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
       gsap.killTweensOf([dust, glass, op, shell.material.uniforms.uFlash, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);

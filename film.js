@@ -2,17 +2,17 @@
 //   чёрный экран → залпы салюта по углам, в их свете проступает фон, посередине «ИМЯ, это для тебя!» → надпись тает,
 //   издалека врывается предмет, тормозит → заряд салюта зажигает его, пошёл снег → поворот к словам, мигнул, камера
 //   внутрь, слова во весь экран → поворот к фигурке, мигнул, наезд → поворот к фото/видео: волна света снизу вверх,
-//   раскол пополам, туман цвета дизайна, фото 6 с или видео до конца во весь экран, обратно, стекло срослось →
+//   раскол пополам, туман цвета дизайна, фото 4 с или видео до конца во весь экран, обратно, стекло срослось →
 //   мигнул, влетел в камеру → на тёмном «С наилучшими пожеланиями».
 // Текст поверх сцены никогда не ложится: только в начале и в конце, на темноте.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend } from "./crystal.js";
-import { ACTS, playAct } from "./acts.js";
+import { ACTS } from "./acts.js";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const smooth = (x) => { const t = clamp(x); return t * t * (3 - 2 * t); };
 const seg = (t, a, d) => clamp((t - a) / d);
-const PHOTO = 6;                                    // с: сколько висит фото
+const PHOTO = 4;                                    // с: сколько висит фото
 // залпы: место на экране (доли от середины, y вверх), момент разрыва, размах; dx — откуда взлетел заряд
 const SALVO = [{ x: -1.30, y: 0.50, t: 1.05, r: 0.62, dx: 0.16 }, { x: 1.28, y: 0.54, t: 1.55, r: 0.70, dx: -0.2 }, { x: -1.34, y: -0.48, t: 2.1, r: 0.56, dx: 0.1 }, { x: 1.32, y: -0.50, t: 2.6, r: 0.60, dx: -0.12 }];
 const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, FACE = 7.3;
@@ -299,12 +299,7 @@ export function playMusic(ac, outs, P, quiet) {
   const L = P.len;
   const bus = ac.createGain(), t0 = ac.currentTime + 0.05, src = [];
   bus.gain.value = quiet ? 0.26 : 0.75;
-  if (P.act) {                                        // музыка уступает звуку фигурки
-    const v = bus.gain.value, a = t0 + P.actAt, d = ACTS[P.act].dur;
-    bus.gain.setValueAtTime(v, a - 0.6); bus.gain.linearRampToValueAtTime(v * 0.35, a); bus.gain.setValueAtTime(v * 0.35, a + d - 0.3); bus.gain.linearRampToValueAtTime(v, a + d + 0.6);
-  }
   bus.gain.setValueAtTime(quiet ? 0.26 : 0.75, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
-  const quietAct = P.act ? playAct(ac, outs, P.act, 0.05 + P.actAt) : null;
   // лёгкое эхо, как в большой комнате
   const echo = ac.createDelay(1), back = ac.createGain(), wet = ac.createGain();
   echo.delayTime.value = 0.31; back.gain.value = 0.38; wet.gain.value = 0.32;
@@ -332,5 +327,5 @@ export function playMusic(ac, outs, P, quiet) {
     if (k % 6 === 0) bell(tops[Math.floor(k / 6) % 8], at, 0.060, 2.2);
   }
   [76, 80, 83, 88, 92].forEach((m, i) => bell(m, P.sign + 0.1 + i * 0.09, 0.10 - i * 0.01, 2.4));                              // финал
-  return () => { if (quietAct) quietAct(); src.forEach((o) => { try { o.stop(); } catch (e) { /* уже */ } }); bus.disconnect(); wet.disconnect(); };
+  return () => { src.forEach((o) => { try { o.stop(); } catch (e) { /* уже */ } }); bus.disconnect(); wet.disconnect(); };
 }

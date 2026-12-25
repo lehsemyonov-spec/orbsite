@@ -1,4 +1,4 @@
-// Движения фигурок внутри сферы: колокол качается и звенит, ракета взлетает и возвращается, кот просыпается и жмурится.
+// Движения фигурок внутри сферы: колокол качается, ракета взлетает и возвращается, кот просыпается и жмурится.
 // Играют в ролике, когда камера у фигурки, и в окне, когда она повернулась к зрителю. Только если нет записанного голоса.
 //   n — номер в шейдере, dur — сколько длится (с), src — слои рисунка столбиком 768×2304 (tools/build-figures.cjs);
 //   у кота слоёв нет: рисунок цельный, глаза закрываются и открываются поверх него.
@@ -77,41 +77,3 @@ export const ACT_GLSL = `
   }
   vec3 act(vec2 p, float t) { return uAct < 1.5 ? bell(p, t) : uAct < 2.5 ? rocket(p, t) : cat(p, t); }
 `;
-
-// Звук движения; at — через сколько секунд. Всё синтезируется. Возвращает остановку.
-export function playAct(ac, outs, id, at = 0) {
-  const t0 = ac.currentTime + at, bus = ac.createGain(), src = [];
-  outs.forEach((o) => bus.connect(o));
-  const tone = (f, t, vol, len, type = "sine", to) => {
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, t0 + t); if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + t + len);
-    g.gain.setValueAtTime(0.0001, t0 + t); g.gain.exponentialRampToValueAtTime(vol, t0 + t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t0 + t + len);
-    o.connect(g); g.connect(bus); o.start(t0 + t); o.stop(t0 + t + len + 0.05); src.push(o);
-  };
-  const hiss = (type, q, pts, vols) => {              // шум: pts — [время, частота фильтра], vols — [время, громкость]
-    const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0), n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    n.buffer = b; n.loop = true; f.type = type; f.Q.value = q;
-    pts.forEach(([t, v], i) => (i ? f.frequency.exponentialRampToValueAtTime(v, t0 + t) : f.frequency.setValueAtTime(v, t0 + t)));
-    vols.forEach(([t, v], i) => (i ? g.gain.linearRampToValueAtTime(v, t0 + t) : g.gain.setValueAtTime(v, t0 + t)));
-    n.connect(f); f.connect(g); g.connect(bus); n.start(t0 + vols[0][0]); n.stop(t0 + vols[vols.length - 1][0] + 0.05); src.push(n);
-    return g;
-  };
-  if (id === "bell") {
-    for (let k = 0; k < 7; k++) {
-      const t = (k + 0.5) / (2 * SWING), v = 0.20 * Math.exp(-t * 0.5), f = k % 2 ? 784 : 880;      // два края — две чуть разные ноты
-      [[0.5, 0.35, 2.2], [1, 1, 1.8], [1.19, 0.45, 1.4], [1.56, 0.3, 1.1], [2, 0.5, 0.9], [2.74, 0.25, 0.6], [4.1, 0.12, 0.3]].forEach(([m, a, l]) => tone(f * m, t, v * a, l));
-    }
-  } else if (id === "rocket") {
-    hiss("lowpass", 0.8, [[0, 180], [0.8, 500], [1.7, 2600], [2.1, 900]], [[0, 0], [0.5, 0.30], [1.4, 0.55], [2.1, 0]]);
-    hiss("lowpass", 0.8, [[2.2, 1800], [3.4, 220]], [[2.2, 0], [2.5, 0.32], [3.5, 0]]);
-    [1319, 1568, 2093].forEach((f, i) => tone(f, 3.35 + i * 0.08, 0.05, 0.9));
-  } else if (id === "cat") {
-    tone(520, 0.42, 0.05, 0.22, "triangle", 880);      // «мр?» — проснулся
-    tone(620, 1.02, 0.03, 0.18, "triangle", 760);
-    const g = hiss("lowpass", 1.2, [[2.5, 260], [3.3, 340], [4.2, 240]], [[2.5, 0], [2.8, 0.55], [3.9, 0.5], [4.3, 0]]), lfo = ac.createOscillator(), dep = ac.createGain(), am = ac.createGain();
-    lfo.type = "sawtooth"; lfo.frequency.value = 25; dep.gain.value = 0.5; am.gain.value = 0.5;                    // мурчание: 25 толчков в секунду
-    g.disconnect(); g.connect(am); lfo.connect(dep); dep.connect(am.gain); am.connect(bus); lfo.start(t0 + 2.4); lfo.stop(t0 + 4.4); src.push(lfo);
-  }
-  return () => { src.forEach((s) => { try { s.stop(); } catch (e) { /* уже */ } }); bus.disconnect(); };
-}

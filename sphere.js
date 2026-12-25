@@ -14,6 +14,7 @@ import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall } from "./walls.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { ACTS } from "./acts.js";
+import { isFresh, revNow, revReady } from "./version.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice } from "./voice.js";
 import { createNight } from "./night.js";
@@ -909,7 +910,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     return making;
   }
   const keepCard = (blob, ext, kind, key, look) => {
-    card = { blob, name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: blob.type, bg: kind, ...look };
+    card = { blob, name: `Сфера для ${fileSafe(nameIn.value.trim()) || "тебя"}.${ext}`, type: blob.type, bg: kind, rev: revNow(), ...look };
     cards[key] = card;
     if (store && savedId) store.patch(savedId, { card }).catch(() => {});     // «скачать открытку снова» — без новой записи
     return card;
@@ -1398,10 +1399,13 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     setFigure(data.figure);
     setColor(data.color, true);
     if (data.bg) setCardBg(data.bg);
-    if (data.card) {
-      const kind = data.card.bg || "space";     // до выбора фона открытки писались на фоне космоса
+    await revReady;
+    if (!running || mode !== "view" || savedId !== data.id) return;
+    if (data.card && !data.bg) setCardBg(data.card.bg || "space");     // до выбора фона открытки писались на фоне космоса
+    if (isFresh(data.card)) {                       // запись прежней версии ролика не берём — соберётся новая
+      const kind = data.card.bg || "space";
       cards[`${kind} ${colorOf(data.card.color)} ${shapeOf(data.card.form)} ${figureOf(data.card.figure).id}`] = data.card;
-      setCardBg(kind);
+      pickCard();
     }
     if (data.mediaBlob) {
       try { media = data.mediaKind === "video" ? await loadVideo(data.mediaBlob) : await loadImage(data.mediaBlob); }

@@ -4,6 +4,7 @@
 // «Подарить ссылкой» — без видео: всё нужное лежит в самой ссылке (link.js), получатель разбивает лёд (reveal.js).
 import { saveFile } from "./save.js";
 import { pack } from "./link.js";
+import { isFresh } from "./version.js";
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -66,7 +67,7 @@ export function createGift({ reduced, prepare, onCancel, onNew, onLook }) {
 
   // открытка годится, если сферу после записи не изменили
   const look = (d) => [d.color || "amber", d.form || "sphere", d.figure || "ram"].join();
-  const ready = (d) => (d && d.card && look(d.card) === look(d) ? d.card : null);
+  const ready = (d) => (d && isFresh(d.card) && look(d.card) === look(d) ? d.card : null);
   const showErr = (t) => { err.textContent = t || ""; err.hidden = !t; };
   const say = (t) => { note.textContent = t; clearTimeout(noteT); };
   const letter = () => ({ to: to.value.trim(), subject: subject.value.trim() || SUBJECT, text: text.value.trim() });

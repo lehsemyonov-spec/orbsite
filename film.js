@@ -254,7 +254,8 @@ export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 
   front.add(head, sign, fw, sn, sl, mi, sc);
   front.visible = world.visible = false;
   ["a", "b", "c"].forEach((k, i) => mi.material.uniforms[k].value.set(colors[i])); sc.material.uniforms.a.value.set(colors[1]);
-  let tex = null, playing = false, ready = false, vc = null;
+  let tex = null, playing = false, ready = false, vc = null, held = false;
+  const S0 = fw.material.uniforms.S.value, S1 = sn.material.uniforms.S.value.y;
   if (media) {
     if (media.kind === "image") {
       const b = media.bitmap, k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement("canvas");
@@ -304,9 +305,14 @@ export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 
       if (media && media.kind === "video" && !vc && d.videoReady && !ready) { ready = true; media.el.pause(); media.el.currentTime = 0; }      // к расколу видео уже стоит на первом кадре
       if (media && media.kind === "video" && !vc && d.videoOn !== playing) {       // видео идёт с начала и до конца, один раз
         playing = d.videoOn; const v = media.el;
-        if (playing) { v.loop = false; if (v.currentTime > 0.05) v.currentTime = 0; const p = v.play(); if (p && p.catch) p.catch(() => {}); } else { ready = false; v.loop = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+        if (playing) { v.loop = false; const at = Math.max(0, t - plan.media.open); if (at > 0 ? Math.abs(v.currentTime - at) > 0.12 : v.currentTime > 0.05) v.currentTime = Math.min(at, Math.max(0, v.duration - 0.05)); if (held) v.pause(); else { const p = v.play(); if (p && p.catch) p.catch(() => {}); } } else { ready = false; v.loop = true; const p = v.play(); if (p && p.catch) p.catch(() => {}); }
       }
     },
+    // пауза и перемотка: видео человека идёт вместе с роликом
+    hold(on) { held = on; if (!media || media.kind !== "video" || vc || !playing) return; if (on) media.el.pause(); else { const p = media.el.play(); if (p && p.catch) p.catch(() => {}); } },
+    jump() { playing = null; ready = false; },
+    // слабая видеокарта: холст меньше, а искры и снег — того же вида
+    scale(k) { fw.material.uniforms.S.value = S0 * k; sn.material.uniforms.S.value.y = S1 * k; },
     dispose() {
       if (media && media.kind === "video" && !vc) { media.el.loop = true; const p = media.el.play(); if (p && p.catch) p.catch(() => {}); }
       for (const o of [head, sign, fw, sn, sl, mi, sc]) { o.geometry.dispose(); const m = o.material.uniforms.map; if (m && m.value) m.value.dispose(); o.material.dispose(); }

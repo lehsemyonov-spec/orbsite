@@ -17,7 +17,7 @@ const MAX_FILE = 40 * 1024 * 1024, MAX_SHELF = 300 * 1024 * 1024, MAX_SPHERES = 
 const DAYS = 180, TRIES = 8, PAUSE = 10 * 60e3;
 const KINDS = { media: /^(image|video)\/[\w.+-]{1,40}$/, voice: /^(audio|video)\/[\w.+-]{1,40}(;\s*codecs=[\w.,"]{1,40})?$/, music: /^(audio|video)\/[\w.+-]{1,40}$/ };
 const folder = (kind, f) => (f.v ? `${kind}-${f.v}` : kind);
-const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20 };
+const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20, got: 1 };
 const ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";          // без похожих знаков: код переписывают от руки
 
 const hashPass = promisify(scrypt);
@@ -113,7 +113,9 @@ async function route(db, req, method, [what, a, b, c]) {
     const g = await read(`gift/${a}`);
     if (!g) throw new Stop(404, "gift");
     if (b) return sendPart(Object.hasOwn(g.files, b) ? g.files[b] : null, g.nick, g.id, b, c || "");
-    return json({ ...g.data, from: g.from, letter: g.letter, files: g.files });
+    // даритель открыл свою же ссылку: на полку «Мне подарили» её ставить не нужно
+    const me = key && await read(`session/${sha(key[1])}`);
+    return json({ ...g.data, from: g.from, letter: g.letter, files: g.files, own: !!me && me.nick === g.nick });
   }
 
   // ---------- дальше только вошедшим ----------

@@ -99,10 +99,14 @@ export function makeLamps(canvas, reduced) {
   };
 }
 
+// подарок ли это: got — пометка, from и letter есть только у подарков (до пометки они сохранялись без неё)
+export const isGot = (v) => !!(v.got || v.from || v.letter);
+
 export function createShelf({ reduced, onOpen, onNew, onBackup }) {
   const root = $("#shelf"), canvas = $("#shelfGl"), spots = $("#shelfSpots"), note = $("#shelfNote");
   const pager = $("#shelfPager"), prev = $("#shelfPrev"), next = $("#shelfNext"), pageEl = $("#shelfPage");
-  let list = [], page = 0, places = [], shown = false, gl = null, raf = 0, last = 0, busy = false;
+  const tabs = [$("#shelfMine"), $("#shelfGot")];
+  let all = [], tab = "mine", list = [], page = 0, places = [], shown = false, gl = null, raf = 0, last = 0, busy = false;
 
   // ---------- места на экране (картинка — object-fit: cover по центру) ----------
   function layout() {
@@ -133,7 +137,11 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     page = Math.max(0, Math.min(page, pages - 1));
     const part = list.slice(page * PER, page * PER + PER);
     root.classList.toggle("is-empty", !list.length);
-    note.textContent = list.length
+    const got = tab === "got", gifts = all.filter(isGot).length;
+    tabs.forEach((t, i) => { const on = (i === 1) === got; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; });
+    tabs[1].textContent = gifts ? `Мне подарили · ${gifts}` : "Мне подарили";
+    if (got) note.textContent = list.length ? "Нажми на сферу, чтобы открыть подарок ещё раз" : "Здесь появятся сферы, которые тебе подарят по ссылке";
+    else note.textContent = list.length
       ? `${list.length} ${plural(list.length, "сфера", "сферы", "сфер")}. Нажми на мерцающую, чтобы открыть`
       : "Здесь пока темно. Собери первую сферу, и она загорится";
     spots.replaceChildren(...part.map((d, i) => {
@@ -173,14 +181,23 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     onOpen(d);
   }
   function turn(d) { page += d; fill(); }
+  function pick(t) { if (busy || t === tab) return; tab = t; page = 0; sort(); fill(); }
+  function sort() { list = all.filter((v) => isGot(v) === (tab === "got")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }      // новые — первыми
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => pick(i ? "got" : "mine"));
+    t.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); pick(i ? "mine" : "got"); tabs[1 - i].focus(); } });
+  });
   prev.addEventListener("click", () => turn(-1));
   next.addEventListener("click", () => turn(1));
   $("#shelfNew").addEventListener("click", () => { if (!busy && shown) onNew(); });
   $("#shelfBackup").addEventListener("click", () => { if (!busy && shown) onBackup(); });
   window.addEventListener("resize", () => { if (shown) layout(); });
 
-  function show(items) {
-    list = items.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));      // новые — первыми
+  // want — какая полка: "mine" | "got"; не сказано — та же, что была, а если своих сфер нет, то с подарками
+  function show(items, want) {
+    all = items.slice();
+    tab = want || (!all.some((v) => !isGot(v)) && all.length ? "got" : tab);
+    sort();
     gsap.killTweensOf(root);
     busy = false; shown = true;
     root.hidden = false;
@@ -202,5 +219,5 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
   }
   // плавно убрать (под ним уже другой экран)
   function fade() { if (!shown) return; busy = true; gsap.to(root, { autoAlpha: 0, duration: 0.5, onComplete: hide }); }
-  return { show, hide, fade };
+  return { show, hide, fade, get tab() { return tab; } };
 }

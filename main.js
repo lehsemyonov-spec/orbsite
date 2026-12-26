@@ -751,6 +751,7 @@
     let on = true;
     try { on = localStorage.getItem(SOUND_KEY) !== "off"; } catch (e) { /* хранилище недоступно */ }
     let ac = null, master = null, noiseBuf = null;
+    let late = null;
     const glassBuf = {}, glassBytes = {};      // crack, smash: { buf, from } — from: где в файле начинается удар
     const gains = new Map();      // <video> → GainNode (MediaElementSource — один раз на элемент)
     const fallback = new Set();   // видео без Web Audio: громкость через el.volume / el.muted
@@ -759,7 +760,7 @@
       if (!ac) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
-        ac = new AC();
+        try { ac = new AC({ latencyHint: "balanced" }); } catch (e) { ac = new AC(); }      // запас звука чуть больше обычного: на слабом устройстве не трещит
         master = ac.createGain();
         master.gain.value = on ? 1 : 0;
         master.connect(ac.destination);
@@ -794,7 +795,7 @@
       if (g) { el.muted = false; ramp(g.gain, to, dur); return; }
       fallback.add(el);
       el.muted = !on;
-      gsap.to(el, { volume: to, duration: dur, overwrite: true });
+      gsap.to(el, { volume: to, duration: dur, overwrite: "auto" });
     }
     function getNoiseBuf() {
       if (!noiseBuf) {
@@ -834,12 +835,13 @@
         for (const x of d) top = Math.max(top, Math.abs(x));
         while (i < d.length && Math.abs(d[i]) < top * 0.1) i++;
         glassBuf[k] = { buf, from: Math.max(0, i / buf.sampleRate - 0.002) };      // тишину в начале файла пропускаем: удар точно в кадр
+        if (late && late.kind === k && ac.currentTime - late.t < 0.7) { const l = late; late = null; glass(k, 0, l.vol); }
       }, () => {});
     }
     // kind — crack (пошли трещины) или smash (стекло разлетелось); at — через сколько секунд. Возвращает остановку.
     function glass(kind, at = 0, vol = 0.9) {
       const g = ac && glassBuf[kind];
-      if (!g) return () => {};
+      if (!g) { if (ac) late = { kind, vol, t: ac.currentTime }; return () => {}; }      // первый удар по льду: звук ещё открывается — сыграет сразу, как будет готов
       const b = ac.createBufferSource(), v = ac.createGain();
       b.buffer = g.buf; v.gain.value = vol;
       b.connect(v); v.connect(master);
@@ -1082,7 +1084,8 @@
     stage.style.visibility = "hidden";
     try {
       const far = /^#gift-s([\w-]{22})$/.exec(location.hash);      // s — подарок лежит на сервере, иначе весь он в самой ссылке
-      scenes.create.openReveal(far ? await (await import("./cloud.js")).openGift(far[1]) : await (await import("./link.js")).unpack(location.hash), false);
+      const d = far ? await (await import("./cloud.js")).openGift(far[1]) : await (await import("./link.js")).unpack(location.hash);
+      scenes.create.openReveal({ ...d, link: location.hash }, false);
     } catch (e) {
       const net = e.code === "offline";
       if (!net) forgetLink();
@@ -1273,6 +1276,7 @@
     let ufoV = null, cityV = null, run = 0, tl = null, tvSound = null, broke = -1, cityLive = false, glass = null, prepared = false;   // glass — разбитый экран и телевизор (shatter.js)
     let flyV = null, debrisV = null, phase = "city";
     let builderMod = null, builder = null;      // конструктор сферы (sphere.js, Three.js) — грузится во время полёта
+    const PAN_FROM = 1.0, PAN_TO = 2.6;      // с: когда камера на телефоне поворачивается к НЛО
     const WHITE_FROM = 6.0;   // с: с этого момента кадр ролика ровный белый до конца (0,7 с)
     function preload() {
       if (ufoV) return;
@@ -1325,7 +1329,11 @@
     // и звук для открытки — она играет невидимо и беззвучно.
     // «Мои сферы»: стеллаж; под ним уже ничего не играет
     let shelfMod = null, shelf = null, origin = null;            // origin — экран, куда вернёт «Назад» из конструктора
-    function openShelf() {
+    // tab — "mine" | "got"; back — куда вернёт «Назад», если не на главный экран
+    let shelfBack = null;
+    function openShelf(tab, back) {
+      if (typeof tab !== "string") tab = undefined;
+      shelfBack = back || null;
       const my = ++run;
       phase = "shelf";
       origin = openShelf;
@@ -1333,7 +1341,7 @@
       Promise.all([shelfMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "shelf") return;
         if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere, onBackup: openBackup });
-        shelf.show(list);
+        shelf.show(list, tab);
         cloudSoon();
         gsap.delayedCall(0.55, () => {                       // стеллаж закрыл экран — убираем то, что было под ним
           if (run !== my || phase !== "shelf") return;
@@ -1373,7 +1381,7 @@
       const shown = Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "gift") return;
         if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, onNew: newSphere, onLook: (d) => openReveal(d, true), share: () => (account.cloud ? shareGift : null), server: SERVER });
-        gift.show(list, pick);
+        gift.show(list.filter((v) => !(v.got || v.from || v.letter)), pick);      // дарим то, что собрали сами
         gsap.delayedCall(0.55, () => {
           if (run !== my || phase !== "gift") return;
           if (builder) builder.reset();
@@ -1387,44 +1395,96 @@
     // ссылка на подарок с фото, видео и голосом: они приедут с сервера
     async function shareGift(d, from, letter, onProgress) { await loadCloud(); return cloud.gift(d.id, from, letter, onProgress); }
     let revealMod = null, reveal = null, gifted = null;
+    function ensureReveal(r) { if (!reveal) reveal = r.createReveal({ reduced: reduceMQ.matches, onHit: iceHit, onKept: keepGift, onShelf: () => { const id = gifted.kept; forgetLink(); reveal.hide(); openShelf("got", id && (() => openKept(id))); }, onDelete: dropGift, onAnswer: answerGift, onClose: closePreview }); }
     function openReveal(data, preview) {
       const my = ++run;
       phase = "reveal";
       gifted = { ...data, preview };
+      sound.preloadGlass();
       if (!revealMod) revealMod = import("./reveal.js").catch((e) => { revealMod = null; throw e; });
       preloadNext();
       Promise.all([loadBuilder(), revealMod]).then(async ([m, r]) => {
         if (run !== my) return;
         const b = ensureBuilder(m);
-        if (!reveal) reveal = r.createReveal({ reduced: reduceMQ.matches, onHit: iceHit, onKeep: keepGift, onAnswer: answerGift, onClose: closePreview });
+        ensureReveal(r);
         await b.showSaved(preview ? data : { ...data, mediaBlob: null }, reveal.struck);
         if (run !== my) return;
         if (preview && gift) gift.fade();
-        reveal.show(b, data, preview, data.files && data.files.then((f) => { if (run !== my) return; Object.assign(gifted, f); return b.attach(f); }));
+        reveal.show(b, data, preview ? "preview" : "new", data.files && data.files.then((f) => { if (run !== my) return; Object.assign(gifted, f); return b.attach(f); }));
         setState("scene-ready");
       }).catch(() => { if (run === my) { if (preview) closePreview(); else { setState("scene-ready"); goHome(); } } });
     }
     function iceHit(n, last) {
       sound.unlock();
-      sound.glass(last ? "smash" : "crack", 0, last ? 0.9 : 0.6);
+      sound.glass("crack", 0, last ? 0.9 : 0.8);
+      if (last) sound.glass("smash", 0.05, 1);
       if (n === 1) { debrisV.currentTime = 0; tryPlay(debrisV); sound.mediaVolume(debrisV, 0.35, 1.5); }      // тихий эмбиент
       if (last) sound.mediaVolume(debrisV, 1, 1.5);
     }
+    // Подарок сам встаёт на полку «Мне подарили». Номер сферы — из ссылки: та же ссылка во второй раз копию не создаст.
+    // Возвращает true, если это подарок самого вошедшего: себе на полку его не ставим
     async function keepGift() {
-      if (gifted.files) await gifted.files;                  // фото и голос могли ещё не доехать
-      const { name, text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null, musicBlob = null, musicName = "", musicV = "" } = gifted, createdAt = Date.now();
-      await sphereStore.put({ id: createdAt.toString(36) + Math.random().toString(36).slice(2, 7), createdAt, name, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, musicBlob, musicName, musicV, card: null });
+      const g = gifted;
+      if (g.own) return true;
+      if (g.files) Object.assign(g, await g.files);          // фото и голос могли ещё не доехать
+      let id = "g" + (await linkPrint(g.link));
+      const list = await sphereStore.list();
+      if (!list.some((v) => v.id === id)) {
+        if (await sphereStore.has(id)) id += Date.now().toString(36).slice(-5);      // открыта под другим ником в этом же браузере
+        const { name, text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null, musicBlob = null, musicName = "", musicV = "" } = g;
+        await sphereStore.put({ id, createdAt: Date.now(), got: "1", name, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, musicBlob, musicName, musicV, card: null });
+      }
+      g.kept = id;
       updateMineLinks();
-      forgetLink();
-      reveal.hide();
-      openShelf();
+      return false;
     }
-    // ответный подарок — со всеми сценами, как в первый раз
+    async function linkPrint(link) {
+      try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(link)))].slice(0, 10).map((x) => x.toString(16).padStart(2, "0")).join(""); }
+      catch (e) { let h = 5381; for (const c of link) h = (Math.imul(h, 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(16).padStart(8, "0") + link.length.toString(16); }
+    }
+    // подарок, который уже на полке: без льда, с запиской и кнопками. back — "shelf" | "home"
+    function openGot(data, back) {
+      const my = ++run;
+      phase = "reveal";
+      gifted = { ...data, kept: data.id, back };
+      preloadNext();
+      stopVideos();
+      debrisV.currentTime = 0;
+      tryPlay(debrisV);
+      sound.mediaVolume(debrisV, 0);
+      if (!revealMod) revealMod = import("./reveal.js").catch((e) => { revealMod = null; throw e; });
+      return Promise.all([loadBuilder(), revealMod, data.far ? loadCloud().then(() => cloud.fill(data)).catch(() => data) : data]).then(async ([m, r, full]) => {
+        if (run !== my) return;
+        const b = ensureBuilder(m);
+        ensureReveal(r);
+        await b.showSaved(full, reveal.struck, true);
+        if (run !== my) return;
+        reveal.show(b, full, "kept");
+        setState("scene-ready");
+      }).catch(() => { if (run === my) openShelf("got"); });
+    }
+    const openKept = (id) => sphereStore.list().catch(() => []).then((l) => { const d = l.find((v) => v.id === id); if (d) openGot(d, "home"); else goHome(); });
+    async function dropGift() {
+      await sphereStore.del(gifted.kept).catch(() => {});
+      updateMineLinks();
+      reveal.hide();
+      openShelf("got");
+    }
+    // «Собрать сферу в ответ»: сначала предлагаем войти, потом сразу конструктор, без НЛО и полёта
     function answerGift() {
-      forgetLink();
-      reset();
-      setState("scene");
-      start();
+      const go = () => {
+        forgetLink();
+        reveal.hide();
+        origin = "home";
+        intoBuilder(0.6);
+        setState("scene-ready");
+      };
+      if (account.nick && (account.cloud || !SERVER)) return go();
+      openLogin(true);
+      $("#loginT").textContent = "Почти готово";
+      $("#loginText").textContent = "Войди, и твои сферы вместе с этим подарком сохранятся на полке. Можно и без входа: тогда они останутся только в этом браузере.";
+      $("#loginClose").textContent = "Без входа";
+      loginNext = go;
     }
     function closePreview() { if (reveal) reveal.hide(); openGift(null, giftFrom).then(() => { if (phase === "gift") gift.openLink(); }); }
     function newSphere() {
@@ -1452,6 +1512,7 @@
       startBuilder(my);
     }
     function openSaved(data) {
+      if (shelfMod && (data.got || data.from || data.letter)) return openGot(data, "shelf");
       preloadNext();
       const my = ++run;
       phase = "mine";
@@ -1534,6 +1595,7 @@
     // «← Назад»: на шаг назад — шаг конструктора, с первого шага к городу, с города — в меню
     function back() {
       if (state !== "scene-ready") return false;
+      if (phase === "shelf" && shelfBack) { const f = shelfBack; shelfBack = null; if (shelf) shelf.fade(); f(); return true; }
       if (phase === "shelf") { if (sceneOpener) return false; goHome(); return true; }     // откуда пришли: меню или главный экран
       if (phase === "gift") {
         if (gift && gift.closeLink()) return true;           // ссылка → записка → откуда пришли
@@ -1542,7 +1604,7 @@
         return true;
       }
       if (phase === "mine") { openShelf(); return true; }
-      if (phase === "reveal") { if (gifted.preview) closePreview(); else goHome(); return true; }
+      if (phase === "reveal") { if (gifted.preview) closePreview(); else if (gifted.back === "shelf") { reveal.hide(); openShelf("got"); } else goHome(); return true; }
       if (phase === "debris") {
         if (builder && builder.step > 1) { builder.back(); return true; }
         if (origin === "menu") return false;
@@ -1592,9 +1654,34 @@
       // НЛО проявляется поверх финального экрана: тот же кадр и то же кадрирование, меню в это время гаснет
       tl = gsap.timeline().to(ufoV, { opacity: 1, duration: 0.35, ease: "power1.inOut" }, 0.12);
       // узкий экран: в кадре только окно — к прилёту НЛО камера плавно панорамирует на него
-      const pan = panTarget(ufoV);
-      if (pan) tl.to(ufoV, { objectPosition: pan, duration: 1.9, ease: "power2.inOut" }, 1.0);
+      framePan(my);
     }
+    // Поворот камеры идёт по времени самого ролика и двигает готовый слой (transform), поэтому плавен и тогда, когда
+    // телефон занят: раньше он шёл по своим часам, отставал, и к выстрелу камера прыгала.
+    let ufoPan = null, ufoMove = null;      // ufoPan — куда смотрит камера в конце; ufoMove — сама анимация
+    function framePan(my) {
+      if (ufoMove) { ufoMove.cancel(); ufoMove = null; }
+      ufoPan = null;
+      ["width", "left", "right", "maxWidth"].forEach((k) => { ufoV.style[k] = ""; });
+      const pan = panTarget(ufoV);
+      if (!pan) return;
+      const box = ufoV.getBoundingClientRect(), vw = ufoV.videoWidth || 1344, vh = ufoV.videoHeight || 768, k = Math.max(box.width / vw, box.height / vh), extra = vw * k - box.width;
+      const from = focusOf(ufoV), to = [parseFloat(pan) / 100, from[1]], shift = (f) => `translate3d(${(-extra * f).toFixed(1)}px, 0, 0)`;
+      Object.assign(ufoV.style, { width: `${vw * k}px`, maxWidth: "none", right: "auto", objectPosition: `50% ${from[1] * 100}%` });
+      ufoMove = ufoV.animate([{ transform: shift(from[0]) }, { transform: shift(to[0]) }], { duration: 1500, easing: "cubic-bezier(.45, .05, .3, 1)", fill: "both" });
+      ufoMove.pause();
+      ufoPan = to;
+      // свет НЛО появляется на 1,2-й секунде ролика, вблизи оно к 3-й: к этому времени камера уже на нём
+      const wait = () => {
+        if (run !== my || !ufoMove) return;
+        const t = ufoV.currentTime;
+        if (t < PAN_FROM && !ufoV.ended) return requestAnimationFrame(wait);
+        ufoMove.playbackRate = Math.min(4, Math.max(1, 1500 / Math.max(300, (PAN_TO - t) * 1000)));
+        ufoMove.play();
+      };
+      wait();
+    }
+    const ufoFocus = () => ufoPan || focusOf(ufoV);
     // фокус, при котором НЛО (UFO_X) в кадре; null — если он и так виден
     function panTarget(v) {
       const W = window.innerWidth, H = window.innerHeight;
@@ -1610,7 +1697,7 @@
     function onUfoTime() {
       if (prepared || broke === run || state !== "scene" || activeScene !== "create" || ufoV.currentTime < WHITE_FROM + 0.05) return;
       if (!glass) return;
-      glass.prepare(ufoV, focusOf(ufoV), shotPoint(ufoV));
+      glass.prepare(ufoV, ufoFocus(), shotPoint(ufoV));
       prepared = true;
       const my = run, wait = () => {                        // ролик ещё белый, а стекло уже трескается
         if (run !== my || !prepared) return;
@@ -1622,7 +1709,7 @@
     function shotPoint(v) {
       const W = fx.clientWidth || window.innerWidth, H = fx.clientHeight || window.innerHeight;
       const vw = v.videoWidth || 1344, vh = v.videoHeight || 768, k = Math.max(W / vw, H / vh);
-      const [px, py] = focusOf(v);
+      const [px, py] = v === ufoV ? ufoFocus() : focusOf(v);
       const x = (W - vw * k) * px + GUN.x * vw * k, y = (H - vh * k) * py + GUN.y * vh * k;
       // у самого края трещинам некуда расходиться — держим точку в средней части экрана
       return { x: Math.min(W * 0.82, Math.max(W * 0.18, x)), y: Math.min(H * 0.8, Math.max(H * 0.2, y)) };
@@ -1646,7 +1733,7 @@
         tl = gsap.timeline().set(cityV, { opacity: 1 }).to(ufoV, { opacity: 0, duration: 1.1, ease: "power1.inOut" }).add(ready);
         return;
       }
-      if (!prepared) glass.prepare(ufoV, focusOf(ufoV), shotPoint(ufoV));
+      if (!prepared) glass.prepare(ufoV, ufoFocus(), shotPoint(ufoV));
       prepared = false;
       const hits = glass.start(cityV, focusOf(cityV), NOISE_HOLD, NOISE_FADE);
       // звук — по тем же часам, что и картинка: трещины, разлёт (BURST в shatter.js), шум; тишина чуть раньше, чем город проявится целиком
@@ -1779,12 +1866,15 @@
   $("#sceneHome").addEventListener("click", () => { const sc = scenes[activeScene]; if (!(sc && sc.holdLeave && sc.holdLeave())) goHome(); });
   // ---------- окно входа ----------
   const login = $("#login"), nickIn = $("#loginNick"), passIn = $("#loginPass"), loginErr = $("#loginErr"), forgot = $("#loginForgot");
+  let loginNext = null;                              // что сделать, когда окно закроется (из подарка — перейти к сборке)
   let renew = false, fresh = false, entering = false, removing = false;
   const loginError = (t) => { loginErr.textContent = t; loginErr.hidden = !t; };
   function showNick() { markCloud(); cloudState(); $("#navLogin").textContent = account.nick ? "@" + account.nick : "Войти"; }
   function openLogin(force) {
     if (state !== "hero" && force !== true) return;
     $("#loginGo").hidden = false;
+    $("#loginClose").textContent = "Закрыть";
+    loginNext = null;
     const on = SERVER ? account.cloud : !!account.nick;
     renew = fresh = false;
     loginCode("");
@@ -1796,7 +1886,7 @@
     $("#loginPassL").textContent = "Пароль";
     $("#loginT").textContent = on ? "@" + account.nick : "Твоя полка";
     $("#loginHint").textContent = SERVER ? "Пароль от 6 знаков. Придумай новый, не от Telegram." : "Вход условный и работает только в этом браузере. Придумай простой пароль, не от Telegram.";
-    $("#loginText").textContent = SERVER ? (on ? "Полка открывается на любом устройстве: войди там под этим же ником." : "Войди, и сферы будут храниться на твоей полке и откроются на любом устройстве.")
+    $("#loginText").textContent = SERVER ? (on ? "Полка открывается на любом устройстве: войди там под этим же ником." : "Войди, и сферы будут храниться на твоей полке и откроются на любом устройстве. Те, что уже есть в этом браузере, перейдут на неё сами.")
       : on ? "Новые сферы сохраняются на этой полке. Если выйти, они никуда не денутся: войди снова под тем же ником."
       : "Введи ник, и сферы будут храниться под ним. Если ник новый, для него появится новая полка.";
     $("#loginFields").hidden = on;
@@ -1894,6 +1984,7 @@
   $("#loginNewCopy").addEventListener("click", async (e) => { try { await navigator.clipboard.writeText($("#loginNewCode").textContent); e.target.textContent = "Скопировано"; } catch (x) { e.target.textContent = "Не вышло, перепиши"; } });
   $("#navLogin").addEventListener("click", openLogin);
   $("#loginClose").addEventListener("click", () => login.close());
+  login.addEventListener("close", () => { const f = loginNext; loginNext = null; if (f) f(); });
   login.addEventListener("click", (e) => { if (e.target === login) login.close(); });      // нажатие мимо окна
   login.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
   forgot.addEventListener("click", () => {

@@ -94,7 +94,14 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   let track = null;               // своя музыка человека; null — играет наша
   const musicField = createMusicField({
     boxes: [$("#bMusic"), $("#mMusic")], context: audioContext,
-    sample: () => { const ac = audioContext(); return playMusic(ac, [ac.destination], { ...cardPlan(), ducks: [] }); },
+    sample: () => {
+      const ac = audioContext(), P = planFilm({ fig: true, act: "ram" });
+      let s = null, off = false;
+      const oc = new OfflineAudioContext(2, 15 * ac.sampleRate, ac.sampleRate);
+      playMusic(oc, [oc.destination], P);
+      oc.startRendering().then((b) => { if (off) return; s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(); }).catch(() => {});
+      return () => { off = true; if (s) { try { s.stop(); } catch (e) { /* уже */ } s.disconnect(); } };
+    },
     onPlay: (on) => { if (on) hushVoice(); hush(on); },
     onChange(t) {
       track = t; cards = {}; pickCard();
@@ -122,18 +129,32 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   // голос появился или пропал: слова на вкладке «Фигурка» и значок звука на выбранной
   function markVoice() { root.classList.toggle("has-voice", !!voice); }
   function hushVoice() { if (music) { music(); music = null; } if (speak) { const s = speak; speak = null; s.stop(); } }
-  // музыка, голос и звук видео по расписанию ролика
-  function startSound(outs, audible) {
-    hushVoice();
-    const ac = audioContext(), P = rec.plan, M = P.media, stops = [];
-    if (voice) {
-      speak = { t0: performance.now() + P.voiceAt * 1000, stop: ac ? playVoice(voice, ac, outs(), null, P.voiceAt) : () => {} };
-    }
-    if (!ac) return;
-    if (audible && M && media.sound) stops.push(playTrack(media.sound, ac, outs(), M.open, M.close));
-    if (audible) stops.push(playMusic(ac, outs(), P, track));
-    music = () => stops.forEach((f) => f());
+  // Звук ролика — музыка, голос и звук видео — сводится заранее в одну дорожку. На лету его играли бы сотни генераторов,
+  // и на слабом устройстве, занятом картинкой, звук трещал. С готовой дорожкой работают и пауза, и перемотка.
+  let mixed = null;               // последняя дорожка: открыли ролик снова — второй раз не сводим
+  async function mixFilm(plan, rate, audible = true, len = plan.len) {
+    const key = [voice, track, media && media.sound, JSON.stringify([plan.len, plan.voiceAt, plan.ducks]), rate, audible, len];
+    if (mixed && mixed.key.every((x, i) => x === key[i])) return mixed.buffer;
+    if (!window.OfflineAudioContext) return null;
+    const oc = new OfflineAudioContext(2, Math.ceil(len * rate), rate), M = plan.media;
+    if (audible) playMusic(oc, [oc.destination], plan, track);
+    if (audible && M && media.sound) playTrack(media.sound, oc, [oc.destination], M.open, M.close);
+    if (voice && plan.voiceAt) playVoice(voice, oc, [oc.destination], null, plan.voiceAt);
+    const buffer = await oc.startRendering();
+    mixed = { key, buffer };
+    return buffer;
   }
+  function filmSound(at) {                          // играть дорожку с места at
+    filmMute();
+    const ac = audioContext();
+    if (!rec || !rec.sound || !ac || at >= rec.sound.duration) return;
+    const s = ac.createBufferSource(), g = ac.createGain();
+    s.buffer = rec.sound; s.connect(g); g.connect(rec.mix || ac.destination);
+    if (at > 0.05) { g.gain.setValueAtTime(0.0001, ac.currentTime); g.gain.linearRampToValueAtTime(1, ac.currentTime + 0.06); }
+    s.start(0, at);
+    rec.src = { s, g };
+  }
+  function filmMute() { if (!rec || !rec.src) return; const { s, g } = rec.src; rec.src = null; try { s.stop(); } catch (e) { /* уже */ } g.disconnect(); }
   const openVideo = async (file) => { const m = await loadVideo(file), ac = audioContext(); m.sound = ac ? await openTrack(m.blob, ac) : null; return m; };
   // расписание ролика: зависит от того, что внутри сферы (film.js)
   const cardPlan = () => planFilm({ tall: CARD === TALL, fig: !!figureOf(figure).src, media: media && media.kind, dur: media && media.kind === "video" ? media.el.duration : 0, chars: textIn.value.trim().length + nameIn.value.trim().length, voice: voice ? voice.dur : 0, act: figure, sound: !!(media && media.sound), asp: media ? (media.kind === "video" ? (media.el.videoWidth || 16) / (media.el.videoHeight || 9) : media.bitmap.width / media.bitmap.height) : 1.78 });
@@ -662,6 +683,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   function frame(now) {
     raf = requestAnimationFrame(frame);
     if (paused || (rec && rec.off)) return;       // при записи по кадрам время ведёт она
+    if (rec && rec.show && rec.hold != null && rec.t0 && !(rec.dirty > 0 && rec.dirty--)) { last = now; return; }      // ролик на паузе: рисуем только после перемотки
     paint(now);
   }
   function paint(now) {
@@ -669,7 +691,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     last = now;
     const t = now / 1000;
     // ролик: чем сейчас распоряжается постановка; warm — насколько сфера зажжена в этом кадре
-    const rt = rec && rec.t0 ? (now - rec.t0) / 1000 : 0, D = rec ? direct(rt, rec.plan, rec.near) : null, warm = D ? D.warm : glass.warm;
+    const rt = !rec || !rec.t0 ? 0 : rec.hold != null ? rec.hold : (now - rec.t0) / 1000, D = rec ? direct(rt, rec.plan, rec.near) : null, warm = D ? D.warm : glass.warm;
     for (const f of frags) placeFrag(f);
     for (const f of crystals) placeFrag(f);
     // огоньки
@@ -741,8 +763,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     body.rotation.y = spin * turn.k;
     // хрусталь, снег и стороны
     const fT = facing(textPlane), fM = facing(mediaPlane), fR = ram.material.uniforms.uMap.value ? facing(ram) : 0;
-    const talk = speak ? loud(voice, (now - speak.t0) / 1000) : 0;      // огонь вспыхивает в такт словам
-    const said = speak ? (now - speak.t0) / 1000 : -1, lull = said < 0 ? 0 : Math.max(0, Math.min(1, said / 0.4, (voice.dur + 0.3 - said) / 0.4));
+    const said = rec ? (rec.t0 && voice && rec.plan.voiceAt ? rt - rec.plan.voiceAt : -1) : speak ? (now - speak.t0) / 1000 : -1, talk = said >= 0 ? loud(voice, said) : 0;      // огонь вспыхивает в такт словам
+    const lull = said < 0 ? 0 : Math.max(0, Math.min(1, said / 0.4, (voice.dur + 0.3 - said) / 0.4));
     const calm = (D ? D.text : 1) * Math.max(fT * smooth(op.text * 1.4), fM * 0.5 * op.side, fR * 0.95 * op.side);
     const su = shell.material.uniforms;
     su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = warm; su.uCalm.value = calm; su.uBoost.value = (D ? D.boost : fl * 1.5) + talk * 0.75;
@@ -785,7 +807,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       const SH = SHAPES[form], cam = rec.camera, film = rec.film, lamp = D.warm * (0.9 + 0.9 * D.boost + 0.9 * talk);
       const aimX = (SH.shift || 0) * Math.cos(body.rotation.y + spin) * (1 - D.push), aimY = (SH.drop || 0) * (1 - D.push) + (SH.mid || 0) * D.push;
       film.camera(cam, D, rec.dist, tmpP.set(aimX, aimY, 0), rec.half);
-      snow.material.uniforms.uScale.value = snowScale(CARD.h, cam);
+      snow.material.uniforms.uScale.value = snowScale(CARD.h * (rec.px || 1), cam);
       film.step(D, rt, rimC, (0.72 * SH.side * D.zoom) / rec.half / 2);
       const px = -Math.sin(D.yaw) * 0.055, py = Math.sin(D.pitch) * 0.05, zoom = 1.13 + 0.10 * (Math.min(D.zoom, 3) - 1);      // фон дальше сферы и движется меньше неё
       if (rec.wall) { const u = rec.wall.u; spillOn(rec.wall, lamp, 1); u.zoom.value = zoom; u.pan.value.set(px * rec.panK, py); u.fall.value = D.snow; rec.wall.update(rec.renderer, t); }
@@ -800,8 +822,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       scene.environment = env;
       // прогрев: пара кадров, пока фон-видео загрузится во второй холст, — потом запись (без чёрного кадра)
       if (rec.off) { /* кадры отсчитывает renderCard */ }
-      else if (rec.show) { if (rec.once && rec.t0 && rt >= rec.len) $("#film").close(); else if (!rec.t0 || rt >= rec.len) { if (rec.t0 || ++rec.warm >= 2) { rec.t0 = now; startSound(() => [audioContext().destination], soundOn()); rec.spin0 = Math.round(spin / (Math.PI * 2)) * Math.PI * 2; } } }      // по кругу
-      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) startSound(() => [rec.mix], true); } }
+      else if (rec.show) { if (rec.once && rec.t0 && rt >= rec.len) $("#film").close(); else if (!rec.t0 || rt >= rec.len) { if (rec.t0 || (++rec.warm >= 2 && rec.sound !== undefined)) { rec.t0 = now; rec.prev = 0; filmSound(0); filmCtl.hidden = false; filmLoad.hidden = true; } } else tuneFilm(now); }      // по кругу
+      else if (!rec.t0) { if (++rec.warm >= 3 && video.readyState >= 2 && rec.sound !== undefined) { rec.t0 = now; rec.recorder.start(250); if (rec.mix) filmSound(0); } }
       else if (rt >= rec.len + 0.25 && !rec.stopping) stopRec();   // небольшой запас: запуск записи занимает доли секунды
     }
   }
@@ -809,6 +831,22 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   // свет сферы на обстановке: k — сила, w — насколько зажжена
   function spillOn(wall, k, w) { wall.u.spill.value.set(rimC.r, rimC.g, rimC.b).multiplyScalar(k * w); }
   const snowScale = (h, cam) => h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+  // ролик на слабом устройстве: сначала огонь проще, потом холст меньше
+  function tuneFilm(now) {
+    const dt = rec.prev ? now - rec.prev : 0;
+    rec.prev = now;
+    if (!dt || dt > 400 || rec.hold != null) return;
+    rec.lagT = (rec.lagT || 0) + dt;
+    if ((rec.lagN = (rec.lagN || 0) + 1) < 24) return;
+    const avg = rec.lagT / rec.lagN;
+    rec.lagT = rec.lagN = 0;
+    if (avg < 27 || (rec.lite || 0) >= 4) return;
+    rec.lite = (rec.lite || 0) + 1;
+    const steps = shell.material.uniforms.uSteps;
+    steps.value = Math.max(9, steps.value - 5);
+    rec.px = [1, 1, 0.8, 0.64, 0.5][rec.lite];
+    rec.renderer.setPixelRatio(rec.px); rec.film.scale(rec.px);
+  }
   // не успеваем за экраном — делаем огонь проще, потом картинку чуть менее чёткой
   let slowT = 0, slowN = 0, tuneLv = 0;
   const steps3 = () => (lite ? [18, 14, 11, 9] : [28, 20, 15, 12])[tuneLv];
@@ -980,15 +1018,10 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     try {
       onProgress(0);
       if (st.film.video) { const v = mediaPlane.material.map = st.film.video; v.repeat.copy(map.repeat); v.offset.copy(map.offset); }      // в сфере — те же кадры, что и во весь экран
-      const ac = new OfflineAudioContext(2, Math.ceil(plan.len * 48000), 48000);
-      playMusic(ac, [ac.destination], plan, track);
-      if (voice) playVoice(voice, ac, [ac.destination], null, plan.voiceAt);
-      if (plan.media && media.sound) playTrack(media.sound, ac, [ac.destination], plan.media.open, plan.media.close);
-      const [sound] = await Promise.all([ac.startRendering(), st.film.loaded]);
+      const [sound] = await Promise.all([mixFilm(plan, 48000), st.film.loaded]);
       const v0 = performance.now(), M = plan.media;
       if (!mine.cancelled) { paint(v0); paint(v0 + 1); }             // прогрев
       mine.t0 = v0; last = v0;
-      if (voice) speak = { t0: v0 + plan.voiceAt * 1000, stop() {} };
       const steps = shell.material.uniforms.uSteps;
       blob = await R.render({
         kit, canvas: st.renderer.domElement, fps: CARD.fps, len: plan.len, bitrate, sound, from: M ? M.open : 0, dur: M ? M.heal + 0.3 - M.open : 0,
@@ -1027,6 +1060,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     mr.onstop = () => {
       tracks.forEach((tr) => { if (tr.kind === "video") tr.stop(); });
+      filmMute();
       st.dispose();
       hushVoice();
       const stopped = !rec || rec.cancelled, away = rec && rec.away;
@@ -1036,7 +1070,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       const ext = mime.includes("mp4") ? "mp4" : "webm";
       resolve(keepCard(new Blob(chunks, { type: mime }), ext, kind, key, look));
     };
-    rec = Object.assign(st, { recorder: mr, onProgress, promise, cancelled: false });
+    const mine = rec = Object.assign(st, { recorder: mr, onProgress, promise, cancelled: false, sound: undefined });
+    mixFilm(st.plan, ac ? ac.sampleRate : 48000).catch(() => null).then((b) => { mine.sound = b; });
     onProgress(0);
     return promise;
   }
@@ -1044,7 +1079,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   document.addEventListener("visibilitychange", () => { if (document.hidden && rec && !rec.show && !rec.off && !rec.stopping) { rec.away = true; stopRec(true); } });
   function stopRec(cancel) {
     if (!rec) return;
-    if (rec.show) { hushVoice(); rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; return; }
+    if (rec.show) { filmMute(); hushVoice(); rec.dispose(); rec = null; shell.material.uniforms.uFlash.value = 0; shell.material.uniforms.uSteps.value = steps3(); return; }
     if (cancel) rec.cancelled = true;
     if (rec.off) return;                         // запись по кадрам остановится сама на ближайшем кадре
     if (rec.stopping) return;                    // остановка уже идёт — ждём onstop
@@ -1055,7 +1090,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
 
   // ---------- просмотр ролика ----------
   // Нажатие на сферу: открытка играет сразу, без записи, — тот же кадр, оборот и вспышка, по кругу.
-  const film = $("#film"), filmBar = $("#filmBar"), filmLoad = $("#filmLoad"), filmGet = $("#filmGet");
+  const film = $("#film"), filmCtl = $("#filmCtl"), filmPlay = $("#filmPlay"), filmSeek = $("#filmSeek"), filmTime = $("#filmTime"), filmLoad = $("#filmLoad"), filmGet = $("#filmGet");
   let filmJob = 0;
   // подарок по ссылке: камера влетает в зажжённую сферу, внутри темно, и ролик идёт с начала, один раз.
   // Обещание — ролик закончился или его закрыли
@@ -1090,7 +1125,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     musicField.hush(); sayStop();
     film.showModal();
     hush(true);
-    filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
+    filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmCtl.hidden = true;
     let img = null;
     try { img = await loadWall(true); } catch (e) { if (job === filmJob) { if (once) return film.close(); filmLoad.textContent = e.userText || "Ролик не открылся"; } return; }
     if (job !== filmJob || !film.open || rec) return;
@@ -1099,15 +1134,54 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (!st && once) return film.close();
     if (!st) { filmLoad.textContent = "Ролик не открылся"; return; }
     $("#filmBox").replaceChildren(cv);
-    rec = Object.assign(st, { show: true, once, onProgress: (p) => { filmBar.style.transform = `scaleX(${p})`; } });
-    filmLoad.hidden = true;
+    const show = rec = Object.assign(st, { show: true, once, hold: null, sound: undefined, onProgress: drawSeek });
+    filmFace(); drawSeek(0);
+    const ac = audioContext();
+    mixFilm(st.plan, ac ? ac.sampleRate : 48000, soundOn()).catch(() => null).then((b) => { show.sound = b; });
   }
+  // пауза и перемотка
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  let seeking = false;
+  function drawSeek(p) {
+    if (!rec || !rec.show) return;
+    if (!seeking) filmSeek.value = Math.round(p * 1000);
+    filmSeek.style.setProperty("--p", filmSeek.value / 10 + "%");
+    const t = `${clock((filmSeek.value / 1000) * rec.len)} / ${clock(rec.len)}`;
+    if (filmTime.textContent !== t) { filmTime.textContent = t; filmSeek.setAttribute("aria-valuetext", t); }
+  }
+  function filmFace() { const on = !!rec && rec.hold != null; film.classList.toggle("is-paused", on); filmPlay.setAttribute("aria-label", on ? "Продолжить" : "Пауза"); }
+  function filmPause(on) {
+    if (!rec || !rec.show || !rec.t0 || on === (rec.hold != null)) return;
+    const now = performance.now();
+    if (on) { rec.hold = Math.min(rec.len - 0.05, (now - rec.t0) / 1000); filmMute(); }
+    else { rec.t0 = now - rec.hold * 1000; rec.prev = 0; const at = rec.hold; rec.hold = null; filmSound(at); }
+    rec.film.hold(on);
+    filmFace();
+  }
+  function filmGo(t) {
+    if (!rec || !rec.show || !rec.t0) return;
+    t = Math.max(0, Math.min(rec.len - 0.05, t));
+    if (rec.hold != null) rec.hold = t; else { rec.t0 = performance.now() - t * 1000; rec.prev = 0; if (!seeking) filmSound(t); }
+    rec.film.jump(); rec.dirty = 20;                 // после прыжка видео догоняет кадр не сразу
+    if (rec.hold != null) drawSeek(t / rec.len);
+  }
+  const filmNow = () => (rec.hold != null ? rec.hold : (performance.now() - rec.t0) / 1000);
+  filmPlay.addEventListener("click", () => filmPause(!!rec && rec.hold == null));
+  $("#filmBox").addEventListener("click", () => filmPause(!!rec && rec.hold == null));
+  filmSeek.addEventListener("input", () => { if (!rec || !rec.show) return; if (!seeking) { seeking = true; filmMute(); } filmGo((filmSeek.value / 1000) * rec.len); });
+  filmSeek.addEventListener("change", () => { if (!seeking) return; seeking = false; if (rec && rec.show && rec.hold == null) filmSound(filmNow()); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) filmPause(true); });
   // пока открыт ролик, звук сцены молчит: слышен только сам ролик
   let hushed = false;
   function hush(on) { if (on === hushed) return; hushed = on; if (onFilm) onFilm(on, mode); }
-  function endFilm() { filmJob++; hush(false); if (!rec || !rec.show) return; stopRec(); $("#filmBox").replaceChildren(); vel = 0.12; }
+  function endFilm() { filmJob++; seeking = false; hush(false); if (!rec || !rec.show) return; stopRec(); $("#filmBox").replaceChildren(); vel = 0.12; }
   film.addEventListener("close", endFilm);
-  film.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
+  film.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") return e.stopPropagation();
+    if (!rec || !rec.show || !rec.t0) return;
+    if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); filmPause(rec.hold == null); }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target !== filmSeek) { e.preventDefault(); filmGo(filmNow() + (e.key === "ArrowLeft" ? -5 : 5)); }
+  });
   film.addEventListener("click", (e) => { if (e.target === film) film.close(); });          // нажатие мимо ролика
   $("#filmClose").addEventListener("click", () => film.close());
   filmGet.addEventListener("click", () => { endFilm(); film.close(); (mode === "view" ? mineCard : cardBtn).click(); });
@@ -1310,6 +1384,14 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     } else download(card);
   }
   mineShare.addEventListener("click", () => shareCard(mineShare));
+  // «Скачать ролик» в подарке: та же открытка, ход записи показывает сам подарок
+  async function saveCard(onProgress) {
+    if (rec) { stopRec(true); return false; }
+    if (busy || level !== 3) return false;
+    const c = card || await makePostcard(onProgress, await loadWall(true));
+    if (c && running) await download(c);
+    return true;
+  }
   mineCard.addEventListener("click", async () => {
     if (rec) return stopRec(true);
     if (mode !== "view") return;
@@ -1486,13 +1568,15 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   let bare = false;                // файлы сферы с другого устройства не докачались: открытку без них не запоминаем
   // frozen — подарок по ссылке: та же сфера, но холодная и во льду, без панели (см. hit)
   let ice = null, taps = 0, onHit = null;
-  async function showSaved(data, frozen) {
+  // warm — подарок, который уже открыли: та же расстановка, но без льда
+  async function showSaved(data, frozen, warm) {
     reset();
     mode = "view";
     running = true;
     panel.hidden = true;
     mine.hidden = !!frozen;
-    taps = 0; onHit = frozen || null;
+    const cold = frozen && !warm;
+    taps = warm ? HITS : 0; onHit = frozen || null;
     resetDel();
     savedId = data.id;
     mineFor.textContent = data.name ? `Для: ${data.name}` : "";
@@ -1521,18 +1605,18 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     step = 4;
     layout();
     if (gl) {
-      setLevel(1, true); setLevel(2, true); if (!frozen) setLevel(3, true);       // сразу готовая (без сборки)
-      glass.k = 1; glass.warm = dust.warm = dust.glow = frozen ? 0 : 1;
+      setLevel(1, true); setLevel(2, true); if (!cold) setLevel(3, true);       // сразу готовая (без сборки)
+      glass.k = 1; glass.warm = dust.warm = dust.glow = cold ? 0 : 1;
       // отложенные установки шага 2 срабатывают на следующем тике — после них ставим итоговое состояние
       gsap.delayedCall(0.03, () => {
         if (mode !== "view") return;
         gsap.killTweensOf([op, glass]);
         glass.k = 1;
-        if (frozen) { level = 2; glass.warm = 0; op.text = op.side = dust.warm = dust.glow = 0; return; }
+        if (cold) { level = 2; glass.warm = 0; op.text = op.side = dust.warm = dust.glow = 0; return; }
         op.text = op.side = 1;
         glass.warm = 1;
       });
-      if (frozen) { ice = makeIce(form, lite); body.add(ice.group); }
+      if (cold) { ice = makeIce(form, lite); body.add(ice.group); }
       last = 0; raf = requestAnimationFrame(frame);
     }
     setCardLabels();
@@ -1576,7 +1660,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     requestAnimationFrame(wait);
   }
   return {
-    start, reset, skip, cancelRecord: () => stopRec(true), showSaved, attach, playGift, flyHome, holdLeave, hit,
+    start, reset, skip, cancelRecord: () => stopRec(true), showSaved, attach, playGift, saveCard, flyHome, holdLeave, hit,
     get spot() { return { x: S.cx, y: S.cy, r: S.r }; },
     get mode() { return mode; },
     back: () => go(-1),

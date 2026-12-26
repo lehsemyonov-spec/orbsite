@@ -4,10 +4,12 @@ const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
 const HINT = ["Сфера замёрзла в дороге. Коснись её, чтобы разбить лёд", "Внутри что-то светится. Ещё раз", "Почти. Последний удар"];
 
-export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
+// onKept(d) — подарок открыт, поставить его на полку «Мне подарили»; onShelf() — открыть её; onDelete() — убрать с полки
+export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnswer, onClose }) {
   const root = $("#reveal"), cold = $("#revealCold"), warm = $("#revealWarm"), btn = $("#revealHit"), hint = $("#revealHint");
-  const letter = $("#revealLetter"), keep = $("#revealKeep"), load = $("#revealLoad"), err = $("#revealErr");
-  let builder = null, preview = false, ready = null, turn = 0;      // ready — фото и голос уже приехали
+  const letter = $("#revealLetter"), keep = $("#revealKeep"), load = $("#revealLoad"), note = $("#revealNote"), film = $("#revealFilm"), save = $("#revealSave"), del = $("#revealDel"), err = $("#revealErr");
+  // mode: new — по ссылке; kept — с полки; preview — смотрит даритель; ready — фото и голос уже приехали
+  let builder = null, mode = "new", preview = false, ready = null, turn = 0;
   const place = () => {
     if (root.hidden || !builder) return;
     const s = builder.spot, d = s.r * 2.3;
@@ -41,6 +43,7 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
         load.hidden = true;
       }
       if (my !== turn) return;
+      if (mode === "new") toShelf(my);
       if (!reduced) await builder.playGift();
       if (my !== turn || root.hidden) return;
       warm.hidden = false;
@@ -49,8 +52,15 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
       $("#revealT2").focus({ preventScroll: true });
     })();
   }
-  function show(b, d, isPreview, coming) {
-    builder = b; preview = isPreview; ready = coming; turn++; load.hidden = true;
+  // подарок сам встаёт на полку: ничего не потеряется, даже если закрыть страницу
+  function toShelf(my) {
+    note.textContent = "";
+    Promise.resolve(onKept()).then((own) => { if (my === turn) note.textContent = own ? "" : "Подарок уже на твоей полке."; })
+      .catch(() => { if (my === turn) { err.textContent = "Не получилось поставить подарок на полку: в браузере нет места или он закрыт для записи. Сохрани ссылку или скачай ролик."; err.hidden = false; } });
+  }
+  // m — "new" | "kept" | "preview"
+  function show(b, d, m, coming) {
+    builder = b; mode = m; preview = m === "preview"; ready = coming; turn++; load.hidden = true;
     $("#revealT").textContent = d.name ? `${d.name}, это тебе` : "Это тебе";
     $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : "Тебе прислали подарок";
     hint.textContent = HINT[0];
@@ -58,21 +68,31 @@ export function createReveal({ reduced, onHit, onKeep, onAnswer, onClose }) {
     $("#revealPeek").hidden = !preview;
     letter.textContent = d.letter || "";
     letter.hidden = !d.letter;
-    keep.textContent = preview ? "Вернуться" : "Поставить на мою полку";
+    keep.textContent = preview ? "Вернуться" : "Моя полка";
+    keep.hidden = m === "kept"; note.textContent = ""; del.hidden = m !== "kept"; save.hidden = preview; resetDel(); save.textContent = "Скачать ролик"; film.hidden = false;
     $("#revealAnswer").hidden = preview;
     keep.disabled = false; err.hidden = true;
-    cold.hidden = false; warm.hidden = true; btn.hidden = false; root.hidden = false;
+    const kept = m === "kept";
+    cold.hidden = btn.hidden = kept; warm.hidden = !kept; root.hidden = false;
     gsap.killTweensOf([root, cold, warm, hint]);
-    gsap.set([cold, hint], { autoAlpha: 1 });
+    gsap.set([cold, hint, warm, ...warm.children], { autoAlpha: 1, y: 0 });
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.9, delay: 0.2, ease: "power1.inOut" });
     letter.scrollTop = 0;
     place();
   }
-  keep.addEventListener("click", async () => {
-    if (preview) return onClose();
-    keep.disabled = true;
-    try { await onKeep(); } catch (e) { keep.disabled = false; err.textContent = "Не получилось сохранить: в браузере нет места или он закрыт для записи."; err.hidden = false; }
+  keep.addEventListener("click", () => (preview ? onClose() : onShelf()));
+  film.addEventListener("click", async () => { film.disabled = true; try { await builder.playGift(); } finally { film.disabled = false; } });
+  save.addEventListener("click", async () => {
+    err.hidden = true;
+    const my = turn, say = (t) => { if (my === turn) save.textContent = t; };
+    try { await builder.saveCard((p) => say(`Записываем ${Math.round(p * 100)} % · отменить`)); }
+    catch (e) { if (my === turn && e && e.userText) { err.textContent = e.userText; err.hidden = false; } }
+    say("Скачать ролик");
   });
+  // убрать — в два нажатия
+  let delT = 0;
+  function resetDel() { clearTimeout(delT); del.dataset.sure = ""; del.textContent = "Убрать с полки"; }
+  del.addEventListener("click", () => { if (del.dataset.sure) { resetDel(); onDelete(); return; } del.dataset.sure = "1"; del.textContent = "Точно убрать?"; delT = setTimeout(resetDel, 4000); });
   $("#revealAnswer").addEventListener("click", () => onAnswer());
   function hide() { turn++; root.hidden = true; gsap.killTweensOf([root, cold, warm, hint]); builder = null; }
   return { show, hide, struck };

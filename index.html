@@ -119,11 +119,11 @@
     <dialog class="login" id="backup" aria-labelledby="backupT">
       <div class="login__form">
         <h2 class="login__title" id="backupT">Копия полки</h2>
-        <p class="login__text">Один файл со всеми сферами: слова, фото, видео и&nbsp;голос. Если полка пропадёт или ты сменишь устройство, открой его здесь, и&nbsp;сферы вернутся.</p>
+        <p class="login__text">Один файл со всеми сферами: слова, фото, видео и&nbsp;голос. Чтобы вернуть сферы на&nbsp;полку, на&nbsp;этом или другом устройстве, нажми «Загрузить копию» и&nbsp;выбери этот файл. Если ты вошёл в&nbsp;аккаунт, они сохранятся и&nbsp;в&nbsp;нём.</p>
         <p class="login__hint" id="backupInfo"></p>
         <div class="backup__acts">
           <button class="btn btn--primary btn--sm" type="button" id="backupSave">Скачать копию</button>
-          <label class="btn btn--ghost btn--sm" id="backupOpen"><input type="file" id="backupFile" accept=".zip,application/zip,application/x-zip-compressed">Открыть копию</label>
+          <label class="btn btn--ghost btn--sm" id="backupOpen"><input type="file" id="backupFile" accept=".zip,application/zip,application/x-zip-compressed">Загрузить копию</label>
         </div>
         <p class="login__hint backup__note" id="backupNote" role="status"></p>
         <div class="login__nav"><button class="btn btn--ghost btn--sm" type="button" id="backupClose">Закрыть</button></div>
@@ -263,7 +263,7 @@
         <canvas class="shelf__gl" id="shelfGl" aria-hidden="true"></canvas>
         <div id="shelfSpots"></div>
         <div class="shelf__head">
-          <h2 class="shelf__title">Мои сферы</h2>
+          <div class="shelf__tabs" role="tablist" aria-label="Полки"><button type="button" role="tab" id="shelfMine" aria-selected="true">Мои сферы</button><button type="button" role="tab" id="shelfGot" aria-selected="false">Мне подарили</button></div>
           <p class="shelf__note" id="shelfNote"></p>
         </div>
         <div class="shelf__foot">
@@ -426,7 +426,8 @@
       <!-- просмотр видеооткрытки (openFilm в sphere.js) -->
       <dialog class="film" id="film" aria-label="Ролик открытки">
         <div class="film__in">
-          <div class="film__frame"><div id="filmBox"></div><p class="film__load" id="filmLoad" role="status"></p><i class="film__bar" id="filmBar"></i></div>
+          <div class="film__frame"><div id="filmBox"></div><p class="film__load" id="filmLoad" role="status"></p><i class="film__big" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11.5-7z"/></svg></i></div>
+          <div class="film__ctl" id="filmCtl" hidden><button type="button" id="filmPlay" aria-label="Пауза"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/><path class="p2" d="M8 5v14l11.5-7z"/></svg></button><input type="range" id="filmSeek" min="0" max="1000" value="0" aria-label="Перемотка"><span id="filmTime"></span></div>
           <div class="film__nav">
             <button class="btn btn--ghost btn--sm" type="button" id="filmClose">Закрыть</button>
             <button class="btn btn--primary btn--sm" type="button" id="filmGet">Скачать открытку</button>
@@ -447,9 +448,11 @@
           <h2 class="reveal__title" id="revealT2" tabindex="-1"></h2>
           <p class="reveal__letter" id="revealLetter"></p>
           <div class="reveal__acts">
-            <button class="btn btn--primary" type="button" id="revealKeep"></button>
-            <button class="btn btn--ghost" type="button" id="revealAnswer">Собрать сферу в ответ</button>
+            <button class="btn btn--primary" type="button" id="revealAnswer">Собрать сферу в ответ</button>
+            <button class="btn btn--ghost" type="button" id="revealFilm">Ролик ещё раз</button>
+            <button class="btn btn--ghost" type="button" id="revealKeep"></button>
           </div>
+          <p class="reveal__more"><span id="revealNote" role="status"></span> <button type="button" class="reveal__link" id="revealSave">Скачать ролик</button> <button type="button" class="reveal__link" id="revealDel">Убрать с полки</button></p>
           <p class="builder__error" id="revealErr" role="alert" hidden></p>
         </div>
       </div>

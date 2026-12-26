@@ -18,7 +18,7 @@ export function createDesigns({ reduced }) {
     b.type = "button"; b.className = "design";
     const slot = document.createElement("i"); slot.className = "design__slot orb orb--" + id;
     b.append(slot, ...text.map(([t, v]) => Object.assign(document.createElement(t), { textContent: v })));
-    if (c.trial) b.append(Object.assign(document.createElement("em"), { textContent: "Пробный" }));
+    if (c.trial) b.append(Object.assign(document.createElement("em"), { textContent: "Премиум" }));
     const heat = (v) => { const l = gl && gl.lamps[i]; if (l) gsap.to(l, { hot: v, duration: 0.3, overwrite: "auto" }); };
     b.addEventListener("pointerenter", () => heat(1)); b.addEventListener("pointerleave", () => heat(CALM));
     b.addEventListener("focus", () => heat(1)); b.addEventListener("blur", () => heat(CALM));

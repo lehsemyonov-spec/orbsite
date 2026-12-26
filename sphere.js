@@ -13,6 +13,7 @@ import { glowBlend, makeShell, makeParts, makeTwin, setStyle, makeSnow, makeFigu
 import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
 import { fillWalls, wallOf, createWall, createWallView } from "./walls.js";
 import { createMusicField, openMusic } from "./music.js";
+import { createYou } from "./you.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { ACTS } from "./acts.js";
 import { isFresh, revNow, revReady } from "./version.js";
@@ -74,6 +75,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   // «Твоя сфера»
   const mine = $("#bMine"), mineFor = $("#bMineFor"), mineCard = $("#bMineCard"), mineShare = $("#bMineShare");
   const mineNew = $("#bMineNew"), mineDel = $("#bMineDel"), mineErr = $("#bMineErr"), mineGift = $("#bMineGift");
+  const you = createYou({ box: $("#bYou"), input: nameIn, id: "youB" });      // «для тебя» или «для вас»
   let savedId = null;             // запись в хранилище у сферы, открытой с полки; у новой её ещё нет
   let mode = "build";               // build — конструктор; view — сохранённая сфера на тёмном фоне главного экрана
 
@@ -976,7 +978,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const dist = Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2));
     cam.setViewOffset(CARD.w, CARD.h, 0, space ? (tall ? 190 : 68) : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h, snow: !wallOf(cardBg).plain });
+    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), many: you.value, lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h, snow: !wallOf(cardBg).plain });
     const half = CARD.h / 2 / rr, halfW = half * CARD.w / CARD.h, near = tall ? halfW / (0.64 * SHAPES[form].side) : half / (0.80 * SHAPES[form].side);      // near — чтобы сторона заняла весь экран
     {
       const g = document.createElement("canvas").getContext("2d"), W = textCanvas.width, side = SHAPES[form].side, L = layoutText(g, W, nameIn.value.trim(), textIn.value.trim());
@@ -1293,7 +1295,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     };
     const name = nameIn.value.trim(), text = textIn.value.trim();
     for (const v of list) {
-      if (v.got || v.from || v.letter || v.name !== name || v.text !== text || colorOf(v.color) !== color || shapeOf(v.form) !== form || figureOf(v.figure).id !== figure || wallOf(v.bg).id !== cardBg) continue;
+      if (v.got || v.from || v.letter || v.name !== name || (v.many || "") !== you.value || v.text !== text || colorOf(v.color) !== color || shapeOf(v.form) !== form || figureOf(v.figure).id !== figure || wallOf(v.bg).id !== cardBg) continue;
       const far = v.far || {};
       if (await same(media && media.blob, v.mediaBlob, far.media) && await same(voice && voice.blob, v.voiceBlob, far.voice) && await same(track && track.blob, v.musicBlob, far.music)) return true;
     }
@@ -1301,11 +1303,13 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
   // имя и поздравление готовой сферы: и только что собранной, и с полки
   const words = $("#words"), wName = $("#wordsName"), wText = $("#wordsText"), wErr = $("#wordsErr");
+  const wYou = createYou({ box: $("#wordsYou"), input: wName, id: "youW" });
   const wordBtns = [...root.querySelectorAll("[data-words]")];
   wordBtns.forEach((b) => b.addEventListener("click", () => {
     if (rec || busy || step !== 4) return;
     sayStop();
     wName.value = nameIn.value; wText.value = textIn.value; wErr.hidden = true;
+    wYou.set(!!you.value);
     $("#wordsHint").textContent = mode === "view" ? "Ролик соберётся заново с новыми словами. По уже отправленной ссылке останутся прежние: чтобы подарить новые, сделай новую ссылку." : "До 300 знаков.";
     words.showModal();
   }));
@@ -1317,14 +1321,15 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const name = wName.value.trim(), text = wText.value.trim();
     if (!name || !text) { wErr.textContent = name ? "Напиши хотя бы пару слов." : "Напиши имя."; wErr.hidden = false; (name ? wText : wName).focus(); return; }
     words.close();
-    if (name === nameIn.value.trim() && text === textIn.value.trim()) return;
-    nameIn.value = name; textIn.value = text; countEl.textContent = `${text.length} / 300`;
+    const m = wYou.value;
+    if (name === nameIn.value.trim() && text === textIn.value.trim() && m === you.value) return;
+    nameIn.value = name; you.set(!!m); textIn.value = text; countEl.textContent = `${text.length} / 300`;
     mineFor.textContent = `Для: ${name}`;
     cards = {}; pickCard();
     showError("");
     setText(true);
     if (gl) face = { p: textPlane, t: performance.now() + 4000 };
-    if (store && savedId) store.patch(savedId, { name, text, card: null, cardTall: null }).catch(() => {});
+    if (store && savedId) store.patch(savedId, { name, text, many: m, card: null, cardTall: null }).catch(() => {});
   });
   let adding = false;
   async function addToShelf() {
@@ -1336,7 +1341,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     try {
       await store.put({
         id, createdAt, color, form, figure, bg: cardBg,
-        name: nameIn.value.trim(), text: textIn.value.trim(),
+        name: nameIn.value.trim(), many: you.value, text: textIn.value.trim(),
         mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null, voiceBlob: voice ? voice.blob : null,
         musicBlob: track ? track.blob : null, musicName: track ? track.name : "", musicV: track ? track.v : "",
         ...(CARD === TALL ? { card: null, cardTall: card } : { card, cardTall: null }),      // если открытку уже записали; иначе запишется с полки
@@ -1498,7 +1503,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     root.hidden = false;
     if (initial) { const l = initial(); setForm(l.form); setColor(l.color, true); }      // выбранное в галерее на главном экране
     const d = draft.take();
-    if (d) { nameIn.value = String(d.name || "").slice(0, 40); textIn.value = String(d.text || "").slice(0, 300); countEl.textContent = `${textIn.value.length} / 300`; setForm(d.form); setColor(d.color, true); }
+    if (d) { nameIn.value = String(d.name || "").slice(0, 40); you.set(null); textIn.value = String(d.text || "").slice(0, 300); countEl.textContent = `${textIn.value.length} / 300`; setForm(d.form); setColor(d.color, true); }
     // окно — сразу, живой фон под ним — следом
     gsap.set(root, { autoAlpha: 1 });
     gsap.fromTo(panel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: "power1.out" });
@@ -1527,7 +1532,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     gsap.killTweensOf(root);
     root.hidden = true;
     busy = false;
-    nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
+    nameIn.value = ""; you.set(null); textIn.value = ""; countEl.textContent = "0 / 300";
     clearMedia();
     hushVoice(); voiceField.reset(); voice = null; talking = false; track = null; musicField.set(null); markVoice();
     if (gl) {
@@ -1633,6 +1638,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     mineFor.textContent = data.name ? `Для: ${data.name}` : "";
     mineShare.hidden = !(isNarrow() && navigator.canShare);
     nameIn.value = data.name || "";
+    you.set(!!data.many);
     textIn.value = data.text || "";
     setForm(data.form);
     setFigure(data.figure);

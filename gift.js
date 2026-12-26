@@ -1,6 +1,7 @@
 // «Подарить сферу»: записка на листе из конверта. Текст набирается рукописным шрифтом, буквы проступают, как чернила;
 // к записке выбирается сфера. Всё нужное лежит в самой ссылке (link.js), получатель разбивает лёд (reveal.js).
 import { pack } from "./link.js";
+import { toYou } from "./you.js";
 
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
@@ -77,7 +78,7 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
   }
   text.addEventListener("input", () => { count.textContent = text.value.length > 800 ? `${text.value.length} / 1000` : ""; });
   // ---------- ссылка ----------
-  const gift = () => ({ name: chosen.name, text: chosen.text, color: chosen.color, form: chosen.form, figure: chosen.figure, bg: chosen.bg || "none", from: from.value.trim(), letter: text.value.trim() });
+  const gift = () => ({ name: chosen.name, many: chosen.many || "", text: chosen.text, color: chosen.color, form: chosen.form, figure: chosen.figure, bg: chosen.bg || "none", from: from.value.trim(), letter: text.value.trim() });
   const inside = () => !!(chosen.mediaKind || chosen.mediaBlob || chosen.voiceBlob || chosen.musicBlob || chosen.far);
   let link = "", made = "", job = 0;                  // link — готовая ссылка, made — для чего она сделана
   // ссылка готовится до нажатия «Скопировать»: в буфер обмена браузер пускает только сразу после нажатия
@@ -144,7 +145,7 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
   }
   linkCopy.addEventListener("click", async () => { linkNote.textContent = link && await copy(link) ? "Ссылка скопирована. Отправь её в любой мессенджер" : "Не получилось скопировать"; });
   linkShare.addEventListener("click", async () => {
-    try { await navigator.share({ title: "Сфера для тебя", text: chosen.name ? `${chosen.name}, это тебе` : "Сфера для тебя", url: link }); }
+    try { await navigator.share({ title: chosen.many ? "Сфера для вас" : "Сфера для тебя", text: chosen.name ? `${chosen.name}, ${toYou(chosen.many)}` : "Сфера для тебя", url: link }); }
     catch (e) { if (!e || e.name !== "AbortError") linkNote.textContent = "Поделиться не вышло. Скопируй ссылку"; }
   });
   $("#giftLinkLook").addEventListener("click", () => onLook({ ...gift(), ...(share() || framed ? { mediaKind: chosen.mediaKind, mediaBlob: chosen.mediaBlob, voiceBlob: chosen.voiceBlob, musicBlob: chosen.musicBlob, musicName: chosen.musicName } : {}) }));

@@ -1436,8 +1436,8 @@
       const list = await sphereStore.list();
       if (!list.some((v) => v.id === id)) {
         if (await sphereStore.has(id)) id += Date.now().toString(36).slice(-5);      // открыта под другим ником в этом же браузере
-        const { name, text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null, musicBlob = null, musicName = "", musicV = "" } = g;
-        await sphereStore.put({ id, createdAt: Date.now(), got: "1", name, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, musicBlob, musicName, musicV, card: null });
+        const { name, many = "", text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null, musicBlob = null, musicName = "", musicV = "" } = g;
+        await sphereStore.put({ id, createdAt: Date.now(), got: "1", name, many, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, musicBlob, musicName, musicV, card: null });
       }
       g.kept = id;
       updateMineLinks();

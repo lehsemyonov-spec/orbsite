@@ -2,7 +2,7 @@
 // сайт открывается сразу и работает без сети, на другом устройстве полка собирается с сервера.
 // Записи в браузере: at — когда сферу меняли, sync — какая её версия уже на сервере, far — файлы, которые ещё не скачаны.
 const PART = 3 * 1024 * 1024, MAX_FILE = 100 * 1024 * 1024;
-const FIELDS = ["name", "text", "color", "form", "figure", "bg", "from", "letter", "mediaKind", "createdAt", "musicName", "musicV", "got"];
+const FIELDS = ["name", "text", "color", "form", "figure", "bg", "from", "letter", "mediaKind", "createdAt", "musicName", "musicV", "got", "many"];
 const BLOBS = { media: "mediaBlob", voice: "voiceBlob", music: "musicBlob" };
 const NAME = { media: "видео", voice: "голос", music: "музыка" };
 

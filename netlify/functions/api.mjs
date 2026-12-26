@@ -18,7 +18,7 @@ const MAX_FILE = 100 * 1024 * 1024, MAX_SHELF = 500 * 1024 * 1024, MAX_SPHERES =
 const DAYS = 180, TRIES = 8, PAUSE = 10 * 60e3;
 const KINDS = { media: /^(image|video)\/[\w.+-]{1,40}$/, voice: /^(audio|video)\/[\w.+-]{1,40}(;\s*codecs=[\w.,"]{1,40})?$/, music: /^(audio|video)\/[\w.+-]{1,40}$/ };
 const folder = (kind, f) => (f.v ? `${kind}-${f.v}` : kind);
-const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20, got: 1 };
+const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20, got: 1, many: 1 };
 const ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";          // без похожих знаков: код переписывают от руки
 
 const hashPass = promisify(scrypt);

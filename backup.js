@@ -4,7 +4,7 @@ import { saveFile } from "./save.js";
 
 const $ = (s) => document.querySelector(s);
 const LIST = "полка.json";
-const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20, got: 1 };
+const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20, got: 1, many: 1 };
 const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg", "audio/webm": "webm", "audio/flac": "flac", "audio/x-flac": "flac", "audio/aac": "aac" };
 const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? "сфера" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "сферы" : "сфер");
 const mb = (n) => (n < 1e5 ? "меньше 0,1 МБ" : `${(n / 1048576).toFixed(n < 1e7 ? 1 : 0).replace(".", ",")} МБ`);

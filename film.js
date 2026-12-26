@@ -8,6 +8,7 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend } from "./crystal.js";
 import { ACTS } from "./acts.js";
+import { forYou } from "./you.js";
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const smooth = (x) => { const t = clamp(x); return t * t * (3 - 2 * t); };
@@ -247,8 +248,8 @@ const screen = (A, back) => overlay({ A: val(A), back: val(back), map: val(null)
 
 // mist — три цвета тумана дизайна; media — { kind, el | bitmap }
 // still — запись по кадрам: видео не играет само, кадры приходят через show(canvas)
-// asp — ширина кадра к высоте
-export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 9, snow = true }) {
+// asp — ширина кадра к высоте; many — обращение «для вас»
+export function createFilm({ name, many, lite, plan, colors, media, still, asp = 16 / 9, snow = true }) {
   const front = new THREE.Group(), world = new THREE.Group();      // front едет вместе с камерой
   const tall = asp < 1, head = tall ? title(0.9, 0.0, 0.75) : title(2.45, 0.0), sign = tall ? title(0.9, 0.0, 0.75) : title(2.5, 0.0), fw = fireworks(plan.bursts, lite, tall ? 1.3 : 1), sn = snowfall(lite ? 150 : 260, tall ? 0.62 : 1.9, tall ? 1.2 : 1), sl = speedLines(asp), mi = mist(asp), sc = screen(asp, tall ? 1 : 0);
   front.add(head, sign, fw, sn, sl, mi, sc);
@@ -270,11 +271,11 @@ export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 
   }
   const loaded = Promise.all([document.fonts.load(`600 120px ${SERIF}`, "Aя"), document.fonts.load(`400 90px ${HAND}`, "Aя")]).catch(() => {}).then(() => {
     if (tall) {
-      head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 330, y: 400 }, { text: "это для тебя!", font: `400 %px ${HAND}`, size: 210, y: 660 }], 1200, 900);
+      head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 330, y: 400 }, { text: forYou(many), font: `400 %px ${HAND}`, size: 210, y: 660 }], 1200, 900);
       sign.material.uniforms.map.value = titleTexture([{ text: "С наилучшими", font: `400 %px ${HAND}`, size: 210, y: 400 }, { text: "пожеланиями!", font: `400 %px ${HAND}`, size: 210, y: 640 }], 1200, 900);
       return;
     }
-    head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 290, y: 330 }, { text: "это для тебя!", font: `400 %px ${HAND}`, size: 170, y: 560 }]);
+    head.material.uniforms.map.value = titleTexture([{ text: name ? name + "," : "Привет,", font: `600 %px ${SERIF}`, size: 290, y: 330 }, { text: forYou(many), font: `400 %px ${HAND}`, size: 170, y: 560 }]);
     sign.material.uniforms.map.value = titleTexture([{ text: "С наилучшими", font: `400 %px ${HAND}`, size: 230, y: 320 }, { text: "пожеланиями!", font: `400 %px ${HAND}`, size: 230, y: 560 }]);
   });
   const q = new THREE.Vector3();

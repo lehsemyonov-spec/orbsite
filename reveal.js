@@ -1,5 +1,7 @@
 // Подарок глазами получателя: сфера во льду → три удара → тот же ролик, что в открытке → слова и записка.
 // Сферу и лёд рисует конструктор (sphere.js: showSaved(..., frozen) и hit), здесь — текст, кнопки и порядок.
+import { toYou } from "./you.js";
+
 const gsap = window.gsap;
 const $ = (s) => document.querySelector(s);
 const HINT = ["Сфера замёрзла в дороге. Коснись её, чтобы разбить лёд", "Внутри что-то светится. Ещё раз", "Почти. Последний удар"];
@@ -64,8 +66,8 @@ export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnsw
   // m — "new" | "kept" | "preview"
   function show(b, d, m, coming) {
     builder = b; mode = m; preview = m === "preview"; ready = coming; turn++; load.hidden = true; gone = false; loadText.textContent = "Достаём то, что внутри…";
-    $("#revealT").textContent = d.name ? `${d.name}, это тебе` : "Это тебе";
-    $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : "Тебе прислали подарок";
+    $("#revealT").textContent = d.name ? `${d.name}, ${toYou(d.many)}` : d.many ? "Это вам" : "Это тебе";
+    $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : d.many ? "Вам прислали подарок" : "Тебе прислали подарок";
     hint.textContent = HINT[0];
     $("#revealT2").textContent = d.from ? `С теплом, ${d.from}` : "Тепло дошло";
     $("#revealPeek").hidden = !preview;

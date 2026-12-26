@@ -328,6 +328,7 @@
           <fieldset class="builder__step" data-step="1">
             <legend class="builder__title">Кому эта сфера?</legend>
             <input class="builder__input" id="bName" name="name" type="text" maxlength="40" required aria-label="Имя">
+            <div class="you" id="bYou"></div>
             <div class="builder__forms"><span id="bForms1L">Во что превратить тепло</span><div class="tiles" id="bForms1" role="radiogroup" aria-labelledby="bForms1L"></div></div>
           </fieldset>
           <fieldset class="builder__step" data-step="2" hidden>
@@ -438,6 +439,7 @@
         <form class="login__form" id="wordsForm" novalidate>
           <h2 class="login__title" id="wordsT">Имя и поздравление</h2>
           <label class="login__field"><span>Кому эта сфера</span><input class="builder__input" id="wordsName" type="text" maxlength="40" autocomplete="off"></label>
+          <div class="you" id="wordsYou"></div>
           <label class="login__field"><span>Что ты хочешь сказать</span><textarea class="builder__input words__text" id="wordsText" maxlength="300"></textarea></label>
           <p class="login__hint" id="wordsHint"></p>
           <p class="builder__error" id="wordsErr" role="alert" hidden></p>

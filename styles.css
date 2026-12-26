@@ -806,6 +806,15 @@ body[data-cloud=""] [data-when~="none"], body:not([data-cloud="in"]) [data-when~
 .voice[data-state="ready"] .voice__label { margin-right: auto; }
 .voice[data-state="live"] .btn { border-color: #ff8a7a; box-shadow: 0 0 calc(4px + 26px * var(--loud)) rgba(255, 110, 90, .75); }
 .builder__panel.is-ready .voice { display: none; }
+/* обращение: «Семья, это для вас!» (you.js) */
+.you { display: flex; align-items: center; gap: 4px 10px; margin-top: 10px; min-width: 0; }
+.you__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 20px/1.2 var(--serif); color: #ffe2b0; }
+.you__pick { flex: 0 0 auto; display: flex; gap: 3px; padding: 3px; border-radius: 99px; background: rgba(5, 6, 20, .45); }
+.you__pick label { position: relative; }
+.you__pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.you__pick label span { display: block; padding: 8px 12px; border-radius: 99px; font-size: 13px; line-height: 1.2; color: var(--text-2); white-space: nowrap; transition: background-color .2s, color .2s; }
+.you__pick input:checked + span { color: #ffe2b0; background: rgba(170, 195, 255, .18); }
+.you__pick input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
 .words__open { padding: 4px 0; border: 0; background: none; font: 500 13.5px/1.3 var(--sans); color: #ffd79c; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .words__open:disabled { opacity: .5; }
 .words__open:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }

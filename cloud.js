@@ -2,9 +2,9 @@
 // сайт открывается сразу и работает без сети, на другом устройстве полка собирается с сервера.
 // Записи в браузере: at — когда сферу меняли, sync — какая её версия уже на сервере, far — файлы, которые ещё не скачаны.
 const PART = 3 * 1024 * 1024, MAX_FILE = 40 * 1024 * 1024;
-const FIELDS = ["name", "text", "color", "form", "figure", "bg", "from", "letter", "mediaKind", "createdAt"];
-const BLOBS = { media: "mediaBlob", voice: "voiceBlob" };
-const NAME = { media: "видео", voice: "голос" };
+const FIELDS = ["name", "text", "color", "form", "figure", "bg", "from", "letter", "mediaKind", "createdAt", "musicName", "musicV"];
+const BLOBS = { media: "mediaBlob", voice: "voiceBlob", music: "musicBlob" };
+const NAME = { media: "видео", voice: "голос", music: "музыка" };
 
 export async function call(method, path, body) {
   let r;
@@ -56,13 +56,13 @@ export function createCloud({ store, onChange, onLost, onState }) {
     for (const [kind, key] of Object.entries(BLOBS)) {
       const b = v[key];
       if (!b) continue;
-      if (b.size > MAX_FILE) big.push(kind); else files[kind] = { size: b.size, type: b.type || (kind === "voice" ? "audio/mpeg" : v.mediaKind === "video" ? "video/mp4" : "image/jpeg") };
+      if (b.size > MAX_FILE) big.push(kind); else files[kind] = { size: b.size, type: b.type || (kind !== "media" ? "audio/mpeg" : v.mediaKind === "video" ? "video/mp4" : "image/jpeg") };
     }
     const r = await call("PUT", "spheres/" + v.id, { at, data, files });
     if (!r.ready) {
-      const total = Object.values(r.files).reduce((s, f) => s + f.size, 0);
+      const go = r.send.map((k) => [k, r.files[k]]), total = go.reduce((s, [, f]) => s + f.size, 0);
       let sent = 0;
-      for (const [kind, f] of Object.entries(r.files)) for (let n = 0; n < f.parts; n++) {
+      for (const [kind, f] of go) for (let n = 0; n < f.parts; n++) {
         const part = v[BLOBS[kind]].slice(n * PART, (n + 1) * PART);
         await call("PUT", `spheres/${v.id}/${kind}/${n}`, part);
         onProgress((sent += part.size) / total);
@@ -85,7 +85,14 @@ export function createCloud({ store, onChange, onLost, onState }) {
       far.delete(v.id);
       if (!s && v.sync) { await store.erase(v.id); changed = true; continue; }        // удалили на другом устройстве
       const at = v.at || v.createdAt || 1;
-      if (s && s.at > at) { await store.write(v.id, { ...s.data, mediaKind: v.mediaKind, at: s.at, sync: s.at }); changed = true; }
+      if (s && s.at > at) {
+        // на другом устройстве сменили музыку — её файл нужно скачать заново
+        const fresh = (s.data.musicV || "") !== (v.musicV || ""), far = { ...(v.far || {}) };
+        delete far.music;
+        if (s.files.music && (fresh || !v.musicBlob)) far.music = s.files.music;
+        await store.write(v.id, { ...s.data, mediaKind: v.mediaKind, at: s.at, sync: s.at, ...(fresh ? { musicBlob: null, card: null, cardTall: null } : {}), far: Object.keys(far).length ? far : null });
+        changed = true;
+      }
       else if (!s || at > (v.sync || 0)) {
         try { await push(v); }
         catch (e) { if (["full", "big", "file"].includes(e.code)) left.push(v.name || "Без имени"); else throw e; }
@@ -94,7 +101,7 @@ export function createCloud({ store, onChange, onLost, onState }) {
     }
     for (const s of far.values()) {
       if (gone.has(s.id)) continue;
-      await store.write(s.id, { ...s.data, id: s.id, at: s.at, sync: s.at, mediaBlob: null, voiceBlob: null, card: null, cardTall: null, far: Object.keys(s.files).length ? s.files : null }, true);
+      await store.write(s.id, { ...s.data, id: s.id, at: s.at, sync: s.at, mediaBlob: null, voiceBlob: null, musicBlob: null, card: null, cardTall: null, far: Object.keys(s.files).length ? s.files : null }, true);
       changed = true; stop();
     }
     return changed;
@@ -130,7 +137,7 @@ export function createCloud({ store, onChange, onLost, onState }) {
     // сфера с другого устройства: докачать её файлы
     async fill(v) {
       if (!v.far) return v;
-      const b = await fetchFiles("spheres/" + v.id, v.far), f = { ...b, far: null, mediaKind: b.mediaBlob ? v.mediaKind : null };
+      const b = await fetchFiles("spheres/" + v.id, v.far), f = { ...b, far: null, mediaKind: b.mediaBlob || v.mediaBlob ? v.mediaKind : null };
       await store.write(v.id, f).catch(() => {});
       return { ...v, ...f };
     },

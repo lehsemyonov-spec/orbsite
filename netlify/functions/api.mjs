@@ -3,8 +3,8 @@
 //   user/<ник>                      { salt, hash, code, epoch }   пароль и код восстановления — только отпечатками
 //   session/<отпечаток ключа>       { nick, epoch, till }
 //   try/<ник>                       { n, till }                   неудачные попытки входа
-//   sphere/<ник>/<id>               { at, data, files, ready, gifts }
-//   file/<ник>/<id>/<вид>/<номер>   часть фото, видео или голоса
+//   sphere/<ник>/<id>               { at, data, files, ready, gifts, next, spare }   next — новая музыка ещё едет, spare — место под прежней
+//   file/<ник>/<id>/<вид>/<номер>   часть фото, видео или голоса; у музыки вид с версией: music-<v>
 //   gift/<номер подарка>            { nick, id, from, letter, data, files }
 import { getStore } from "@netlify/blobs";
 import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
@@ -15,8 +15,9 @@ export const config = { path: "/api/*", rateLimit: { windowLimit: 240, windowSiz
 const PART = 3 * 1024 * 1024;                          // функция принимает до 6 МБ за раз, а файл в пути становится на треть больше
 const MAX_FILE = 40 * 1024 * 1024, MAX_SHELF = 300 * 1024 * 1024, MAX_SPHERES = 60, MAX_GIFTS = 40;
 const DAYS = 180, TRIES = 8, PAUSE = 10 * 60e3;
-const KINDS = { media: /^(image|video)\/[\w.+-]{1,40}$/, voice: /^(audio|video)\/[\w.+-]{1,40}(;\s*codecs=[\w.,"]{1,40})?$/ };
-const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000 };
+const KINDS = { media: /^(image|video)\/[\w.+-]{1,40}$/, voice: /^(audio|video)\/[\w.+-]{1,40}(;\s*codecs=[\w.,"]{1,40})?$/, music: /^(audio|video)\/[\w.+-]{1,40}$/ };
+const folder = (kind, f) => (f.v ? `${kind}-${f.v}` : kind);
+const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20 };
 const ABC = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";          // без похожих знаков: код переписывают от руки
 
 const hashPass = promisify(scrypt);
@@ -101,7 +102,7 @@ async function route(db, req, method, [what, a, b, c]) {
   // ---------- файлы частями ----------
   const sendPart = async (file, nick, id, kind, n) => {
     if (!file || !/^\d{1,2}$/.test(n) || +n >= file.parts) throw new Stop(404, "file");
-    const part = await db.get(`file/${nick}/${id}/${kind}/${+n}`, { type: "arrayBuffer" });
+    const part = await db.get(`file/${nick}/${id}/${folder(kind, file)}/${+n}`, { type: "arrayBuffer" });
     if (!part) throw new Stop(404, "file");
     return new Response(part, { headers: { "content-type": "application/octet-stream", "x-content-type-options": "nosniff", "cache-control": "private, max-age=3600" } });
   };
@@ -144,33 +145,43 @@ async function route(db, req, method, [what, a, b, c]) {
       for (const [f, n] of Object.entries(FIELDS)) data[f] = cut(q.data && q.data[f], n);
       data.createdAt = Number.isFinite(q.data && q.data.createdAt) ? q.data.createdAt : Date.now();
       data.mediaKind = ["image", "video"].includes(q.data && q.data.mediaKind) ? q.data.mediaKind : null;
-      if (old) Object.assign(files, old.files);              // файлы у готовой сферы не меняются
-      else {
-        for (const f of Object.keys(KINDS)) {
-          const x = q.files && q.files[f];
-          if (!x) continue;
-          if (!Number.isInteger(x.size) || x.size < 1 || !KINDS[f].test(x.type)) throw new Stop(400, "file");
-          if (x.size > MAX_FILE) throw new Stop(413, "big");
-          files[f] = { size: x.size, type: x.type, parts: Math.ceil(x.size / PART) };
-        }
-        const mine = await all(), sum = (o) => Object.values(o).reduce((r, x) => r + x.size, 0);
-        if (mine.length >= MAX_SPHERES || mine.reduce((r, v) => r + sum(v.files), sum(files)) > MAX_SHELF) throw new Stop(413, "full");
+      const sum = (o) => Object.values(o).reduce((r, x) => r + x.size, 0), known = old ? old.files : {};
+      Object.assign(files, known);                           // фото, видео и голос у готовой сферы не меняются, музыка — может
+      if (!data.musicV) delete files.music;
+      for (const f of Object.keys(KINDS)) {
+        const x = q.files && q.files[f];
+        if (!x || (known[f] && (f !== "music" || known[f].v === data.musicV))) continue;
+        if (old && f !== "music") continue;
+        if (!Number.isInteger(x.size) || x.size < 1 || !KINDS[f].test(x.type)) throw new Stop(400, "file");
+        if (x.size > MAX_FILE) throw new Stop(413, "big");
+        if (f === "music" && !/^[a-z0-9]{4,20}$/.test(data.musicV)) throw new Stop(400, "file");
+        files[f] = { size: x.size, type: x.type, parts: Math.ceil(x.size / PART), ...(f === "music" ? { v: data.musicV } : {}) };
       }
-      const v = { at: Number.isFinite(q.at) ? q.at : Date.now(), data, files, ready: old ? old.ready : !Object.keys(files).length, gifts: old ? old.gifts : [] };
-      await db.setJSON(k, v);
-      return json({ ready: v.ready, files });
+      const send = Object.keys(files).filter((f) => files[f] !== known[f] || (old && !old.ready)), at = Number.isFinite(q.at) ? q.at : Date.now();
+      let spare = old ? old.spare || 0 : 0;
+      if (send.length || !old) {
+        const mine = (await all()).filter((v) => v.id !== id);
+        if (mine.length >= MAX_SPHERES || mine.reduce((r, v) => r + sum(v.files) + (v.spare || 0), sum(files) + spare) > MAX_SHELF) throw new Stop(413, "full");
+      }
+      if (known.music && files.music !== known.music) spare += known.music.size;      // прежняя музыка остаётся: на неё могут ссылаться подарки
+      const base = { ready: old ? old.ready : !send.length, gifts: old ? old.gifts : [], spare };
+      // готовая сфера меняет музыку: до конца загрузки на полке остаётся прежняя версия
+      await db.setJSON(k, old && old.ready && send.length ? { ...old, next: { at, data, files, spare } } : { at, data, files, ...base });
+      return json({ ready: !send.length, files, send });
     }
     if (!old) { if (method === "DELETE") return json({}); throw new Stop(404, "sphere"); }
-    if (method === "PUT" && Object.hasOwn(old.files, b)) {
-      const f = old.files[b], n = +c, part = await req.arrayBuffer();
-      if (old.ready || !Number.isInteger(n) || n < 0 || n >= f.parts || part.byteLength !== Math.min(PART, f.size - n * PART)) throw new Stop(400, "part");
-      await db.set(`file/${nick}/${id}/${b}/${n}`, part);
+    const going = old.next || old;
+    if (method === "PUT" && Object.hasOwn(going.files, b)) {
+      const f = going.files[b], n = +c, part = await req.arrayBuffer();
+      if ((old.ready && !(old.next && b === "music")) || !Number.isInteger(n) || n < 0 || n >= f.parts || part.byteLength !== Math.min(PART, f.size - n * PART)) throw new Stop(400, "part");
+      await db.set(`file/${nick}/${id}/${folder(b, f)}/${n}`, part);
       return json({});
     }
     if (method === "POST" && b === "ready") {
       const have = new Set((await db.list({ prefix: `file/${nick}/${id}/` })).blobs.map((x) => x.key));
-      for (const [f, x] of Object.entries(old.files)) for (let n = 0; n < x.parts; n++) if (!have.has(`file/${nick}/${id}/${f}/${n}`)) throw new Stop(409, "parts");
-      await db.setJSON(k, { ...old, ready: true });
+      for (const [f, x] of Object.entries(going.files)) for (let n = 0; n < x.parts; n++) if (!have.has(`file/${nick}/${id}/${folder(f, x)}/${n}`)) throw new Stop(409, "parts");
+      const { next, ...now } = old;
+      await db.setJSON(k, { ...now, ...next, ready: true });
       return json({});
     }
     if (method === "GET" && b) return sendPart(Object.hasOwn(old.files, b) ? old.files[b] : null, nick, id, b, c || "");

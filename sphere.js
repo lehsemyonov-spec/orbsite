@@ -11,7 +11,8 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend, makeShell, makeParts, makeTwin, setStyle, makeSnow, makeFigure, makeGlow, COLORS, colorOf, tintMatrix, styleOf } from "./crystal.js";
 import { SHAPES, FORMS, shapeOf, surface, table } from "./shapes.js";
-import { fillWalls, wallOf, createWall } from "./walls.js";
+import { fillWalls, wallOf, createWall, createWallView } from "./walls.js";
+import { createMusicField, openMusic } from "./music.js";
 import { FIGURES, figureOf } from "./figures.js";
 import { ACTS } from "./acts.js";
 import { isFresh, revNow, revReady } from "./version.js";
@@ -80,7 +81,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   let step = 1, media = null, mediaJob = 0, running = false;
   // голос: voice — открытая запись, speak — она сейчас звучит (огонь дышит в такт)
   let voice = null, speak = null;
-  const voiceField = createVoiceField({ context: audioContext, onChange: (v) => { voice = v; cards = {}; card = null; updateNext(); }, onBusy: (on) => { talking = on; if (on) draft.drop(); updateNext(); }, onAsk: () => draft.keep() });
+  const voiceField = createVoiceField({ context: audioContext, onChange: (v) => { voice = v; cards = {}; card = null; markVoice(); updateNext(); }, onBusy: (on) => { talking = on; if (on) draft.drop(); updateNext(); }, onAsk: () => draft.keep() });
   // в предпросмотре на claude.ai страница перезагружается, когда разрешают микрофон: набранное ждёт в черновике 10 минут
   const DRAFT = "rodnoe-draft";
   const draft = {
@@ -90,6 +91,36 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   };
   let talking = false;
   let music = null;               // остановка музыки ролика
+  let track = null;               // своя музыка человека; null — играет наша
+  const musicField = createMusicField({
+    boxes: [$("#bMusic"), $("#mMusic")], context: audioContext,
+    sample: () => { const ac = audioContext(); return playMusic(ac, [ac.destination], { ...cardPlan(), ducks: [] }); },
+    onPlay: (on) => { if (on) hushVoice(); hush(on); },
+    onChange(t) {
+      track = t; cards = {}; pickCard();
+      if (store && savedId) store.patch(savedId, { musicBlob: t ? t.blob : null, musicName: t ? t.name : "", musicV: t ? t.v : "", card: null, cardTall: null }).catch(() => {});
+    },
+  });
+  // «Послушать, как заговорит»: сфера поворачивается фигуркой, и та светится в такт записанному голосу — как в ролике
+  const sayBtns = [...root.querySelectorAll("[data-say]")];
+  function sayStop() { if (!speak || !speak.demo) return; const s = speak; speak = null; s.stop(); }
+  function say() {
+    if (speak && speak.demo) return sayStop();
+    const ac = audioContext();
+    if (!voice || !ac || rec || busy) return;
+    musicField.hush(); hushVoice(); hush(true);
+    const fig = !!figureOf(figure).src;
+    if (gl) face = { p: fig ? ram : textPlane, t: performance.now() + (voice.dur + 1.6) * 1000 };
+    const me = { t0: performance.now() + 900, demo: true, stop() { clearTimeout(this.timer); this.end(); hush(false); sayBtns.forEach((b) => { b.textContent = SAY; }); if (face) face.t = 0; } };
+    me.end = playVoice(voice, ac, [ac.destination], null, 0.9);
+    me.timer = setTimeout(() => { if (speak === me) sayStop(); }, (voice.dur + 1.2) * 1000);
+    speak = me;
+    sayBtns.forEach((b) => { b.textContent = "Остановить"; });
+  }
+  const SAY = "Послушать, как заговорит";
+  sayBtns.forEach((b) => b.addEventListener("click", say));
+  // голос появился или пропал: слова на вкладке «Фигурка» и значок звука на выбранной
+  function markVoice() { root.classList.toggle("has-voice", !!voice); }
   function hushVoice() { if (music) { music(); music = null; } if (speak) { const s = speak; speak = null; s.stop(); } }
   // музыка, голос и звук видео по расписанию ролика
   function startSound(outs, audible) {
@@ -100,7 +131,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     }
     if (!ac) return;
     if (audible && M && media.sound) stops.push(playTrack(media.sound, ac, outs(), M.open, M.close));
-    if (audible) stops.push(playMusic(ac, outs(), P));
+    if (audible) stops.push(playMusic(ac, outs(), P, track));
     music = () => stops.forEach((f) => f());
   }
   const openVideo = async (file) => { const m = await loadVideo(file), ac = audioContext(); m.sound = ac ? await openTrack(m.blob, ac) : null; return m; };
@@ -819,6 +850,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   }
   fmtInputs.forEach((i) => i.addEventListener("change", () => { if (i.checked && !rec) setFormat(i.value === "tall"); }));
   setFormat(CARD === TALL);
+  const wallView = createWallView({ tall: () => CARD === TALL, onPick(id) { const i = bgInputs.find((x) => x.value === id); if (i && !i.checked) { i.checked = true; i.dispatchEvent(new Event("change")); } } });
+  root.querySelectorAll("[data-wall-zoom]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (!rec) wallView(b.dataset.wallZoom); }));
   bgInputs.forEach((i) => i.addEventListener("change", () => { if (!i.checked || rec) return; setCardBg(i.value); if (store && savedId) store.patch(savedId, { bg: cardBg }).catch(() => {}); }));
   function pickColor(id) {
     if (rec) return;
@@ -904,7 +937,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const dist = Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2));
     cam.setViewOffset(CARD.w, CARD.h, 0, space ? (tall ? 190 : 68) : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h });
+    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h, snow: !wallOf(cardBg).plain });
     const half = CARD.h / 2 / rr, halfW = half * CARD.w / CARD.h, near = tall ? halfW / (0.64 * SHAPES[form].side) : half / (0.80 * SHAPES[form].side);      // near — чтобы сторона заняла весь экран
     {
       const g = document.createElement("canvas").getContext("2d"), W = textCanvas.width, side = SHAPES[form].side, L = layoutText(g, W, nameIn.value.trim(), textIn.value.trim());
@@ -948,7 +981,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       onProgress(0);
       if (st.film.video) { const v = mediaPlane.material.map = st.film.video; v.repeat.copy(map.repeat); v.offset.copy(map.offset); }      // в сфере — те же кадры, что и во весь экран
       const ac = new OfflineAudioContext(2, Math.ceil(plan.len * 48000), 48000);
-      playMusic(ac, [ac.destination], plan);
+      playMusic(ac, [ac.destination], plan, track);
       if (voice) playVoice(voice, ac, [ac.destination], null, plan.voiceAt);
       if (plan.media && media.sound) playTrack(media.sound, ac, [ac.destination], plan.media.open, plan.media.close);
       const [sound] = await Promise.all([ac.startRendering(), st.film.loaded]);
@@ -1054,6 +1087,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     if (once) setFormat(portrait());             // получатель смотрит в том положении, в каком держит телефон
     film.classList.toggle("is-tall", CARD === TALL);
     filmGet.hidden = !!onHit;                    // подарок ещё не свой: скачать его можно со своей полки
+    musicField.hush(); sayStop();
     film.showModal();
     hush(true);
     filmLoad.hidden = false; filmLoad.textContent = "Открываем…"; filmBar.style.transform = "scaleX(0)";
@@ -1141,7 +1175,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
   textIn.addEventListener("input", () => { countEl.textContent = `${textIn.value.length} / 300`; updateNext(); });
   panel.addEventListener("submit", (e) => { e.preventDefault(); go(+1); });
   backBtn.addEventListener("click", () => go(-1));
-  skipBtn.addEventListener("click", () => { clearMedia(); voiceField.reset(); voice = null; go(+1, true); });
+  skipBtn.addEventListener("click", () => { clearMedia(); voiceField.reset(); voice = null; markVoice(); go(+1, true); });
 
   async function go(dir, skipMedia) {
     voiceField.quiet();
@@ -1158,9 +1192,17 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     gsap.globalTimeline.timeScale(1);
     busy = false;
     if (running && next === 4 && onReady) onReady();
+    if (running && next === 4) meetFigure();
     if (running) updateNext();
   }
   // «Поставить на полку»: сфера встаёт на полку «Мои сферы», дальше — домой через пульсар
+  // сфера готова: знакомим с фигуркой. Есть голос — сразу её вкладка; нет — сфера сама поворачивается к ней, а вкладка мерцает
+  function meetFigure() {
+    if (voice) figTab().click();
+    const at = step;
+    setTimeout(() => { if (running && step === at && step === 4 && mode === "build" && gl && !rec && !drag && !face && !busy && figureOf(figure).src) face = { p: ram, t: performance.now() + 5200 }; }, voice ? 300 : 2600);
+  }
+  const figTab = () => $("#bTab3");
   let adding = false;
   async function addToShelf() {
     if (step !== 4 || mode !== "build" || rec || busy || adding) return;
@@ -1172,6 +1214,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
         id, createdAt, color, form, figure, bg: cardBg,
         name: nameIn.value.trim(), text: textIn.value.trim(),
         mediaKind: media ? media.kind : null, mediaBlob: media ? media.blob : null, voiceBlob: voice ? voice.blob : null,
+        musicBlob: track ? track.blob : null, musicName: track ? track.name : "", musicV: track ? track.v : "",
         ...(CARD === TALL ? { card: null, cardTall: card } : { card, cardTall: null }),      // если открытку уже записали; иначе запишется с полки
       });
     } catch (e) { showError("Не получилось сохранить: в браузере нет места или он закрыт для записи. Скачай открытку."); return; }
@@ -1227,7 +1270,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     cb.classList.toggle("is-recording", recNow);
     sb.textContent = "Отправить";
     cb.disabled = false; sb.disabled = recNow;
-    [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...fmtInputs, ...galleryBtns].forEach((i) => { i.disabled = recNow; });
+    [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...fmtInputs, ...galleryBtns, ...sayBtns].forEach((i) => { i.disabled = recNow; });
+    musicField.lock(recNow);
     homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = mineGift.disabled = recNow;
   }
   async function ensureCard() {
@@ -1352,7 +1396,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     busy = false;
     nameIn.value = ""; textIn.value = ""; countEl.textContent = "0 / 300";
     clearMedia();
-    hushVoice(); voiceField.reset(); voice = null; talking = false;
+    hushVoice(); voiceField.reset(); voice = null; talking = false; track = null; musicField.set(null); markVoice();
     if (gl) {
       [...frags, ...crystals].forEach((f) => { gsap.killTweensOf(f); f.p = 0; f.vis = 1; });
       gsap.killTweensOf([dust, glass, op, shell.material.uniforms.uFlash, flash.material, flash.scale, beam.material.uniforms.uAlpha, beam.material.uniforms.uGrow]);
@@ -1431,9 +1475,13 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     let m = null, v = null;
     if (data.mediaBlob) { try { m = data.mediaKind === "video" ? await openVideo(data.mediaBlob) : await loadImage(data.mediaBlob); } catch (e) { m = null; } }
     if (data.voiceBlob) { try { v = await openVoice(data.voiceBlob, audioContext()); } catch (e) { v = null; } }
+    let t = null;
+    if (data.musicBlob) { try { t = await openMusic(data.musicBlob, data.musicName || "Своя музыка", data.musicV || "", audioContext()); } catch (e) { t = null; } }
     if (!same()) { releaseMedia(m); return; }
     if (m) { media = m; if (level === 3) setMediaSide(); }
     if (v) voice = v;
+    if (t) { track = t; musicField.set(t); }
+    markVoice();
   }
   let bare = false;                // файлы сферы с другого устройства не докачались: открытку без них не запоминаем
   // frozen — подарок по ссылке: та же сфера, но холодная и во льду, без панели (см. hit)
@@ -1466,7 +1514,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     }
     await attach(data);
     bare = !!data.far;
-    if (bare) showError("Фото, видео и голос не загрузились. Проверь интернет и открой сферу ещё раз.");
+    if (bare) showError("Фото, видео или звук не загрузились. Проверь интернет и открой сферу ещё раз.");
     if (!running || mode !== "view") return;
     root.hidden = false;
     gsap.fromTo(root, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power1.inOut" });
@@ -1562,11 +1610,14 @@ function fillTiles(box, kind, list) {
   }));
 }
 // вкладки «Форма · Дизайн · Внутри · Фон»
+const MET = "rodnoe-met-figure";                    // во вкладку «Фигурка» уже заглядывали
 function lookTabs(box) {
   const tabs = [...box.querySelectorAll("[role=tab]")], open = (t, focus) => {
     tabs.forEach((x) => { const on = x === t; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; $("#" + x.getAttribute("aria-controls")).hidden = !on; });
     if (focus) t.focus();
+    if (t.hasAttribute("data-new")) { document.querySelectorAll("[data-new]").forEach((x) => x.removeAttribute("data-new")); try { localStorage.setItem(MET, "1"); } catch (e) { /* хранилище закрыто */ } }
   };
+  try { if (localStorage.getItem(MET)) tabs.forEach((t) => t.removeAttribute("data-new")); } catch (e) { /* то же */ }
   tabs.forEach((t, i) => {
     t.addEventListener("click", () => open(t));
     t.addEventListener("keydown", (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); open(tabs[(i + d + tabs.length) % tabs.length], true); } });

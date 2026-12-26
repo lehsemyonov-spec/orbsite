@@ -4,8 +4,8 @@ import { saveFile } from "./save.js";
 
 const $ = (s) => document.querySelector(s);
 const LIST = "полка.json";
-const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000 };
-const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg", "audio/webm": "webm" };
+const FIELDS = { name: 40, text: 300, color: 20, form: 20, figure: 20, bg: 20, from: 40, letter: 1000, musicName: 80, musicV: 20 };
+const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/wav": "wav", "audio/x-wav": "wav", "audio/ogg": "ogg", "audio/webm": "webm", "audio/flac": "flac", "audio/x-flac": "flac", "audio/aac": "aac" };
 const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? "сфера" : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? "сферы" : "сфер");
 const mb = (n) => (n < 1e5 ? "меньше 0,1 МБ" : `${(n / 1048576).toFixed(n < 1e7 ? 1 : 0).replace(".", ",")} МБ`);
 const enc = new TextEncoder();
@@ -69,7 +69,7 @@ async function unzip(file) {
 }
 
 // ---------- полка ↔ файл ----------
-const size = (v) => (v.mediaBlob ? v.mediaBlob.size : 0) + (v.voiceBlob ? v.voiceBlob.size : 0);
+const size = (v) => (v.mediaBlob ? v.mediaBlob.size : 0) + (v.voiceBlob ? v.voiceBlob.size : 0) + (v.musicBlob ? v.musicBlob.size : 0);
 async function pack(list, onProgress) {
   const files = [], spheres = [], total = list.reduce((s, v) => s + size(v), 0) || 1;
   list.forEach((v, i) => {
@@ -78,6 +78,7 @@ async function pack(list, onProgress) {
     const add = (key, blob, title) => { if (!blob) return; const type = (blob.type || "").split(";")[0], name = `${dir}/${title}.${EXT[type] || "bin"}`; s[key] = { file: name, type: blob.type }; files.push({ name, blob }); };
     add("media", v.mediaBlob, v.mediaKind === "video" ? "видео" : "фото");
     add("voice", v.voiceBlob, "голос");
+    add("music", v.musicBlob, "музыка");
     spheres.push(s);
   });
   let done = 0;
@@ -95,6 +96,7 @@ async function unpack(file) {
     const take = (x, re) => { if (!x || typeof x.file !== "string") return null; const b = files.get(x.file.normalize("NFC")), type = String(x.type || ""); if (!b || !re.test(type)) { lost++; return null; } return b.slice(0, b.size, type); };
     if (["image", "video"].includes(s.mediaKind) && (v.mediaBlob = take(s.media, /^(image|video)\//))) v.mediaKind = s.mediaKind;
     v.voiceBlob = take(s.voice, /^(audio|video)\//);
+    v.musicBlob = take(s.music, /^(audio|video)\//);
     return v;
   });
   return { list, lost };

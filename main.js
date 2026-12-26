@@ -1019,7 +1019,7 @@
         st.getAll().onsuccess = (e) => e.target.result.forEach((v) => { if (!v.owner) st.put({ ...v, owner: account.nick }, v.id); });
       }),
       // записанная открытка (card) остаётся в браузере, всё остальное уходит на сервер
-      patch(id, f) { const own = "card" in f || "cardTall" in f; return this.write(id, own ? f : { ...f, at: Date.now() }).then(() => { if (!own) cloudSoon(); }); },
+      patch(id, f) { const own = Object.keys(f).every((k) => k === "card" || k === "cardTall"); return this.write(id, own ? f : { ...f, at: Date.now() }).then(() => { if (!own) cloudSoon(); }); },
       del: (id) => tx("readwrite", (st) => st.delete(id)).then(() => { if (cloud) cloud.removed(id); }),
       // для cloud.js: записать как есть; add — создать, если такой ещё нет
       write: (id, f, add) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { const v = e.target.result; if (v || add) st.put({ owner: account.nick, ...v, ...f }, id); }; }),
@@ -1412,8 +1412,8 @@
     }
     async function keepGift() {
       if (gifted.files) await gifted.files;                  // фото и голос могли ещё не доехать
-      const { name, text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null } = gifted, createdAt = Date.now();
-      await sphereStore.put({ id: createdAt.toString(36) + Math.random().toString(36).slice(2, 7), createdAt, name, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, card: null });
+      const { name, text, color, form, figure, from, letter, bg = "none", mediaKind = null, mediaBlob = null, voiceBlob = null, musicBlob = null, musicName = "", musicV = "" } = gifted, createdAt = Date.now();
+      await sphereStore.put({ id: createdAt.toString(36) + Math.random().toString(36).slice(2, 7), createdAt, name, text, color, form, figure, from, letter, bg, mediaKind, mediaBlob, voiceBlob, musicBlob, musicName, musicV, card: null });
       updateMineLinks();
       forgetLink();
       reveal.hide();

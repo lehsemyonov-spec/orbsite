@@ -3,13 +3,15 @@
 //   color — однотонный; src — картинка 3:2 или 16:9, thumb — уменьшенная для галереи
 //   dim   — насколько притемнить, 0…1; at — что держать в кадре, если картинку приходится обрезать (как object-position)
 //   tallAt — то же для вертикального ролика; tallSrc — отдельная картинка 9:16 для него (файл в assets/walls/), если есть
+//   plain — совсем чистый: перед камерой не идёт снег
 //   gone  — убран из выбора, но остаётся у сфер, сохранённых с ним
 //   fx    — чем живёт картинка (см. createWall). Движения мелкие и медленные: главной остаётся сфера.
 import * as THREE from "./vendor/three.module.min.js";
 
 const pic = (id, name, fx, more) => ({ id, name, src: `assets/walls/${id}.webp`, thumb: `assets/walls/${id}-s.webp`, fx, ...more });
 export const WALLS = [
-  { id: "none", name: "Чёрный", color: "#000000" },          // по умолчанию
+  { id: "none", name: "Снежная ночь", night: true },         // по умолчанию: темнота с мерцающими снежинками (night.js)
+  { id: "c-black", name: "Чёрный", color: "#000000", fx: {}, plain: true },      // просто чёрный: без снега и блёсток
   { id: "c-night", name: "Ночной синий", color: "#14204a" },
   { id: "c-blue", name: "Синий", color: "#1f4bb8" },
   { id: "c-sky", name: "Голубой", color: "#6fa9d6" },
@@ -52,8 +54,42 @@ export function fillWalls(box) {
       s.append(p, w.name); pics.append(l);
     }
     l.append(i, s);
+    if (w.src) {                                           // лупа: посмотреть картинку целиком
+      const z = document.createElement("button");
+      z.type = "button"; z.className = "card-bg__zoom"; z.dataset.wallZoom = w.id; z.setAttribute("aria-label", `Открыть фон «${w.name}» на весь экран`);
+      z.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><span>Открыть</span>';
+      l.append(z);
+    }
   }
   box.append(pal, pics);
+}
+
+// ---------- фон на весь экран ----------
+// Картинка в том же кадре, что и в ролике, вертикальном или горизонтальном. onPick(id) — «Поставить этот фон», tall() — какой формат выбран сейчас
+export function createWallView({ onPick, tall }) {
+  const $ = (s) => document.querySelector(s), box = $("#wallview"), frame = $("#wallviewFrame"), img = $("#wallviewImg"), list = WALLS.filter((w) => w.src && !w.gone);
+  let i = 0;
+  const fmt = [...box.querySelectorAll("[data-wall-fmt]")];
+  function draw() {
+    const w = list[i], up = fmt[0].checked;
+    frame.classList.toggle("is-tall", up);
+    img.src = up && w.tallSrc ? w.tallSrc : w.src;
+    img.alt = `Фон «${w.name}»`;
+    img.style.objectPosition = (up && !w.tallSrc && w.tallAt) || w.at || "50% 50%";
+    $("#wallviewName").textContent = w.name;
+  }
+  const move = (d) => { i = (i + d + list.length) % list.length; draw(); };
+  fmt.forEach((x) => x.addEventListener("change", draw));
+  $("#wallviewPrev").addEventListener("click", () => move(-1));
+  $("#wallviewNext").addEventListener("click", () => move(1));
+  $("#wallviewPick").addEventListener("click", () => { box.close(); onPick(list[i].id); });
+  $("#wallviewClose").addEventListener("click", () => box.close());
+  box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") e.stopPropagation();
+    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && e.target.type !== "radio") move(e.key === "ArrowRight" ? 1 : -1);
+  });
+  return (id) => { i = Math.max(0, list.findIndex((w) => w.id === id)); const up = tall(); fmt[0].checked = up; fmt[1].checked = !up; draw(); box.showModal(); };
 }
 
 // ---------- живая картинка ----------
@@ -72,9 +108,9 @@ export function createWall(w, img, { small, still, tall } = {}) {
   const m = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
     uniforms: { t: v(src), T: v(0), dim: v(w.dim || 0), asp: v(iw / ih), sway: v(f.sway || 0), lights: v(f.lights || 0), glint: v(f.glint || 0), burst: v(f.burst || 0), wave: v(f.wave || 0),
-      fire: v(new THREE.Vector4(...(f.fire || [0, 0, 0, 0]))), dust: v(new THREE.Vector3(...d)), glitter: v(f.glitter || 0), up: v(f.up ? -1 : 1), on: v(1), flat_: v(flat ? 1 : 0), spill: v(new THREE.Vector3()), cen: v(new THREE.Vector2(0.5, 0.5)), lit: v(9), base: v(1), zoom: v(1), fall: v(1), pan: v(new THREE.Vector2()) },
+      fire: v(new THREE.Vector4(...(f.fire || [0, 0, 0, 0]))), dust: v(new THREE.Vector3(...d)), glitter: v(f.glitter || 0), up: v(f.up ? -1 : 1), on: v(1), flat_: v(flat ? 1 : 0), pure: v(w.plain ? 0.06 : 1), spill: v(new THREE.Vector3()), cen: v(new THREE.Vector2(0.5, 0.5)), lit: v(9), base: v(1), zoom: v(1), fall: v(1), pan: v(new THREE.Vector2()) },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform float T, dim, asp, sway, lights, glint, burst, wave, glitter, up, on, flat_, lit, base, zoom, fall; uniform vec2 cen, pan; uniform vec3 spill; uniform vec4 fire; uniform vec3 dust;
+    fragmentShader: `varying vec2 vUv; uniform sampler2D t; uniform float T, dim, asp, sway, lights, glint, burst, wave, glitter, up, on, flat_, lit, base, zoom, fall; uniform float pure; uniform vec2 cen, pan; uniform vec3 spill; uniform vec4 fire; uniform vec3 dust;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main() {
@@ -118,7 +154,7 @@ export function createWall(w, img, { small, still, tall } = {}) {
           float fy = 0.5 - (cen.y - v.y), fl = smoothstep(0.17, 0.10, fy); col *= 0.50 + 0.85 * exp(-cr * cr * 1.9) + 0.10 * fl; col *= 1.0 - 0.28 * smoothstep(0.02, 0.0, abs(fy - 0.135)) * smoothstep(1.3, 0.2, cr);
         }
         // свет сферы ложится на предметы, ближние — сильнее
-        col += spill * (obj * (col * 2.2 + 0.05) * exp(-cr * cr * 1.1) + 0.045 * exp(-cr * cr * 4.0));
+        col += spill * (obj * (col * 2.2 + 0.05) * exp(-cr * cr * 1.1) + 0.045 * pure * exp(-cr * cr * 4.0));
         float wave = smoothstep(0.0, 0.35, lit - cr);
         col *= mix(base, 1.0 + 0.9 * wave * (1.0 - smoothstep(0.0, 0.8, lit - cr)) * step(lit, 8.0), wave);      // по краю волны света обстановка вспыхивает ярче
         gl_FragColor = vec4(max(col * (1.0 - dim), 0.0) * on + (h(vUv * 911.0 + fract(T)) - 0.5) * 0.0012, 1.0);

@@ -78,7 +78,7 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
   text.addEventListener("input", () => { count.textContent = text.value.length > 800 ? `${text.value.length} / 1000` : ""; });
   // ---------- ссылка ----------
   const gift = () => ({ name: chosen.name, text: chosen.text, color: chosen.color, form: chosen.form, figure: chosen.figure, bg: chosen.bg || "none", from: from.value.trim(), letter: text.value.trim() });
-  const inside = () => !!(chosen.mediaKind || chosen.mediaBlob || chosen.voiceBlob || chosen.far);
+  const inside = () => !!(chosen.mediaKind || chosen.mediaBlob || chosen.voiceBlob || chosen.musicBlob || chosen.far);
   let link = "", made = "", job = 0;                  // link — готовая ссылка, made — для чего она сделана
   // ссылка готовится до нажатия «Скопировать»: в буфер обмена браузер пускает только сразу после нажатия
   async function makeLink() {
@@ -91,11 +91,11 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
     if (send && media) {
       say("Готовим ссылку…");
       try {
-        const r = await send(chosen, g.from, g.letter, (p) => say(`Отправляем фото и голос на сервер: ${Math.round(p * 100)} %`));
+        const r = await send(chosen, g.from, g.letter, (p) => say(`Отправляем файлы на сервер: ${Math.round(p * 100)} %`));
         url = head + "gift-s" + r.gift;
         if (r.big.length) note = `Слишком большой файл не поместился (${r.big.join(", ")}): сфера придёт без него.`;
       } catch (e) { note = e.code === "offline" ? "Нет связи, поэтому ссылка пока без фото и голоса." : e.code === "full" ? "На твоей полке закончилось место, поэтому ссылка будет без фото и голоса." : "Сервер не ответил, поэтому ссылка пока без фото и голоса."; }
-    } else if (media) note = server ? "Чтобы по ссылке пришли фото, видео и голос, войди под своим ником: кнопка «Войти» на главном экране." : "Фото, видео и голос в ссылку не помещаются: сфера придёт без них. Они есть в видеооткрытке, её можно отправить отдельно.";
+    } else if (media) note = server ? "Чтобы по ссылке пришли фото, видео, голос и своя музыка, войди под своим ником: кнопка «Войти» на главном экране." : "Фото, видео, голос и своя музыка в ссылку не помещаются: сфера придёт без них. Они есть в видеооткрытке, её можно отправить отдельно.";
     if (!url) url = head + await pack(g);
     if (my !== job) return;
     link = url; if (!note || !send) made = want;
@@ -129,7 +129,7 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
     try { await navigator.share({ title: "Сфера для тебя", text: chosen.name ? `${chosen.name}, это тебе` : "Сфера для тебя", url: link }); }
     catch (e) { if (!e || e.name !== "AbortError") linkNote.textContent = "Поделиться не вышло. Скопируй ссылку"; }
   });
-  $("#giftLinkLook").addEventListener("click", () => onLook({ ...gift(), ...(share() || framed ? { mediaKind: chosen.mediaKind, mediaBlob: chosen.mediaBlob, voiceBlob: chosen.voiceBlob } : {}) }));
+  $("#giftLinkLook").addEventListener("click", () => onLook({ ...gift(), ...(share() || framed ? { mediaKind: chosen.mediaKind, mediaBlob: chosen.mediaBlob, voiceBlob: chosen.voiceBlob, musicBlob: chosen.musicBlob, musicName: chosen.musicName } : {}) }));
   $("#giftLinkEdit").addEventListener("click", closeLink);
   async function copy(t) {
     try { await navigator.clipboard.writeText(t); return true; }

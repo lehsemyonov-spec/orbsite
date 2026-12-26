@@ -342,6 +342,7 @@
               <button class="voice__link" type="button" id="vPlay">Послушать</button>
               <button class="voice__link" type="button" id="vDel">Удалить</button>
               <i class="voice__bar" id="vBar"></i>
+              <p class="voice__who"><img src="assets/figures/thumb/cat.webp" alt="" width="34" height="34"><img src="assets/figures/thumb/bear.webp" alt="" width="34" height="34"><img src="assets/figures/thumb/ram.webp" alt="" width="34" height="34"><span class="look__say--no">Твой голос произнесёт фигурка внутри сферы</span><span class="look__say--yes">Готово! На&nbsp;следующем шаге выбери, кто его произнесёт</span></p>
               <p class="builder__error" id="vErr" role="alert" hidden></p>
             </div>
             <p class="builder__error" id="bError" role="alert" hidden></p>
@@ -356,13 +357,15 @@
               <div class="look__tabs" role="tablist" aria-label="Вид сферы">
                 <button type="button" role="tab" id="bTab1" aria-controls="bPane1" aria-selected="true">Форма</button>
                 <button type="button" role="tab" id="bTab2" aria-controls="bPane2" aria-selected="false" tabindex="-1">Дизайн</button>
-                <button type="button" role="tab" id="bTab3" aria-controls="bPane3" aria-selected="false" tabindex="-1">Внутри</button>
+                <button type="button" role="tab" id="bTab3" aria-controls="bPane3" aria-selected="false" tabindex="-1" data-new>Фигурка</button>
                 <button type="button" role="tab" id="bTab4" aria-controls="bPane4" aria-selected="false" tabindex="-1">Фон</button>
+                <button type="button" role="tab" id="bTab5" aria-controls="bPane5" aria-selected="false" tabindex="-1">Музыка</button>
               </div>
               <div class="look__pane" role="tabpanel" id="bPane1" aria-labelledby="bTab1"><div class="tiles" id="bForms" role="radiogroup" aria-label="Форма"></div></div>
               <div class="look__pane colors" role="tabpanel" id="bPane2" aria-labelledby="bTab2" hidden><div class="colors__list" id="bOrbs" role="radiogroup" aria-label="Дизайн"></div><button class="colors__all" type="button" data-gallery>Все</button></div>
-              <div class="look__pane" role="tabpanel" id="bPane3" aria-labelledby="bTab3" hidden><div class="tiles" id="bFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
+              <div class="look__pane" role="tabpanel" id="bPane3" aria-labelledby="bTab3" hidden><p class="look__say look__say--no">Фигурка живёт внутри сферы и оживает в&nbsp;ролике. А&nbsp;если записать голосовое поздравление, она произнесёт его за&nbsp;тебя: засветится и&nbsp;запульсирует в&nbsp;такт.</p><p class="look__say look__say--yes">Кто заговорит твоим голосом? Выбери фигурку: она произнесёт поздравление и&nbsp;будет светиться в&nbsp;такт словам. <button type="button" class="look__hear" data-say>Послушать, как заговорит</button></p><div class="tiles" id="bFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
               <div class="look__pane card-bg" role="tabpanel" id="bPane4" aria-labelledby="bTab4" hidden><div id="bWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
+              <div class="look__pane" role="tabpanel" id="bPane5" aria-labelledby="bTab5" hidden><div class="music" id="bMusic"></div></div>
             </div>
             <div class="fmt" role="radiogroup" aria-label="Формат ролика"><label><input type="radio" name="fmtB" value="tall" data-fmt><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/></svg>Для телефона</span></label><label><input type="radio" name="fmtB" value="wide" data-fmt><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/></svg>Для компьютера</span></label></div>
             <button class="btn btn--ghost btn--sm builder__film" type="button" id="bFilm">Посмотреть ролик</button>
@@ -383,13 +386,15 @@
               <div class="look__tabs" role="tablist" aria-label="Вид сферы">
                 <button type="button" role="tab" id="mTab1" aria-controls="mPane1" aria-selected="true">Форма</button>
                 <button type="button" role="tab" id="mTab2" aria-controls="mPane2" aria-selected="false" tabindex="-1">Дизайн</button>
-                <button type="button" role="tab" id="mTab3" aria-controls="mPane3" aria-selected="false" tabindex="-1">Внутри</button>
+                <button type="button" role="tab" id="mTab3" aria-controls="mPane3" aria-selected="false" tabindex="-1" data-new>Фигурка</button>
                 <button type="button" role="tab" id="mTab4" aria-controls="mPane4" aria-selected="false" tabindex="-1">Фон</button>
+                <button type="button" role="tab" id="mTab5" aria-controls="mPane5" aria-selected="false" tabindex="-1">Музыка</button>
               </div>
               <div class="look__pane" role="tabpanel" id="mPane1" aria-labelledby="mTab1"><div class="tiles" id="mForms" role="radiogroup" aria-label="Форма"></div></div>
               <div class="look__pane colors" role="tabpanel" id="mPane2" aria-labelledby="mTab2" hidden><div class="colors__list" id="mOrbs" role="radiogroup" aria-label="Дизайн"></div><button class="colors__all" type="button" data-gallery>Все</button></div>
-              <div class="look__pane" role="tabpanel" id="mPane3" aria-labelledby="mTab3" hidden><div class="tiles" id="mFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
+              <div class="look__pane" role="tabpanel" id="mPane3" aria-labelledby="mTab3" hidden><p class="look__say look__say--no">Фигурка живёт внутри сферы и оживает в&nbsp;ролике. А&nbsp;если записать голосовое поздравление, она произнесёт его за&nbsp;тебя: засветится и&nbsp;запульсирует в&nbsp;такт.</p><p class="look__say look__say--yes">Кто заговорит твоим голосом? Выбери фигурку: она произнесёт поздравление и&nbsp;будет светиться в&nbsp;такт словам. <button type="button" class="look__hear" data-say>Послушать, как заговорит</button></p><div class="tiles" id="mFigs" role="radiogroup" aria-label="Фигурка внутри"></div></div>
               <div class="look__pane card-bg" role="tabpanel" id="mPane4" aria-labelledby="mTab4" hidden><div id="mWalls" role="radiogroup" aria-label="Фон открытки"></div></div>
+              <div class="look__pane" role="tabpanel" id="mPane5" aria-labelledby="mTab5" hidden><div class="music" id="mMusic"></div></div>
             </div>
             <button class="btn btn--primary btn--sm builder__film" type="button" id="bMineGift">Подарить</button>
             <div class="fmt" role="radiogroup" aria-label="Формат ролика"><label><input type="radio" name="fmtM" value="tall" data-fmt><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/></svg>Для телефона</span></label><label><input type="radio" name="fmtM" value="wide" data-fmt><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/></svg>Для компьютера</span></label></div>
@@ -405,6 +410,19 @@
           <p class="builder__privacy"><span data-when="local">Всё, что ты добавишь, остаётся только на твоём устройстве.</span><span data-when="in">Сфера сохранится на твоей полке и на сервере сайта.</span></p>
         </div>
       </div>
+      <!-- фон на весь экран (createWallView в walls.js) -->
+      <dialog class="wallview" id="wallview" aria-labelledby="wallviewName">
+        <div class="wallview__in">
+          <div class="wallview__frame" id="wallviewFrame"><img id="wallviewImg" alt=""><i class="wallview__orb" aria-hidden="true"><span>здесь будет сфера</span></i></div>
+          <div class="wallview__bar">
+            <button class="btn btn--ghost btn--sm" type="button" id="wallviewPrev" aria-label="Предыдущий фон">←</button>
+            <b id="wallviewName"></b>
+            <button class="btn btn--ghost btn--sm" type="button" id="wallviewNext" aria-label="Следующий фон">→</button>
+          </div>
+          <div class="fmt" role="radiogroup" aria-label="Формат"><label><input type="radio" name="wallFmt" value="tall" data-wall-fmt><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/></svg>Для телефона</span></label><label><input type="radio" name="wallFmt" value="wide" data-wall-fmt><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/></svg>Для компьютера</span></label></div>
+          <div class="wallview__nav"><button class="btn btn--ghost btn--sm" type="button" id="wallviewClose">Закрыть</button><button class="btn btn--primary btn--sm" type="button" id="wallviewPick">Поставить этот фон</button></div>
+        </div>
+      </dialog>
       <!-- просмотр видеооткрытки (openFilm в sphere.js) -->
       <dialog class="film" id="film" aria-label="Ролик открытки">
         <div class="film__in">

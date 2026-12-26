@@ -24,16 +24,18 @@ const TEXT_IN = 1.35, TEXT_OUT = 3.75, RUSH = 4.15, ARRIVE = 4.75, HIT = 5.85, F
 const READ_CPS = 15, READ_START = 1.5;
 export const readTime = (chars) => Math.max(3.2, READ_START + chars / READ_CPS);
 // Расписание по содержимому: fig — есть фигурка, media — null | "image" | "video", dur — длина видео, asp — ширина к высоте, chars — букв в тексте,
-// voice — длина голоса (с), sound — у видео есть свой звук. Одновременно звучит что-то одно: ducks — когда музыка почти стихает.
+// voice — длина голоса (с), sound — у видео есть свой звук. Одновременно звучит что-то одно: ducks — когда музыка почти стихает [с, до, за сколько].
 export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = null, asp = 1.78, sound = false, tall = false }) {
   const P = { shots: [], voiceAt: 0, ducks: [], n: 1 + (fig ? 1 : 0) + (media ? 1 : 0) };
   const read = readTime(chars);
   let c = FACE;
   const near = (kind, side, hold) => { P.shots.push({ kind, side, blink: c, in: c + 0.32, hold: c + 1.05, out: c + 1.05 + hold }); c += 1.05 + hold + 0.75; };
   const turn = (to, d) => { P.shots.push({ kind: "turn", from: c - 0.35, d, to }); c += d - 0.35 + 0.1; };
-  // голос звучит, пока камера у фигурки: она пульсирует в такт. Фигурки нет — у слов, в такт дышит огонь
+  // голос звучит, пока камера у фигурки: она пульсирует в такт.
   const speak = (side) => { P.voiceAt = c + 1.0; P.ducks.push([P.voiceAt, P.voiceAt + voice]); near("near", side, voice + 0.4); };
-  near("near", 0, read);
+  // без фигурки голос начинается на поздравлении: две секунды, чтобы взгляд нашёл слова, а музыка за это время стихает
+  if (voice && !fig) { P.voiceAt = c + 2.3; P.ducks.push([P.voiceAt, P.voiceAt + voice, 2]); near("near", 0, Math.max(read, 1.25 + voice + 0.4)); }
+  else near("near", 0, read);
   if (fig && voice) { turn(1, 1.7); speak(1); }
   else if (fig) { turn(1, 1.7); const a = ACTS[act]; P.act = a ? act : null; P.actAt = c + 0.95; near("near", 1, a ? a.dur + 0.1 : 1.6); }      // у фигурки с движением камера ждёт, пока оно не закончится
   if (media) {
@@ -51,8 +53,7 @@ export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = nul
     P.media = m; c = m.done + 0.15;
     if (sound) P.ducks.push([m.open + 0.3, m.close]);
   }
-  if (voice && !fig) { turn(P.n, 1.7); speak(0); }
-  else if (!fig && !media) turn(1, 2.8);
+  if (!fig && !media) turn(1, 2.8);
   P.last = c; P.fly = c + 0.42; P.dark = P.fly + 0.62; P.sign = P.dark + 0.35; P.len = P.sign + 3.5;
   P.bursts = tall ? [...SALVO_TALL, { x: 0, y: 0, t: HIT, r: 0.8, dx: -0.5, hit: true }, { x: -0.22, y: 0.62, t: P.sign + 0.45, r: 0.42, dx: 0.06 }, { x: 0.24, y: -0.60, t: P.sign + 1.05, r: 0.42, dx: -0.06 }]
     : [...SALVO, { x: 0, y: 0, t: HIT, r: 1.15, dx: -1.35, hit: true }, { x: -1.42, y: 0.66, t: P.sign + 0.45, r: 0.48, dx: 0.1 }, { x: 1.42, y: -0.62, t: P.sign + 1.05, r: 0.48, dx: -0.1 }];
@@ -247,7 +248,7 @@ const screen = (A, back) => overlay({ A: val(A), back: val(back), map: val(null)
 // mist — три цвета тумана дизайна; media — { kind, el | bitmap }
 // still — запись по кадрам: видео не играет само, кадры приходят через show(canvas)
 // asp — ширина кадра к высоте
-export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 9 }) {
+export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 9, snow = true }) {
   const front = new THREE.Group(), world = new THREE.Group();      // front едет вместе с камерой
   const tall = asp < 1, head = tall ? title(0.9, 0.0, 0.75) : title(2.45, 0.0), sign = tall ? title(0.9, 0.0, 0.75) : title(2.5, 0.0), fw = fireworks(plan.bursts, lite, tall ? 1.3 : 1), sn = snowfall(lite ? 150 : 260, tall ? 0.62 : 1.9, tall ? 1.2 : 1), sl = speedLines(asp), mi = mist(asp), sc = screen(asp, tall ? 1 : 0);
   front.add(head, sign, fw, sn, sl, mi, sc);
@@ -281,7 +282,7 @@ export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 
     video: vc ? tex : null,
     show(c) { vc.getContext("2d").drawImage(c, 0, 0, vc.width, vc.height); tex.needsUpdate = true; },
     // прогрев: первый раз нарисовать всё сразу, пока экран чёрный, — чтобы посреди ролика ничего не собиралось на ходу
-    warm() { for (const m of [head, sign, fw, sn, sl, mi, sc]) m.visible = m !== sc || !!tex; },
+    warm() { for (const m of [head, sign, fw, sn, sl, mi, sc]) m.visible = (m !== sc || !!tex) && (m !== sn || snow); },
     // камера: dist — расстояние до сферы при zoom 1, aim — на что смотрим, half — сколько видно от середины вверх при zoom 1
     camera(cam, d, dist, aim, half) {
       const z = dist / d.zoom;
@@ -293,7 +294,7 @@ export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 
     // r0 — радиус фото внутри сферы на экране (доля высоты кадра)
     step(d, t, tone, r0) {
       for (const m of [head, sign]) m.material.uniforms.T.value = t;
-      fw.material.uniforms.T.value = t; sn.material.uniforms.T.value = t; sn.material.uniforms.k.value = d.snow; sn.visible = d.snow > 0.001;
+      fw.material.uniforms.T.value = t; sn.material.uniforms.T.value = t; sn.material.uniforms.k.value = d.snow; sn.visible = snow && d.snow > 0.001;
       head.visible = d.title > 0 && d.titleOut < 0.999; sign.visible = d.sign > 0;
       head.material.uniforms.a.value = d.title; head.material.uniforms.o.value = d.titleOut; sign.material.uniforms.a.value = d.sign;
       const s = sl.material.uniforms; s.T.value = t; s.k.value = d.warp; s.ring.value = d.ring; s.star.value = d.star; s.sy.value = -d.lift * 0.5; s.flood.value = d.flood; s.tone.value.copy(tone);
@@ -317,12 +318,20 @@ export function createFilm({ name, lite, plan, colors, media, still, asp = 16 / 
 // ---------- музыка ----------
 // Музыкальная шкатулка и перезвон на вспышках: всё синтезируется, файлов нет. Возвращает остановку. quiet — под голосом.
 const LOUD = 0.75, HUSH = 0.035;                     // музыка: обычная и под голосом
-export function playMusic(ac, outs, P) {
-  const L = P.len;
+// own — своя музыка человека (music.js); без неё играет наша шкатулка
+export function playMusic(ac, outs, P, own) {
+  const L = P.len, tail = own ? 2.4 : 1.1;
   const bus = ac.createGain(), t0 = ac.currentTime + 0.05, src = [];
   bus.gain.value = LOUD;
-  P.ducks.forEach(([a, b]) => { bus.gain.setValueAtTime(LOUD, t0 + a - 0.7); bus.gain.linearRampToValueAtTime(HUSH, t0 + a); bus.gain.setValueAtTime(HUSH, t0 + b); bus.gain.linearRampToValueAtTime(LOUD, t0 + b + 1.1); });
-  bus.gain.setValueAtTime(LOUD, t0 + L - 1.1); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
+  P.ducks.forEach(([a, b, lead = 1]) => { bus.gain.setValueAtTime(LOUD, t0 + a - lead); bus.gain.linearRampToValueAtTime(HUSH, t0 + a); bus.gain.setValueAtTime(HUSH, t0 + b); bus.gain.linearRampToValueAtTime(LOUD, t0 + b + 1.1); });
+  bus.gain.setValueAtTime(LOUD, t0 + L - tail); bus.gain.linearRampToValueAtTime(0.0001, t0 + L);
+  if (own) {
+    const s = ac.createBufferSource(), g = ac.createGain();
+    s.buffer = own.buffer; s.loop = true; s.connect(g); g.connect(bus); outs.forEach((o) => bus.connect(o));
+    g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(own.gain, t0 + 0.8);
+    s.start(t0); s.stop(t0 + L + 0.05);
+    return () => { try { s.stop(); } catch (e) { /* уже */ } bus.disconnect(); };
+  }
   // лёгкое эхо, как в большой комнате
   const echo = ac.createDelay(1), back = ac.createGain(), wet = ac.createGain();
   echo.delayTime.value = 0.31; back.gain.value = 0.38; wet.gain.value = 0.32;

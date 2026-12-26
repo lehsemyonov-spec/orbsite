@@ -1921,8 +1921,9 @@
   // вход через сервер: renew — по коду восстановления, fresh — человек подтвердил, что заводит новую полку
   async function enterCloud(nick) {
     const m = await loadCloud();
+    if ((renew || fresh) && passIn.value.length < 6) { loginError(SAID.pass); return false; }
     let r;
-    try { r = await m.call("POST", renew ? "recover" : fresh ? "register" : "login", { nick, pass: passIn.value, code: $("#loginCode").value }); }
+    try { r = await m.call("POST", renew ? "recover" : fresh ? "register" : "login", { nick, pass: await m.secret(nick, passIn.value), code: $("#loginCode").value }); }
     catch (e) {
       if (e.code === "new" && !renew) {
         fresh = true;
@@ -1975,7 +1976,7 @@
   async function removeAccount() {
     if (!passIn.value) { loginError("Введи пароль, чтобы подтвердить."); passIn.focus(); return; }
     const m = await loadCloud();
-    try { await m.call("POST", "remove", { pass: passIn.value }); }
+    try { await m.call("POST", "remove", { pass: await m.secret(account.nick, passIn.value) }); }
     catch (e) { loginError(e.code === "wrong" ? "Пароль не подошёл." : SAID[e.code] || "Удалить не получилось. Попробуй ещё раз."); return; }
     await cloud.release().catch(() => {});
     cloud.stop();

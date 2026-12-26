@@ -20,6 +20,14 @@ export async function call(method, path, body) {
 }
 
 const tries = async (f, n = 3) => { for (let i = 1; ; i++) { try { return await f(); } catch (e) { if (i >= n || (e.status && e.status < 500 && e.status !== 429)) throw e; await new Promise((r) => setTimeout(r, 900 * i)); } } };
+// На Cloudflare серверу не хватает времени на долгий отпечаток пароля, поэтому его считает браузер, и сам пароль туда не уходит.
+// На Netlify пароль растягивает сервер (scrypt), здесь он возвращается как есть
+export async function secret(nick, pass) {
+  if (document.documentElement.dataset.server !== "cf") return pass;
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(pass.normalize("NFKC")), "PBKDF2", false, ["deriveBits"]);
+  const b = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("rodnoe:" + nick), iterations: 300000 }, key, 256);
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
 // файлы сферы или подарка целиком: { mediaBlob, voiceBlob }
 async function fetchFiles(base, files, onProgress = () => {}) {
   const out = {}, total = Object.values(files || {}).reduce((s, f) => s + f.size, 0) || 1;

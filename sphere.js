@@ -883,6 +883,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     else if (wallOf(cardBg).src) loadWall().catch(() => {});
   }
   function pickCard() {
+    if (step === 4 && !rec) showError("");          // сферу поменяли — прежнее замечание уже не про неё
     card = cards[cardKey()] || null;            // такая уже записана — отдаётся без новой записи
     [shareBtn, mineShare].forEach((b) => b.classList.toggle("is-ready", !!card));
   }
@@ -1277,11 +1278,60 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     setTimeout(() => { if (running && step === at && step === 4 && mode === "build" && gl && !rec && !drag && !face && !busy && figureOf(figure).src) face = { p: ram, t: performance.now() + 5200 }; }, voice ? 300 : 2600);
   }
   const figTab = () => $("#bTab3");
+  // Есть ли на полке точно такая же сфера: те же слова, вид, фон и те же самые файлы. Отличается хоть что-то — сфера другая
+  async function twin() {
+    const list = await store.list().catch(() => []);
+    const same = async (blob, b, far) => {
+      if (!blob || !(b || far)) return !blob && !b && !far;
+      if (!b) return blob.size === far.size;             // файл на сервере: сверяем размер
+      if (blob.size !== b.size) return false;
+      for (let i = 0; i < b.size; i += 4194304) {
+        const [x, y] = await Promise.all([blob, b].map(async (z) => new Uint8Array(await z.slice(i, i + 4194304).arrayBuffer())));
+        for (let j = 0; j < x.length; j++) if (x[j] !== y[j]) return false;
+      }
+      return true;
+    };
+    const name = nameIn.value.trim(), text = textIn.value.trim();
+    for (const v of list) {
+      if (v.got || v.from || v.letter || v.name !== name || v.text !== text || colorOf(v.color) !== color || shapeOf(v.form) !== form || figureOf(v.figure).id !== figure || wallOf(v.bg).id !== cardBg) continue;
+      const far = v.far || {};
+      if (await same(media && media.blob, v.mediaBlob, far.media) && await same(voice && voice.blob, v.voiceBlob, far.voice) && await same(track && track.blob, v.musicBlob, far.music)) return true;
+    }
+    return false;
+  }
+  // имя и поздравление готовой сферы: и только что собранной, и с полки
+  const words = $("#words"), wName = $("#wordsName"), wText = $("#wordsText"), wErr = $("#wordsErr");
+  const wordBtns = [...root.querySelectorAll("[data-words]")];
+  wordBtns.forEach((b) => b.addEventListener("click", () => {
+    if (rec || busy || step !== 4) return;
+    sayStop();
+    wName.value = nameIn.value; wText.value = textIn.value; wErr.hidden = true;
+    $("#wordsHint").textContent = mode === "view" ? "Ролик соберётся заново с новыми словами. По уже отправленной ссылке останутся прежние: чтобы подарить новые, сделай новую ссылку." : "До 300 знаков.";
+    words.showModal();
+  }));
+  $("#wordsClose").addEventListener("click", () => words.close());
+  words.addEventListener("click", (e) => { if (e.target === words) words.close(); });
+  words.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
+  $("#wordsForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = wName.value.trim(), text = wText.value.trim();
+    if (!name || !text) { wErr.textContent = name ? "Напиши хотя бы пару слов." : "Напиши имя."; wErr.hidden = false; (name ? wText : wName).focus(); return; }
+    words.close();
+    if (name === nameIn.value.trim() && text === textIn.value.trim()) return;
+    nameIn.value = name; textIn.value = text; countEl.textContent = `${text.length} / 300`;
+    mineFor.textContent = `Для: ${name}`;
+    cards = {}; pickCard();
+    showError("");
+    setText(true);
+    if (gl) face = { p: textPlane, t: performance.now() + 4000 };
+    if (store && savedId) store.patch(savedId, { name, text, card: null, cardTall: null }).catch(() => {});
+  });
   let adding = false;
   async function addToShelf() {
     if (step !== 4 || mode !== "build" || rec || busy || adding) return;
     adding = true;
     showError("");
+    if (await twin()) { adding = false; showError("Точно такая сфера уже стоит на твоей полке. Измени в ней что угодно, и её можно будет сохранить отдельно."); return; }
     const createdAt = Date.now(), id = createdAt.toString(36) + Math.random().toString(36).slice(2, 7);
     try {
       await store.put({
@@ -1294,6 +1344,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     } catch (e) { showError("Не получилось сохранить: в браузере нет места или он закрыт для записи. Скачай открытку."); return; }
     finally { adding = false; }
     if (!running) return;
+    addBtn.disabled = true;                      // сфера уже улетает домой: второе нажатие её не удвоит
     if (onSaved) onSaved();
     onHome(true);
   }
@@ -1344,7 +1395,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     cb.classList.toggle("is-recording", recNow);
     sb.textContent = "Отправить";
     cb.disabled = false; sb.disabled = recNow;
-    [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...fmtInputs, ...galleryBtns, ...sayBtns].forEach((i) => { i.disabled = recNow; });
+    [...bgInputs, ...colorInputs, ...formInputs, ...figInputs, ...fmtInputs, ...galleryBtns, ...sayBtns, ...wordBtns].forEach((i) => { i.disabled = recNow; });
     musicField.lock(recNow);
     homeBtn.disabled = addBtn.disabled = mineNew.disabled = mineDel.disabled = mineGift.disabled = recNow;
   }

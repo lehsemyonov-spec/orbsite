@@ -1,6 +1,7 @@
 // Сервер «Родного»: аккаунты, полка на всех устройствах и подарки с фото, видео и голосом.
 // Одна функция Netlify на все адреса /api/…, данные — в Netlify Blobs (хранилище того же проекта, настраивать его не нужно).
-//   user/<ник>                      { salt, hash, code, epoch }   пароль и код восстановления — только отпечатками
+//   user/<ник>                      { salt, hash, code, epoch, guests }   guests — гостевые полки, с которых этот человек дарил до входа
+//                                   гость (~номер) дарит без регистрации: { guest, epoch }, пароля нет, войти под ним нельзя   пароль и код восстановления — только отпечатками
 //   session/<отпечаток ключа>       { nick, epoch, till }
 //   try/<ник>                       { n, till }                   неудачные попытки входа
 //   sphere/<ник>/<id>               { at, data, files, ready, gifts, next, spare }   next — новая музыка ещё едет, spare — место под прежней
@@ -13,7 +14,7 @@ import { promisify } from "node:util";
 export const config = { path: "/api/*", rateLimit: { windowLimit: 240, windowSize: 60, aggregateBy: ["ip", "domain"] } };
 
 const PART = 3 * 1024 * 1024;                          // функция принимает до 6 МБ за раз, а файл в пути становится на треть больше
-const MAX_FILE = 40 * 1024 * 1024, MAX_SHELF = 300 * 1024 * 1024, MAX_SPHERES = 60, MAX_GIFTS = 40;
+const MAX_FILE = 100 * 1024 * 1024, MAX_SHELF = 500 * 1024 * 1024, MAX_SPHERES = 60, MAX_GIFTS = 40;
 const DAYS = 180, TRIES = 8, PAUSE = 10 * 60e3;
 const KINDS = { media: /^(image|video)\/[\w.+-]{1,40}$/, voice: /^(audio|video)\/[\w.+-]{1,40}(;\s*codecs=[\w.,"]{1,40})?$/, music: /^(audio|video)\/[\w.+-]{1,40}$/ };
 const folder = (kind, f) => (f.v ? `${kind}-${f.v}` : kind);
@@ -62,6 +63,14 @@ async function route(db, req, method, [what, a, b, c]) {
     await db.setJSON(`session/${sha(key)}`, { nick, epoch, till: Date.now() + DAYS * 864e5 });
     return json({ nick, ...more }, 200, cookie(key, DAYS * 86400));
   };
+  const key = /(?:^|;\s*)rodnoe=([\w-]{20,80})/.exec(req.headers.get("cookie") || "");
+  const whoami = async () => { const s = key && await read(`session/${sha(key[1])}`), u = s && s.till > Date.now() && await read(`user/${s.nick}`); return u && u.epoch === s.epoch ? { nick: s.nick, user: u } : null; };
+  // дарил гостем, а теперь вошёл: запоминаем гостевую полку, чтобы удаление сферы и аккаунта доставало и до неё
+  const enter = async (nick, user, more) => {
+    const me = await whoami();
+    if (me && me.user.guest && !(user.guests || []).includes(me.nick)) await db.setJSON(`user/${nick}`, { ...user, guests: [...(user.guests || []), me.nick].slice(-20) });
+    return open(nick, user.epoch, more);
+  };
   // проверка пароля или кода; после TRIES ошибок ник отдыхает
   const guarded = async (nick, check) => {
     const t = await read(`try/${nick}`), fresh = t && t.till > Date.now() ? t : { n: 0 };
@@ -76,24 +85,31 @@ async function route(db, req, method, [what, a, b, c]) {
     const q = await body(), nick = nickOf(q.nick), u = await read(`user/${nick}`);
     if (!u) throw new Stop(404, "new");
     await guarded(nick, async () => same(await print(cut(q.pass, 100), u.salt), u.hash));
-    return open(nick, u.epoch);
+    return enter(nick, u);
   }
   if (method === "POST" && what === "register") {
     const q = await body(), nick = nickOf(q.nick), { code, user } = await secret(passOf(q.pass));
     const r = await db.setJSON(`user/${nick}`, user, { onlyIfNew: true });
     if (r && r.modified === false) throw new Stop(409, "taken");
-    return open(nick, user.epoch, { code });
+    return enter(nick, user, { code });
   }
   if (method === "POST" && what === "recover") {
     const q = await body(), nick = nickOf(q.nick), pass = passOf(q.pass), u = await read(`user/${nick}`);
     if (!u) throw new Stop(404, "new");
     await guarded(nick, async () => same(sha(cleanCode(q.code)), u.code));
     const { code, user } = await secret(pass);              // новый epoch закрывает вход на всех прежних устройствах
+    user.guests = u.guests || [];
     await db.setJSON(`user/${nick}`, user);
-    return open(nick, user.epoch, { code });
+    return enter(nick, user, { code });
   }
 
-  const key = /(?:^|;\s*)rodnoe=([\w-]{20,80})/.exec(req.headers.get("cookie") || "");
+  if (method === "POST" && what === "guest") {
+    const me = await whoami();
+    if (me) return json({ guest: !!me.user.guest });
+    const nick = "~" + randomBytes(9).toString("hex"), epoch = randomBytes(6).toString("hex");
+    await db.setJSON(`user/${nick}`, { guest: true, epoch });
+    return open(nick, epoch, { guest: true, fresh: true });
+  }
   if (method === "POST" && what === "logout") {
     if (key) await db.delete(`session/${sha(key[1])}`);
     return json({}, 200, cookie("", 0));
@@ -114,22 +130,26 @@ async function route(db, req, method, [what, a, b, c]) {
     if (!g) throw new Stop(404, "gift");
     if (b) return sendPart(Object.hasOwn(g.files, b) ? g.files[b] : null, g.nick, g.id, b, c || "");
     // даритель открыл свою же ссылку: на полку «Мне подарили» её ставить не нужно
-    const me = key && await read(`session/${sha(key[1])}`);
-    return json({ ...g.data, from: g.from, letter: g.letter, files: g.files, own: !!me && me.nick === g.nick });
+    const me = await whoami();
+    return json({ ...g.data, from: g.from, letter: g.letter, files: g.files, own: !!me && (me.nick === g.nick || (me.user.guests || []).includes(g.nick)) });
   }
 
   // ---------- дальше только вошедшим ----------
-  const s = key && await read(`session/${sha(key[1])}`), u = s && s.till > Date.now() && await read(`user/${s.nick}`);
-  if (!u || u.epoch !== s.epoch) throw new Stop(401, "login");
-  const nick = s.nick, all = async () => (await Promise.all((await db.list({ prefix: `sphere/${nick}/` })).blobs.map((x) => read(x.key).then((v) => v && { id: x.key.split("/")[2], ...v })))).filter(Boolean);
+  const me = await whoami();
+  if (!me) throw new Stop(401, "login");
+  const nick = me.nick, u = me.user, all = async () => (await Promise.all((await db.list({ prefix: `sphere/${nick}/` })).blobs.map((x) => read(x.key).then((v) => v && { id: x.key.split("/")[2], ...v })))).filter(Boolean);
   if (method === "GET" && what === "spheres" && !a) return json({ nick, spheres: (await all()).filter((v) => v.ready).map(({ id, at, data, files }) => ({ id, at, data, files })) });
 
+  const keys = async (prefix) => (await db.list({ prefix })).blobs.map((x) => x.key), drop = async (l) => { for (let i = 0; i < l.length; i += 25) await Promise.all(l.slice(i, i + 25).map((k) => db.delete(k))); };
+  // сфера чья-то целиком: её подарки, файлы, описание
+  const wipe = async (who, id) => { const v = await read(`sphere/${who}/${id}`); if (!v) return; await drop((v.gifts || []).map((g) => `gift/${g}`)); await drop(await keys(`file/${who}/${id}/`)); await db.delete(`sphere/${who}/${id}`); };
   // весь аккаунт: файлы, сферы, ссылки на подарки, ник. Пароль спрашиваем ещё раз. Пользователь стирается последним:
   // если что-то прервётся, удаление можно повторить
   if (method === "POST" && what === "remove") {
     const q = await body();
+    if (u.guest) throw new Stop(400, "guest");
     await guarded(nick, async () => same(await print(cut(q.pass, 100), u.salt), u.hash));
-    const keys = async (prefix) => (await db.list({ prefix })).blobs.map((x) => x.key), drop = async (l) => { for (let i = 0; i < l.length; i += 25) await Promise.all(l.slice(i, i + 25).map((k) => db.delete(k))); };
+    for (const g of u.guests || []) { for (const k of await keys(`sphere/${g}/`)) await wipe(g, k.split("/")[2]); await db.delete(`user/${g}`); }
     await drop((await all()).flatMap((v) => v.gifts || []).map((g) => `gift/${g}`));
     await drop(await keys(`file/${nick}/`));
     await drop(await keys(`sphere/${nick}/`));
@@ -171,6 +191,7 @@ async function route(db, req, method, [what, a, b, c]) {
       await db.setJSON(k, old && old.ready && send.length ? { ...old, next: { at, data, files, spare } } : { at, data, files, ...base });
       return json({ ready: !send.length, files, send });
     }
+    if (method === "DELETE" && !b) for (const g of u.guests || []) await wipe(g, id);      // и то, что дарилось до входа
     if (!old) { if (method === "DELETE") return json({}); throw new Stop(404, "sphere"); }
     const going = old.next || old;
     if (method === "PUT" && Object.hasOwn(going.files, b)) {
@@ -188,9 +209,7 @@ async function route(db, req, method, [what, a, b, c]) {
     }
     if (method === "GET" && b) return sendPart(Object.hasOwn(old.files, b) ? old.files[b] : null, nick, id, b, c || "");
     if (method === "DELETE" && !b) {                         // вместе со сферой уходят её файлы и подарки
-      await Promise.all(old.gifts.map((g) => db.delete(`gift/${g}`)));
-      await Promise.all((await db.list({ prefix: `file/${nick}/${id}/` })).blobs.map((x) => db.delete(x.key)));
-      await db.delete(k);
+      await wipe(nick, id);
       return json({});
     }
   }

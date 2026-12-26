@@ -1,7 +1,7 @@
 // Полка на сервере (netlify/functions/api.mjs). Сферы по-прежнему живут в браузере, а сервер хранит их вторую копию:
 // сайт открывается сразу и работает без сети, на другом устройстве полка собирается с сервера.
 // Записи в браузере: at — когда сферу меняли, sync — какая её версия уже на сервере, far — файлы, которые ещё не скачаны.
-const PART = 3 * 1024 * 1024, MAX_FILE = 40 * 1024 * 1024;
+const PART = 3 * 1024 * 1024, MAX_FILE = 100 * 1024 * 1024;
 const FIELDS = ["name", "text", "color", "form", "figure", "bg", "from", "letter", "mediaKind", "createdAt", "musicName", "musicV", "got"];
 const BLOBS = { media: "mediaBlob", voice: "voiceBlob", music: "musicBlob" };
 const NAME = { media: "видео", voice: "голос", music: "музыка" };
@@ -19,21 +19,26 @@ export async function call(method, path, body) {
   return /json/.test(r.headers.get("content-type") || "") ? r.json() : r.arrayBuffer();
 }
 
+const tries = async (f, n = 3) => { for (let i = 1; ; i++) { try { return await f(); } catch (e) { if (i >= n || (e.status && e.status < 500 && e.status !== 429)) throw e; await new Promise((r) => setTimeout(r, 900 * i)); } } };
 // файлы сферы или подарка целиком: { mediaBlob, voiceBlob }
-async function fetchFiles(base, files) {
-  const out = {};
+async function fetchFiles(base, files, onProgress = () => {}) {
+  const out = {}, total = Object.values(files || {}).reduce((s, f) => s + f.size, 0) || 1;
+  let done = 0;
   await Promise.all(Object.entries(files || {}).map(async ([kind, f]) => {
     if (!BLOBS[kind]) return;
     const parts = [];
-    for (let n = 0; n < f.parts; n++) parts.push(await call("GET", `${base}/${kind}/${n}`));
+    // по три части сразу, каждой — до трёх попыток: на мобильной сети одна сорвётся, а остальное не пропадёт
+    let next = 0;
+    const one = async () => { while (next < f.parts) { const n = next++; parts[n] = await tries(() => call("GET", `${base}/${kind}/${n}`)); onProgress((done += parts[n].byteLength) / total); } };
+    await Promise.all([one(), one(), one()]);
     out[BLOBS[kind]] = new Blob(parts, { type: f.type });
   }));
   return out;
 }
-// подарок по номеру: описание сразу, files — обещание файлов
-export async function openGift(id) {
+// подарок по номеру: описание сразу, files — обещание файлов; ход загрузки — в progress(доля)
+export async function openGift(id, progress) {
   const { files, ...data } = await call("GET", "gifts/" + id);
-  return { ...data, files: fetchFiles("gifts/" + id, files).then((b) => ({ mediaKind: b.mediaBlob ? data.mediaKind : null, ...b })) };
+  return { ...data, has: Object.keys(files || {}), files: fetchFiles("gifts/" + id, files, progress).then((b) => ({ mediaKind: b.mediaBlob ? data.mediaKind : null, ...b })) };
 }
 
 // store — хранилище в браузере (main.js): mine, write, erase; onChange(полка изменилась), onLost() — вход больше не действует
@@ -44,6 +49,7 @@ export function createCloud({ store, onChange, onLost, onState }) {
   let nick = "", job = null, again = false, timer = 0, state = "", left = [];
   const tell = (s) => { state = s; onState(); };
   const pushing = new Map();
+  let guest = false;                     // дарят без входа: сфера уходит на сервер под гостевым номером, полку не трогаем
 
   // отправить сферу; onProgress — доля от 0 до 1. Файлы больше предела остаются на устройстве
   function push(v, onProgress = () => {}) {
@@ -64,12 +70,13 @@ export function createCloud({ store, onChange, onLost, onState }) {
       let sent = 0;
       for (const [kind, f] of go) for (let n = 0; n < f.parts; n++) {
         const part = v[BLOBS[kind]].slice(n * PART, (n + 1) * PART);
-        await call("PUT", `spheres/${v.id}/${kind}/${n}`, part);
+        await tries(() => call("PUT", `spheres/${v.id}/${kind}/${n}`, part));
         onProgress((sent += part.size) / total);
       }
       await call("POST", `spheres/${v.id}/ready`);
     }
-    if (nick === owner) await store.write(v.id, { sync: at, big: big.length ? big : null });
+    if (!owner && guest) await store.write(v.id, { shared: at, big: big.length ? big : null });
+    else if (nick === owner) await store.write(v.id, { sync: at, big: big.length ? big : null });
   }
 
   async function run() {
@@ -145,9 +152,11 @@ export function createCloud({ store, onChange, onLost, onState }) {
     async gift(id, from, letter, onProgress) {
       const read = async () => { const v = (await store.mine()).find((x) => x.id === id); if (!v) throw new Error("sphere"); return v; };
       let v = await read();
+      const old = () => (nick ? !v.sync || (v.at || 0) > v.sync : !v.shared || (v.at || 0) > v.shared);
+      if (!nick) { guest = true; const g = await tries(() => call("POST", "guest")); if (g.fresh && v.shared) { await store.write(id, { shared: null }); v = await read(); } }
       // дважды: если сферу меняли, пока уходила прежняя версия, в подарок должна попасть последняя
-      for (let i = 0; i < 2 && (!v.sync || (v.at || 0) > v.sync); i++) { await push(v, onProgress); v = await read(); }
-      return { gift: (await call("POST", "gifts", { id, from, letter })).gift, big: (v.big || []).map((k) => (k === "media" && v.mediaKind === "image" ? "фото" : NAME[k])) };
+      for (let i = 0; i < 2 && old(); i++) { await push(v, onProgress); v = await read(); }
+      return { gift: (await tries(() => call("POST", "gifts", { id, from, letter }))).gift, big: (v.big || []).map((k) => (k === "media" && v.mediaKind === "image" ? "фото" : NAME[k])) };
     },
     get text() {
       if (left.length) return `На сервер не поместились: ${left.join(", ")}. Они есть только в этом браузере.`;

@@ -7,7 +7,7 @@ const HINT = ["Сфера замёрзла в дороге. Коснись её,
 // onKept(d) — подарок открыт, поставить его на полку «Мне подарили»; onShelf() — открыть её; onDelete() — убрать с полки
 export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnswer, onClose }) {
   const root = $("#reveal"), cold = $("#revealCold"), warm = $("#revealWarm"), btn = $("#revealHit"), hint = $("#revealHint");
-  const letter = $("#revealLetter"), keep = $("#revealKeep"), load = $("#revealLoad"), note = $("#revealNote"), film = $("#revealFilm"), save = $("#revealSave"), del = $("#revealDel"), err = $("#revealErr");
+  const letter = $("#revealLetter"), keep = $("#revealKeep"), load = $("#revealLoad"), loadText = $("#revealLoadText"), loadSkip = $("#revealLoadSkip"), note = $("#revealNote"), film = $("#revealFilm"), save = $("#revealSave"), del = $("#revealDel"), err = $("#revealErr");
   // mode: new — по ссылке; kept — с полки; preview — смотрит даритель; ready — фото и голос уже приехали
   let builder = null, mode = "new", preview = false, ready = null, turn = 0;
   const place = () => {
@@ -38,8 +38,11 @@ export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnsw
       let late = true;
       await Promise.race([Promise.resolve(ready).catch(() => {}).then(() => { late = false; }), wait(0.3)]);
       if (late && my === turn) {
-        load.hidden = false;
-        await Promise.race([Promise.resolve(ready).catch(() => {}), wait(40)]);
+        // ролик ждёт файлы: без них подарок неполный. Совсем медленная сеть — человек может не ждать
+        load.hidden = false; loadSkip.hidden = true;
+        const later = setTimeout(() => { if (my === turn) loadSkip.hidden = false; }, 15000);
+        await Promise.race([Promise.resolve(ready).catch(() => {}), new Promise((r) => { loadSkip.onclick = r; })]);
+        clearTimeout(later);
         load.hidden = true;
       }
       if (my !== turn) return;
@@ -56,11 +59,11 @@ export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnsw
   function toShelf(my) {
     note.textContent = "";
     Promise.resolve(onKept()).then((own) => { if (my === turn) note.textContent = own ? "" : "Подарок уже на твоей полке."; })
-      .catch(() => { if (my === turn) { err.textContent = "Не получилось поставить подарок на полку: в браузере нет места или он закрыт для записи. Сохрани ссылку или скачай ролик."; err.hidden = false; } });
+      .catch(() => { if (my === turn) { if (!gone) err.textContent = "Не получилось поставить подарок на полку: в браузере нет места или он закрыт для записи. Сохрани ссылку или скачай ролик."; err.hidden = false; } });
   }
   // m — "new" | "kept" | "preview"
   function show(b, d, m, coming) {
-    builder = b; mode = m; preview = m === "preview"; ready = coming; turn++; load.hidden = true;
+    builder = b; mode = m; preview = m === "preview"; ready = coming; turn++; load.hidden = true; gone = false; loadText.textContent = "Достаём то, что внутри…";
     $("#revealT").textContent = d.name ? `${d.name}, это тебе` : "Это тебе";
     $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : "Тебе прислали подарок";
     hint.textContent = HINT[0];
@@ -95,5 +98,10 @@ export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnsw
   del.addEventListener("click", () => { if (del.dataset.sure) { resetDel(); onDelete(); return; } del.dataset.sure = "1"; del.textContent = "Точно убрать?"; delT = setTimeout(resetDel, 4000); });
   $("#revealAnswer").addEventListener("click", () => onAnswer());
   function hide() { turn++; root.hidden = true; gsap.killTweensOf([root, cold, warm, hint]); builder = null; }
-  return { show, hide, struck };
+  // сколько файлов уже приехало
+  function progress(p) { loadText.textContent = `Достаём то, что внутри: ${Math.round(p * 100)} %`; }
+  let gone = false;
+  // файлы подарка не загрузились: говорим об этом, а не показываем пустой ролик молча
+  function lost(has) { gone = true; err.textContent = `Не загрузились ${(has || []).map((k) => ({ media: "фото или видео", voice: "голос", music: "музыка" })[k]).join(", ") || "файлы подарка"}. Проверь интернет и открой ссылку ещё раз.`; err.hidden = false; }
+  return { show, hide, struck, progress, lost };
 }

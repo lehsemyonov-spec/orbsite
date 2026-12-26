@@ -1022,7 +1022,12 @@
       }),
       // записанная открытка (card) остаётся в браузере, всё остальное уходит на сервер
       patch(id, f) { const own = Object.keys(f).every((k) => k === "card" || k === "cardTall"); return this.write(id, own ? f : { ...f, at: Date.now() }).then(() => { if (!own) cloudSoon(); }); },
-      del: (id) => tx("readwrite", (st) => st.delete(id)).then(() => { if (cloud) cloud.removed(id); }),
+      async del(id) {
+        const v = await tx("readonly", (st) => st.get(id)).catch(() => null);
+        await tx("readwrite", (st) => st.delete(id));
+        if (cloud && cloud.on) cloud.removed(id);
+        else if (v && v.shared && SERVER) loadCloud().then((m) => m.call("DELETE", "spheres/" + id)).catch(() => {});      // дарили без входа: ссылка и файлы исчезают вместе со сферой
+      },
       // для cloud.js: записать как есть; add — создать, если такой ещё нет
       write: (id, f, add) => tx("readwrite", (st) => { st.get(id).onsuccess = (e) => { const v = e.target.result; if (v || add) st.put({ owner: account.nick, ...v, ...f }, id); }; }),
       erase: (id) => tx("readwrite", (st) => st.delete(id)),
@@ -1084,7 +1089,7 @@
     stage.style.visibility = "hidden";
     try {
       const far = /^#gift-s([\w-]{22})$/.exec(location.hash);      // s — подарок лежит на сервере, иначе весь он в самой ссылке
-      const d = far ? await (await import("./cloud.js")).openGift(far[1]) : await (await import("./link.js")).unpack(location.hash);
+      const d = far ? await (await import("./cloud.js")).openGift(far[1], (p) => scenes.create.giftProgress(p)) : await (await import("./link.js")).unpack(location.hash);
       scenes.create.openReveal({ ...d, link: location.hash }, false);
     } catch (e) {
       const net = e.code === "offline";
@@ -1380,7 +1385,7 @@
       if (!giftMod) giftMod = import("./gift.js").catch((e) => { giftMod = null; throw e; });
       const shown = Promise.all([giftMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "gift") return;
-        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, onNew: newSphere, onLook: (d) => openReveal(d, true), share: () => (account.cloud ? shareGift : null), server: SERVER });
+        if (!gift) gift = m.createGift({ reduced: reduceMQ.matches, onNew: newSphere, onLook: (d) => openReveal(d, true), share: () => (SERVER ? shareGift : null), server: SERVER });
         gift.show(list.filter((v) => !(v.got || v.from || v.letter)), pick);      // дарим то, что собрали сами
         gsap.delayedCall(0.55, () => {
           if (run !== my || phase !== "gift") return;
@@ -1410,7 +1415,7 @@
         await b.showSaved(preview ? data : { ...data, mediaBlob: null }, reveal.struck);
         if (run !== my) return;
         if (preview && gift) gift.fade();
-        reveal.show(b, data, preview ? "preview" : "new", data.files && data.files.then((f) => { if (run !== my) return; Object.assign(gifted, f); return b.attach(f); }));
+        reveal.show(b, data, preview ? "preview" : "new", data.files && data.files.then((f) => { if (run !== my) return; Object.assign(gifted, f); return b.attach(f); }, () => { if (run === my && !gifted.lost) { gifted.lost = true; reveal.lost(data.has); } }));
         setState("scene-ready");
       }).catch(() => { if (run === my) { if (preview) closePreview(); else { setState("scene-ready"); goHome(); } } });
     }
@@ -1426,7 +1431,7 @@
     async function keepGift() {
       const g = gifted;
       if (g.own) return true;
-      if (g.files) Object.assign(g, await g.files);          // фото и голос могли ещё не доехать
+      if (g.files) Object.assign(g, await g.files);          // фото и голос могли ещё не доехать; не доехали совсем — неполный подарок на полку не ставим
       let id = "g" + (await linkPrint(g.link));
       const list = await sphereStore.list();
       if (!list.some((v) => v.id === id)) {
@@ -1849,7 +1854,7 @@
         try { v.currentTime = 0; } catch (e) { /* ещё не загружено */ }
       });
     }
-    return { refreshShelf, preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openGiftNew, openReveal, startShort, flyHome, holdLeave };
+    return { giftProgress: (p) => { if (reveal) reveal.progress(p); }, refreshShelf, preload, start, fadeOut, reset, toPulsar, skip, back, animating, placeCopy, openShelf, openGift, openGiftNew, openReveal, startShort, flyHome, holdLeave };
   })();
 
   // ---------- События ----------

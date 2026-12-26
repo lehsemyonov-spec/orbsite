@@ -49,7 +49,7 @@ function ink(field) {
   ["keydown", "keyup", "blur", "focus", "pointerup"].forEach((t) => field.addEventListener(t, () => requestAnimationFrame(scroll)));
 }
 
-// onLook(sphere) — показать подарок глазами получателя; share() — отправка через сервер или null, если человек не вошёл;
+// onLook(sphere) — показать подарок глазами получателя; share() — отправка через сервер (вход не нужен) или null, если сервера нет;
 // server — у сайта есть сервер
 export function createGift({ reduced, onNew, onLook, share, server }) {
   const root = $("#gift"), sheet = $("#giftSheet"), form = $("#giftForm"), box = $("#giftLinkBox");
@@ -81,27 +81,44 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
   const inside = () => !!(chosen.mediaKind || chosen.mediaBlob || chosen.voiceBlob || chosen.musicBlob || chosen.far);
   let link = "", made = "", job = 0;                  // link — готовая ссылка, made — для чего она сделана
   // ссылка готовится до нажатия «Скопировать»: в буфер обмена браузер пускает только сразу после нажатия
-  async function makeLink() {
-    const my = ++job, send = share(), g = gift(), want = JSON.stringify([chosen.id, chosen.at, !!send, g]), head = location.href.split("#")[0] + "#";
-    const say = (t) => { if (my === job) linkNote.textContent = t; }, media = inside();
+  async function makeLink(poor) {
+    const my = ++job, send = share(), g = gift(), want = JSON.stringify([chosen.id, chosen.at, g]), head = location.href.split("#")[0] + "#";
+    const say = (t) => { if (my === job) linkNote.textContent = t; }, media = inside(), what = media ? contents() : "";
     if (want === made) return;
     link = made = "";
     lock(true);
-    let note = "", url = "";
-    if (send && media) {
+    retry.hidden = plain.hidden = true;
+    let note = "", url = "", full = true;
+    if (send && media && !poor) {
       say("Готовим ссылку…");
       try {
-        const r = await send(chosen, g.from, g.letter, (p) => say(`Отправляем файлы на сервер: ${Math.round(p * 100)} %`));
+        const r = await send(chosen, g.from, g.letter, (p) => say(`Отправляем на сервер ${what}: ${Math.round(p * 100)} %. Не закрывай страницу`));
         url = head + "gift-s" + r.gift;
-        if (r.big.length) note = `Слишком большой файл не поместился (${r.big.join(", ")}): сфера придёт без него.`;
-      } catch (e) { note = e.code === "offline" ? "Нет связи, поэтому ссылка пока без фото и голоса." : e.code === "full" ? "На твоей полке закончилось место, поэтому ссылка будет без фото и голоса." : "Сервер не ответил, поэтому ссылка пока без фото и голоса."; }
-    } else if (media) note = server ? "Чтобы по ссылке пришли фото, видео, голос и своя музыка, войди под своим ником: кнопка «Войти» на главном экране." : "Фото, видео, голос и своя музыка в ссылку не помещаются: сфера придёт без них. Они есть в видеооткрытке, её можно отправить отдельно.";
+        note = r.big.length ? `Готово, но слишком большой файл не поместился (${r.big.join(", ")}): сфера придёт без него.` : `Готово! Внутри ${what}.`;
+      } catch (e) {                                          // неполную ссылку молча не отдаём: решает человек
+        if (my !== job) return;
+        say(e.code === "offline" ? `Нет связи: ${what} не загрузились, ссылка не готова.` : e.code === "full" ? "На твоей полке на сервере закончилось место. Убери лишние сферы и попробуй ещё раз." : `Сервер не ответил: ${what} не загрузились, ссылка не готова.`);
+        retry.hidden = plain.hidden = false;
+        return;
+      }
+    } else if (media) { note = poor || server ? `В этой ссылке только слова и сфера, ${what} не придут.` : `В ссылку не помещаются ${what}: сфера придёт без них. Они есть в видеооткрытке, её можно отправить отдельно.`; full = false; }
     if (!url) url = head + await pack(g);
     if (my !== job) return;
-    link = url; if (!note || !send) made = want;
+    link = url; if (full) made = want;
     say(note);
     lock(false);
   }
+  // что внутри, словами: «видео и голос»
+  function contents() {
+    const f = chosen.far || {}, l = [];
+    if (chosen.mediaBlob || f.media) l.push(chosen.mediaKind === "video" ? "видео" : "фото");
+    if (chosen.voiceBlob || f.voice) l.push("голос");
+    if (chosen.musicBlob || f.music) l.push("своя музыка");
+    return l.length > 1 ? `${l.slice(0, -1).join(", ")} и ${l[l.length - 1]}` : l[0] || "файлы";
+  }
+  const retry = $("#giftRetry"), plain = $("#giftPlain"), failed = () => { linkNote.textContent = "Не получилось сделать ссылку. Попробуй ещё раз."; retry.hidden = false; };
+  retry.addEventListener("click", () => makeLink().catch(failed));
+  plain.addEventListener("click", () => makeLink(true).catch(failed));
   const lock = (on) => { linkCopy.disabled = linkShare.disabled = on; };
   form.addEventListener("submit", (e) => { e.preventDefault(); openLink(); });
   function openLink() {
@@ -109,7 +126,8 @@ export function createGift({ reduced, onNew, onLook, share, server }) {
     linkCopy.hidden = framed;
     linkShare.hidden = framed || !(navigator.share && window.matchMedia("(pointer: coarse)").matches);
     linkNote.textContent = framed ? "Это предпросмотр сайта. Отправить ссылку можно будет, когда сайт переедет на свой адрес." : "";
-    if (!framed) makeLink().catch(() => { linkNote.textContent = "Не получилось сделать ссылку. Попробуй ещё раз."; });
+    retry.hidden = plain.hidden = true;
+    if (!framed) makeLink().catch(failed);
     form.inert = true;
     box.hidden = false;
     if (reduced) gsap.set(box, { autoAlpha: 1 });

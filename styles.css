@@ -805,6 +805,12 @@ body[data-cloud=""] [data-when~="none"], body:not([data-cloud="in"]) [data-when~
 .voice[data-state="ready"] .voice__label { margin-right: auto; }
 .voice[data-state="live"] .btn { border-color: #ff8a7a; box-shadow: 0 0 calc(4px + 26px * var(--loud)) rgba(255, 110, 90, .75); }
 .builder__panel.is-ready .voice { display: none; }
+.words__open { padding: 4px 0; border: 0; background: none; font: 500 13.5px/1.3 var(--sans); color: #ffd79c; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.words__open:disabled { opacity: .5; }
+.words__open:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.words__open--build { flex: 1 1 100%; text-align: center; }
+.builder__mine-for { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.words__text { height: 130px; padding-top: 12px; line-height: 1.45; resize: none; }
 .look__say { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .look__say--yes, .has-voice .look__say--no { display: none; }
 .has-voice .look__say--yes { display: block; }

@@ -667,6 +667,7 @@ body:not([data-state="hero"]) .hero { opacity: 0; visibility: hidden; transition
 .about__sides div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 4px 20px; }
 .about__sides div + div { margin-top: 18px; }
 .about__sides dt { font: 600 22px/1.25 var(--serif); color: #ffd79c; }
+.about__row .about__must { margin-top: 20px; font-size: 15px; }
 .about__foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 30px; padding-top: 38px; border-top: 1px solid rgba(251, 243, 232, .16); }
 .about__foot p { margin: 0; font-size: 14px; color: var(--text-2); }
 /* «Об авторе» */

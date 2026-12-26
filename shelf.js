@@ -99,10 +99,13 @@ export function makeLamps(canvas, reduced) {
   };
 }
 
+const HOLD = 3000;                                 // мс: сколько держать палец на сфере
+const HOW = window.matchMedia("(hover: none)").matches ? "Зажми на 3 секунды" : "Правая кнопка мыши", COMMA = HOW[0] === "З" ? ", чтобы" : ":";
+
 // подарок ли это: got — пометка, from и letter есть только у подарков (до пометки они сохранялись без неё)
 export const isGot = (v) => !!(v.got || v.from || v.letter);
 
-export function createShelf({ reduced, onOpen, onNew, onBackup }) {
+export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete }) {
   const root = $("#shelf"), canvas = $("#shelfGl"), spots = $("#shelfSpots"), note = $("#shelfNote");
   const pager = $("#shelfPager"), prev = $("#shelfPrev"), next = $("#shelfNext"), pageEl = $("#shelfPage");
   const tabs = [$("#shelfMine"), $("#shelfGot")];
@@ -131,6 +134,53 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     gl.draw(now / 1000, dt);
   }
 
+  // ---------- окошко у сферы: подарить или удалить ----------
+  const menu = $("#shelfMenu"), mGift = $("#shelfMenuGift"), mDel = $("#shelfMenuDel"), mName = $("#shelfMenuName");
+  let target = null, from = null, held = false, finger = false, sureT = 0, release = null;      // held — палец держали: отпускание сферу не открывает
+  function calm() { clearTimeout(sureT); mDel.classList.remove("is-confirm"); mDel.textContent = tab === "got" ? "Убрать с полки" : "Удалить"; }
+  function closeMenu(focus) { if (menu.hidden) return; menu.hidden = true; calm(); if (focus && from) from.focus({ preventScroll: true }); target = from = null; }
+  function menuAt(b, d) {
+    if (busy || !shown) return;
+    target = d; from = b;
+    calm();
+    mName.textContent = d.name || "Без имени";
+    mGift.hidden = tab === "got";                            // подаренное дальше не дарим
+    menu.hidden = false;
+    const r = b.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight, right = r.left + r.width * 0.72;
+    menu.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, right)) + "px";
+    menu.style.top = Math.max(10, Math.min(window.innerHeight - h - 10, r.top + r.height * 0.4)) + "px";
+    (mGift.hidden ? mDel : mGift).focus({ preventScroll: true });
+  }
+  // палец держат на сфере: вокруг неё замыкается кольцо, замкнулось — открывается окошко
+  function hold(b, d, e) {
+    if (release) release();
+    const x = e.clientX, y = e.clientY, id = e.pointerId;
+    b.style.setProperty("--hold", HOLD + "ms");
+    b.classList.add("is-held");
+    const slow = setTimeout(() => { held = true; }, 500);    // держали заметно дольше касания — это не нажатие
+    const t = setTimeout(() => { held = true; release(); if (navigator.vibrate) navigator.vibrate(25); menuAt(b, d); }, HOLD);
+    const move = (v) => { if (v.pointerId === id && Math.hypot(v.clientX - x, v.clientY - y) > 14) release(); };
+    const end = (v) => { if (v.pointerId === id) release(); };
+    release = () => { clearTimeout(t); clearTimeout(slow); b.classList.remove("is-held"); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); release = null; };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
+  }
+  mGift.addEventListener("click", () => { const d = target; if (!d || busy) return; closeMenu(); onGift(d); });
+  mDel.addEventListener("click", async () => {
+    if (!target) return;
+    if (!mDel.classList.contains("is-confirm")) { mDel.classList.add("is-confirm"); mDel.textContent = tab === "got" ? "Точно убрать?" : "Точно удалить?"; sureT = setTimeout(calm, 4000); return; }
+    const d = target;
+    closeMenu();
+    if (await onDelete(d)) { all = all.filter((v) => v.id !== d.id); sort(); fill(true); }
+  });
+  window.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); }, true);
+  window.addEventListener("resize", () => closeMenu());
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.stopImmediatePropagation(); closeMenu(true); } }, true);
+  menu.addEventListener("contextmenu", (e) => e.preventDefault());
+  menu.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!mGift.hidden) (document.activeElement === mGift ? mDel : mGift).focus(); }
+    if (e.key === "Tab") closeMenu(true);
+  });
+
   // ---------- содержимое ----------
   function fill(instant) {
     const pages = Math.max(1, Math.ceil(list.length / PER));
@@ -140,9 +190,9 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     const got = tab === "got", gifts = all.filter(isGot).length;
     tabs.forEach((t, i) => { const on = (i === 1) === got; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; });
     tabs[1].textContent = gifts ? `Мне подарили · ${gifts}` : "Мне подарили";
-    if (got) note.textContent = list.length ? "Нажми на сферу, чтобы открыть подарок ещё раз" : "Здесь появятся сферы, которые тебе подарят по ссылке";
+    if (got) note.textContent = list.length ? `Нажми на сферу, чтобы открыть подарок ещё раз. ${HOW}${COMMA} убрать` : "Здесь появятся сферы, которые тебе подарят по ссылке";
     else note.textContent = list.length
-      ? `${list.length} ${plural(list.length, "сфера", "сферы", "сфер")}. Нажми на мерцающую, чтобы открыть`
+      ? `${list.length} ${plural(list.length, "сфера", "сферы", "сфер")}. Нажми на сферу, чтобы открыть. ${HOW}${COMMA} подарить или удалить`
       : "Здесь пока темно. Собери первую сферу, и она загорится";
     spots.replaceChildren(...part.map((d, i) => {
       const b = document.createElement("button"), s = document.createElement("span");
@@ -153,7 +203,10 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
       const heat = (v) => { const l = gl && gl.lamps[i]; if (l) gsap.to(l, { hot: v, duration: 0.3, overwrite: "auto" }); };
       b.addEventListener("pointerenter", () => heat(1)); b.addEventListener("pointerleave", () => heat(0));
       b.addEventListener("focus", () => heat(1)); b.addEventListener("blur", () => heat(0));
-      b.addEventListener("click", () => open(d, i));
+      b.addEventListener("click", (e) => { if (held) { held = false; e.preventDefault(); return; } open(d, i); });
+      // правая кнопка мыши (или клавиша меню) — окошко «Подарить / Удалить»; на телефоне — зажать пальцем
+      b.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!finger) menuAt(b, d); });
+      b.addEventListener("pointerdown", (e) => { held = false; finger = e.pointerType !== "mouse"; if (finger && e.isPrimary) hold(b, d, e); });
       return b;
     }));
     pager.hidden = pages < 2;
@@ -171,7 +224,7 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     layout();
   }
   function open(d, i) {
-    if (busy || !shown) return;
+    if (busy || !shown || !menu.hidden) return;
     busy = true;
     const p = places[i];
     root.style.transformOrigin = `${p.x}px ${p.y}px`;
@@ -180,7 +233,7 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     gsap.to(root, { scale: reduced ? 1 : 2.4, autoAlpha: 0, duration: 0.75, ease: "power2.in", onComplete: () => { hide(); } });
     onOpen(d);
   }
-  function turn(d) { page += d; fill(); }
+  function turn(d) { closeMenu(); page += d; fill(); }
   function pick(t) { if (busy || t === tab) return; tab = t; page = 0; sort(); fill(); }
   function sort() { list = all.filter((v) => isGot(v) === (tab === "got")).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)); }      // новые — первыми
   tabs.forEach((t, i) => {
@@ -210,6 +263,8 @@ export function createShelf({ reduced, onOpen, onNew, onBackup }) {
     if (gl) { last = 0; raf = requestAnimationFrame(frame); }
   }
   function hide() {
+    if (release) release();
+    closeMenu();
     shown = false; busy = false;
     cancelAnimationFrame(raf);
     gsap.killTweensOf(root);

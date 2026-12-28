@@ -1345,7 +1345,7 @@
       if (!shelfMod) shelfMod = import("./shelf.js").catch((e) => { shelfMod = null; throw e; });
       Promise.all([shelfMod, sphereStore.list().catch(() => [])]).then(([m, list]) => {
         if (run !== my || phase !== "shelf") return;
-        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere, onBackup: openBackup, onGift: (d) => { shelf.fade(); openGift(d.id, "shelf"); }, onDelete: dropSphere });
+        if (!shelf) shelf = m.createShelf({ reduced: reduceMQ.matches, onOpen: openSaved, onNew: newSphere, onBackup: openBackup, onGift: (d) => { shelf.fade(); openGift(d.id, "shelf"); }, onDelete: dropSphere, guest: () => !(SERVER ? account.cloud : account.nick), onLogin: () => { openLogin(true); loginNext = refreshShelf; } });
         shelf.show(list, tab);
         cloudSoon();
         gsap.delayedCall(0.55, () => {                       // стеллаж закрыл экран — убираем то, что было под ним

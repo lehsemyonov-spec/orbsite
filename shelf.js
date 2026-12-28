@@ -105,14 +105,22 @@ const HOW = window.matchMedia("(hover: none)").matches ? "Зажми на 3 се
 // подарок ли это: got — пометка, from и letter есть только у подарков (до пометки они сохранялись без неё)
 export const isGot = (v) => !!(v.got || v.from || v.letter);
 
-export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete }) {
+export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete, guest, onLogin }) {
   const root = $("#shelf"), canvas = $("#shelfGl"), spots = $("#shelfSpots"), note = $("#shelfNote");
   const pager = $("#shelfPager"), prev = $("#shelfPrev"), next = $("#shelfNext"), pageEl = $("#shelfPage");
   const tabs = [$("#shelfMine"), $("#shelfGot")];
   let all = [], tab = "mine", list = [], page = 0, places = [], shown = false, gl = null, raf = 0, last = 0, busy = false;
 
   // ---------- места на экране (картинка — object-fit: cover по центру) ----------
+  // «Сферы хранятся только в этом браузере»: над кнопками, а на телефоне со стрелками внизу тесно — тогда наверху, вместо подсказки
+  const safe = $("#shelfSafe"), foot = safe.parentElement, small = window.matchMedia("(max-width: 760px)");
+  function placeSafe() {
+    const up = !safe.hidden && small.matches && !pager.hidden;
+    if (up) note.after(safe); else foot.prepend(safe);
+    note.hidden = up;
+  }
   function layout() {
+    placeSafe();
     const M = isNarrow() ? TALL : WIDE, W = window.innerWidth, H = window.innerHeight;
     const k = Math.max(W / M.w, H / M.h), ox = (W - M.w * k) / 2, oy = (H - M.h * k) / 2;
     places = [];
@@ -194,6 +202,7 @@ export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete
     else note.textContent = list.length
       ? `${list.length} ${plural(list.length, "сфера", "сферы", "сфер")}. Нажми на сферу, чтобы открыть. ${HOW}${COMMA} подарить или удалить`
       : "Здесь пока темно. Собери первую сферу, и она загорится";
+    safe.hidden = !list.length || !guest();       // не вошёл: сферы живут только в этом браузере
     spots.replaceChildren(...part.map((d, i) => {
       const b = document.createElement("button"), s = document.createElement("span");
       b.type = "button"; b.className = "shelf__spot";
@@ -247,6 +256,7 @@ export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete
   window.addEventListener("resize", () => { if (shown) layout(); });
 
   // want — какая полка: "mine" | "got"; не сказано — та же, что была, а если своих сфер нет, то с подарками
+  $("#shelfLogin").addEventListener("click", () => onLogin());
   function show(items, want) {
     all = items.slice();
     tab = want || (!all.some((v) => !isGot(v)) && all.length ? "got" : tab);

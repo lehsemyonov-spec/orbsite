@@ -1917,7 +1917,8 @@
     showNick();
     updateMineLinks();
   }
-  const SAID = { wrong: "Для этого ника пароль другой.", wait: "Слишком много попыток. Подожди 10 минут.", pass: "Пароль нужен от 6 знаков.", taken: "Этот ник только что заняли. Придумай другой.", offline: "Нет связи с сервером. Проверь интернет.", new: "Такого ника нет." };
+  const SAID = { wait: "Слишком много попыток. Подожди 10 минут.", pass: "Пароль нужен от 6 знаков.", taken: "Этот ник только что заняли. Придумай другой.", offline: "Нет связи с сервером. Проверь интернет.", new: "Такого ника нет." };
+  const takenSay = (nick) => `Ник @${nick} уже занят, и пароль к нему другой. Если это твоя полка, проверь пароль. Если ты здесь впервые, придумай другой ник.`;
   // вход через сервер: renew — по коду восстановления, fresh — человек подтвердил, что заводит новую полку
   async function enterCloud(nick) {
     const m = await loadCloud();
@@ -1932,7 +1933,7 @@
         $("#loginGo").textContent = "Создать полку";
         return false;
       }
-      loginError(e.code === "wrong" && renew ? "Код не подошёл." : SAID[e.code] || "Войти не получилось. Попробуй ещё раз.");
+      loginError(e.code === "wrong" ? (renew ? "Код не подошёл." : takenSay(nick)) : SAID[e.code] || "Войти не получилось. Попробуй ещё раз.");
       if (e.code === "wrong" && !renew) forgot.hidden = false;
       return false;
     }
@@ -2028,7 +2029,7 @@
       entering = true;
       try {
         if (SERVER) { if (await enterCloud(nick)) login.close(); return; }
-        if (!await account.enter(nick, passIn.value, renew)) { loginError("Для этого ника пароль другой."); forgot.hidden = false; passIn.focus(); return; }
+        if (!await account.enter(nick, passIn.value, renew)) { loginError(takenSay(nick)); forgot.hidden = false; passIn.focus(); return; }
         await sphereStore.adopt().catch(() => {});
       } catch (x) { loginError("Войти не получилось. Попробуй ещё раз."); return; }
       finally { entering = false; }

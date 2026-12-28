@@ -409,7 +409,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       S.cy = narrow ? 74 + S.r * 1.25 : S.H / 2;
     } else if (isNarrow()) {
       // зона над формой (форма снизу, не выше 58 % экрана) — не зависит от высоты текущего шага
-      const top = 70, bottom = Math.max(top + 160, S.H * 0.42 - 10);
+      const top = 62, bottom = Math.max(top + 150, S.H <= 700 ? S.H * 0.39 : Math.max(S.H * 0.42 - 10, S.H - 461));      // 461 — форма третьего шага с полями
       S.r = Math.max(64, Math.min(S.W * 0.29, (bottom - top) * 0.33));
       S.cx = S.W / 2;
       S.cy = (top + bottom) / 2;
@@ -1232,6 +1232,12 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
 
   // ---------- форма ----------
   const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media || !!voice);
+  // телефон, первый шаг: сферы ещё нет, поэтому окно стоит посередине; дальше опускается и уступает ей место
+  function middle() {
+    const at = Math.max(66, (window.innerHeight - panel.offsetHeight) / 2);
+    panel.style.setProperty("--lift", step === 1 && isNarrow() ? Math.min(0, at - panel.offsetTop) + "px" : "0px");
+  }
+  nameIn.addEventListener("input", () => requestAnimationFrame(middle));      // длинное имя добавляет строку
   function showStep(n, focus = true) {
     step = n;
     steps.forEach((el) => { el.hidden = +el.dataset.step !== Math.min(n, 3); });
@@ -1254,6 +1260,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       shareBtn.disabled = false;
       setCardLabels();
     }
+    panel.classList.toggle("is-lone", n === 1);
+    middle();
     updateNext();
     if (focus && !ready) {
       const el = n === 1 ? nameIn : n === 2 ? textIn : fileIn;
@@ -1522,7 +1530,9 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     gsap.set(root, { autoAlpha: 1 });
     gsap.fromTo(panel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: "power1.out" });
     gsap.fromTo(canvas, { opacity: 0 }, { opacity: 1, duration: 0.6, delay: 0.3, ease: "power1.inOut" });
+    panel.style.transition = "none";                // окно сразу на своём месте, без проезда
     showStep(1);
+    void panel.offsetHeight; panel.style.transition = "";
     layout();
     if (gl) { last = 0; raf = requestAnimationFrame(frame); }
   }
@@ -1582,7 +1592,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     readyErr.hidden = true;
     if (gl && S.d) { camera.position.z = S.d; camera.updateMatrixWorld(); }
   }
-  window.addEventListener("resize", () => { if (running) layout(); });
+  window.addEventListener("resize", () => { if (running) { middle(); layout(); } });
   // ---------- «Твоя сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
   // фон окна «Твоя сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней можно добавить руку (GIFT_HAND)
   let viewWall = null, viewKey = "", viewTex = null, night = null;

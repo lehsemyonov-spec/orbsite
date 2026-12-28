@@ -112,15 +112,8 @@ export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete
   let all = [], tab = "mine", list = [], page = 0, places = [], shown = false, gl = null, raf = 0, last = 0, busy = false;
 
   // ---------- места на экране (картинка — object-fit: cover по центру) ----------
-  // «Сферы хранятся только в этом браузере»: над кнопками, а на телефоне со стрелками внизу тесно — тогда наверху, вместо подсказки
-  const safe = $("#shelfSafe"), foot = safe.parentElement, small = window.matchMedia("(max-width: 760px)");
-  function placeSafe() {
-    const up = !safe.hidden && small.matches && !pager.hidden;
-    if (up) note.after(safe); else foot.prepend(safe);
-    note.hidden = up;
-  }
+  const safe = $("#shelfSafe");                          // «Сферы хранятся только в этом браузере»
   function layout() {
-    placeSafe();
     const M = isNarrow() ? TALL : WIDE, W = window.innerWidth, H = window.innerHeight;
     const k = Math.max(W / M.w, H / M.h), ox = (W - M.w * k) / 2, oy = (H - M.h * k) / 2;
     places = [];
@@ -198,7 +191,11 @@ export function createShelf({ reduced, onOpen, onNew, onBackup, onGift, onDelete
     const got = tab === "got", gifts = all.filter(isGot).length;
     tabs.forEach((t, i) => { const on = (i === 1) === got; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; });
     tabs[1].textContent = gifts ? `Мне подарили · ${gifts}` : "Мне подарили";
-    if (got) note.textContent = list.length ? `Нажми на сферу, чтобы открыть подарок ещё раз. ${HOW}${COMMA} убрать` : "Здесь появятся сферы, которые тебе подарят по ссылке";
+    // на телефоне над сферами место только на одну строку
+    const first = pages > 1 ? `Полка ${page + 1} из ${pages}.` : "Нажми: открыть.";
+    if (isNarrow()) note.textContent = got ? (list.length ? `${first} Зажми: убрать` : "Здесь появятся подаренные тебе сферы")
+      : list.length ? `${first} Зажми: подарить, удалить` : "Собери первую сферу, и она загорится";
+    else if (got) note.textContent = list.length ? `Нажми на сферу, чтобы открыть подарок ещё раз. ${HOW}${COMMA} убрать` : "Здесь появятся сферы, которые тебе подарят по ссылке";
     else note.textContent = list.length
       ? `${list.length} ${plural(list.length, "сфера", "сферы", "сфер")}. Нажми на сферу, чтобы открыть. ${HOW}${COMMA} подарить или удалить`
       : "Здесь пока темно. Собери первую сферу, и она загорится";

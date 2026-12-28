@@ -3,7 +3,7 @@
 //   издалека врывается предмет, тормозит → заряд салюта зажигает его, пошёл снег → поворот к словам, мигнул, камера
 //   внутрь, слова во весь экран → поворот к фигурке, мигнул, наезд → поворот к фото/видео: волна света снизу вверх,
 //   раскол пополам, туман цвета дизайна, фото 4 с или видео до конца во весь экран, обратно, стекло срослось →
-//   мигнул, влетел в камеру → на тёмном «С наилучшими пожеланиями!».
+//   мигнул, влетел в камеру → на тёмном он же опускается на золотой нити, как ёлочная игрушка, под ним «С наилучшими пожеланиями!».
 // Текст поверх сцены никогда не ложится: только в начале и в конце, на темноте.
 import * as THREE from "./vendor/three.module.min.js";
 import { glowBlend } from "./crystal.js";
@@ -55,11 +55,15 @@ export function planFilm({ fig, media, dur = 0, chars = 60, voice = 0, act = nul
     if (sound) P.ducks.push([m.open + 0.3, m.close]);
   }
   if (!fig && !media) turn(1, 2.8);
-  P.last = c; P.fly = c + 0.42; P.dark = P.fly + 0.62; P.sign = P.dark + 0.35; P.len = P.sign + 3.5;
-  P.bursts = tall ? [...SALVO_TALL, { x: 0, y: 0, t: HIT, r: 0.8, dx: -0.5, hit: true }, { x: -0.22, y: 0.62, t: P.sign + 0.45, r: 0.42, dx: 0.06 }, { x: 0.24, y: -0.60, t: P.sign + 1.05, r: 0.42, dx: -0.06 }]
+  P.last = c; P.fly = c + 0.42; P.dark = P.fly + 0.62; P.sign = P.dark + 0.95; P.len = P.sign + 3.7; P.tall = tall;
+  P.bursts = tall ? [...SALVO_TALL, { x: 0, y: 0, t: HIT, r: 0.8, dx: -0.5, hit: true }, { x: -0.24, y: -0.68, t: P.sign + 0.45, r: 0.34, dx: 0.06 }, { x: 0.24, y: -0.74, t: P.sign + 1.05, r: 0.34, dx: -0.06 }]
     : [...SALVO, { x: 0, y: 0, t: HIT, r: 1.15, dx: -1.35, hit: true }, { x: -1.42, y: 0.66, t: P.sign + 0.45, r: 0.48, dx: 0.1 }, { x: 1.42, y: -0.62, t: P.sign + 1.05, r: 0.48, dx: -0.1 }];
   return P;
 }
+
+const VIEW = Math.tan(Math.PI / 12) * 3;      // половина высоты кадра там, где стоят титры
+// в космосе кадр сдвинут вверх (off — доля половины высоты): финалу сдвиг не нужен, возвращаем надпись и салюты на место
+export const hang = (P, off) => ({ ...P, off, bursts: P.bursts.map((b) => (b.t > P.dark ? { ...b, y: b.y - off * VIEW } : b)) });
 
 // что происходит в момент t. near — во сколько раз приблизиться к стороне, чтобы она заняла экран; P.nearText — предел для слов:
 // длинное поздравление должно поместиться целиком; P.nearFig — то же для фигурки
@@ -81,17 +85,21 @@ export function direct(t, P, near) {
   const cut = M ? seg(t, M.split, 0.75) : 0, gap = M ? smooth((t - M.split - 0.12) / 1.0) * (1 - smooth((t - M.heal + 0.1) / 0.9)) : 0, show = M ? smooth((t - M.open) / 1.05) * (1 - smooth((t - M.close) / 0.95)) : 0, open_ = M && M.shell ? show : 0;
   const fly = seg(t, P.fly, P.dark - P.fly), dark = t >= P.dark, lit = smooth((t - HIT) / 0.7), born = t - HIT, pop = born < 0 ? 0 : Math.exp(-born * 2.8);
   if (fly > 0) zoom *= Math.pow(26, Math.pow(fly, 2.1));
+  // финал: предмет — маленькая игрушка на нити: опускается с пружинкой, покачивается, поворачивается лицом
+  const e = t - P.dark, toy = dark ? smooth((e - 0.05) / 0.3) : 0, fall = dark ? 1.5 * Math.exp(-e * 3.0) * Math.cos(e * 4.4) : 0;
+  if (dark) { zoom = P.tall ? 0.72 : 0.52; spin = 0.34 * Math.sin(e * 0.9) - 2.8 * Math.exp(-e * 1.5); }
   const calm = 1 - push, shake = after > 0 && after < 0.7 ? Math.exp(-after * 6) * 0.05 : 0;
   // свет залпов на фоне: вспышка и остаток — обстановка проступает по углам
   const fires = P.bursts.slice(0, 5).map((b) => { const a = t - b.t; return [b.x, b.y, a < 0 ? 0 : (b.hit ? 0.9 : 0.85) * Math.exp(-a * 1.5) + (b.hit ? 0 : 0.30) * (1 - smooth((t - RUSH) / 1)), b.r * 0.95]; });
   return {
     spin, zoom, tilt: 0.05 * Math.sin(t * 0.7) * calm,
     yaw: 0.13 * Math.sin(t * 0.45 - 0.7) * calm * (M ? 1 - gap : 1), pitch: (0.05 + 0.05 * Math.sin(t * 0.36)) * calm,
-    push, side, lift: 0.62 * (1 - smooth((t - RUSH) / (ARRIVE - RUSH))),       // вдали предмет виден под надписью
+    push, side, toy: dark, sway: dark ? 0.085 * Math.exp(-e * 0.22) * Math.sin(e * 2.1 + 0.4) : 0,
+    lift: dark ? (P.off || 0) - (P.tall ? 0.31 : 0.35) - fall : 0.62 * (1 - smooth((t - RUSH) / (ARRIVE - RUSH))),       // вдали предмет виден под надписью
     shakeX: shake * Math.sin(t * 71), shakeY: shake * Math.cos(t * 83),
-    body: t > 2.6 && !dark && !(M && !M.shell && t > M.full && t < M.close), warm: lit, text: smooth((born - 0.2) / 0.8) * (1 - smooth(gap * 1.6)) * (1 - smooth(fly * 2)),
+    body: t > 2.6 && !(M && !M.shell && t > M.full && t < M.close), warm: lit, text: dark ? toy : smooth((born - 0.2) / 0.8) * (1 - smooth(gap * 1.6)) * (1 - smooth(fly * 2)),
     base: dark ? 0 : 0.38 * smooth((t - TEXT_OUT - 0.1) / 0.9) + 0.62 * lit, fires, snow: smooth((born - 0.05) / 1.6) * (dark ? 0.35 : 1) * (1 - 0.75 * push),
-    flash: pop * 1.6 + blink * 1.5 + (M ? gap * 0.15 : 0), boost: pop * 1.2 + blink * 1.15 + smooth(fly * 1.4) * 0.35 - 0.42 * open_,
+    flash: pop * 1.6 + blink * 1.5 + (M ? gap * 0.15 : 0), boost: pop * 1.2 + blink * 1.15 + (dark ? 0 : smooth(fly * 1.4) * 0.35) - 0.42 * open_,
     warp: Math.sin(Math.PI * clamp(seg(t, RUSH - 0.15, ARRIVE - RUSH + 0.35))) + 1.1 * smooth(fly * 1.6) * (dark ? 0 : 1), ring: after > 0 && after < 1.1 ? after : -1, star: t > 2.7 && t < ARRIVE ? smooth((t - 2.7) / 0.6) * (1 - smooth(u * 1.5)) : 0,
     ex: smooth((t - 0.42) / 0.15) * (1 - smooth((t - P.len + 0.6) / 0.5)), flood: smooth((fly - 0.50) / 0.20) * (dark ? 1 - smooth((t - P.dark) / 0.28) : 1),
     title: seg(t, TEXT_IN, 1.35), titleOut: smooth((t - TEXT_OUT) / 0.5), sign: seg(t, P.sign, 1.4),
@@ -248,12 +256,29 @@ const screen = (A, back) => overlay({ A: val(A), back: val(back), map: val(null)
 
 // mist — три цвета тумана дизайна; media — { kind, el | bitmap }
 // still — запись по кадрам: видео не играет само, кадры приходят через show(canvas)
-// asp — ширина кадра к высоте; many — обращение «для вас»
-export function createFilm({ name, many, lite, plan, colors, media, still, asp = 16 / 9, snow = true }) {
+// top — где у предмета верх (туда крепится нить); asp — ширина кадра к высоте; many — обращение «для вас»
+// колпачок, петелька и нить
+function hanger(top) {
+  const g = new THREE.Group(), m = new THREE.ShaderMaterial({
+    vertexShader: `varying vec3 n; varying float y; void main() { n = normalize(normalMatrix * normal); y = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec3 n; varying float y;
+      void main() {
+        vec3 N = normalize(n); float a = pow(max(dot(N, normalize(vec3(-0.5, 0.6, 0.6))), 0.0), 2.0), b = pow(max(dot(N, normalize(vec3(-0.35, 0.35, 0.87))), 0.0), 24.0);
+        gl_FragColor = linearToOutputTexel(vec4(vec3(0.30, 0.15, 0.03) + vec3(0.95, 0.58, 0.18) * a + vec3(1.3, 1.0, 0.6) * b, 1.0));
+      }`,
+  });
+  const put = (geo, y) => { const o = new THREE.Mesh(geo, m); o.position.y = y; o.frustumCulled = false; g.add(o); };
+  put(new THREE.CylinderGeometry(0.095, 0.115, 0.12, 24), 0.03);
+  put(new THREE.TorusGeometry(0.055, 0.014, 8, 24), 0.13);
+  put(new THREE.CylinderGeometry(0.0085, 0.0085, 14, 6), 7.18);
+  g.position.y = top; g.visible = false;
+  return g;
+}
+export function createFilm({ name, many, lite, plan, colors, media, still, top = 1, asp = 16 / 9, snow = true }) {
   const front = new THREE.Group(), world = new THREE.Group();      // front едет вместе с камерой
-  const tall = asp < 1, head = tall ? title(0.9, 0.0, 0.75) : title(2.45, 0.0), sign = tall ? title(0.9, 0.0, 0.75) : title(2.5, 0.0), fw = fireworks(plan.bursts, lite, tall ? 1.3 : 1), sn = snowfall(lite ? 150 : 260, tall ? 0.62 : 1.9, tall ? 1.2 : 1), sl = speedLines(asp), mi = mist(asp), sc = screen(asp, tall ? 1 : 0);
+  const tall = asp < 1, head = tall ? title(0.9, 0.0, 0.75) : title(2.45, 0.0), low = (plan.off || 0) * VIEW, sign = tall ? title(0.9, -0.30 * VIEW - low, 0.75) : title(2.0, -0.50 * VIEW - low), cord = hanger(top), fw = fireworks(plan.bursts, lite, tall ? 1.3 : 1), sn = snowfall(lite ? 150 : 260, tall ? 0.62 : 1.9, tall ? 1.2 : 1), sl = speedLines(asp), mi = mist(asp), sc = screen(asp, tall ? 1 : 0);
   front.add(head, sign, fw, sn, sl, mi, sc);
-  front.visible = world.visible = false;
+  world.add(cord); front.visible = world.visible = false;
   ["a", "b", "c"].forEach((k, i) => mi.material.uniforms[k].value.set(colors[i])); sc.material.uniforms.a.value.set(colors[1]);
   let tex = null, playing = false, ready = false, vc = null, held = false;
   const S0 = fw.material.uniforms.S.value, S1 = sn.material.uniforms.S.value.y;
@@ -284,7 +309,7 @@ export function createFilm({ name, many, lite, plan, colors, media, still, asp =
     video: vc ? tex : null,
     show(c) { vc.getContext("2d").drawImage(c, 0, 0, vc.width, vc.height); tex.needsUpdate = true; },
     // прогрев: первый раз нарисовать всё сразу, пока экран чёрный, — чтобы посреди ролика ничего не собиралось на ходу
-    warm() { for (const m of [head, sign, fw, sn, sl, mi, sc]) m.visible = (m !== sc || !!tex) && (m !== sn || snow); },
+    warm() { cord.visible = true; for (const m of [head, sign, fw, sn, sl, mi, sc]) m.visible = (m !== sc || !!tex) && (m !== sn || snow); },
     // камера: dist — расстояние до сферы при zoom 1, aim — на что смотрим, half — сколько видно от середины вверх при zoom 1
     camera(cam, d, dist, aim, half) {
       const z = dist / d.zoom;
@@ -295,6 +320,7 @@ export function createFilm({ name, many, lite, plan, colors, media, still, asp =
     },
     // r0 — радиус фото внутри сферы на экране (доля высоты кадра)
     step(d, t, tone, r0) {
+      cord.visible = d.toy;
       for (const m of [head, sign]) m.material.uniforms.T.value = t;
       fw.material.uniforms.T.value = t; sn.material.uniforms.T.value = t; sn.material.uniforms.k.value = d.snow; sn.visible = snow && d.snow > 0.001;
       head.visible = d.title > 0 && d.titleOut < 0.999; sign.visible = d.sign > 0;
@@ -317,6 +343,7 @@ export function createFilm({ name, many, lite, plan, colors, media, still, asp =
     dispose() {
       if (media && media.kind === "video" && !vc) { media.el.loop = true; const p = media.el.play(); if (p && p.catch) p.catch(() => {}); }
       for (const o of [head, sign, fw, sn, sl, mi, sc]) { o.geometry.dispose(); const m = o.material.uniforms.map; if (m && m.value) m.value.dispose(); o.material.dispose(); }
+      cord.children.forEach((o) => { o.geometry.dispose(); o.material.dispose(); });
       front.removeFromParent(); world.removeFromParent();
     },
   };

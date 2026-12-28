@@ -20,7 +20,7 @@ import { isFresh, revNow, revReady } from "./version.js";
 import { makeIce } from "./ice.js";
 import { createVoiceField, openVoice, level as loud, play as playVoice, openTrack, playTrack } from "./voice.js";
 import { createNight } from "./night.js";
-import { createFilm, direct, planFilm, playMusic } from "./film.js";
+import { createFilm, hang, direct, planFilm, playMusic } from "./film.js";
 import { saveFile } from "./save.js";
 
 const gsap = window.gsap;
@@ -771,7 +771,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const su = shell.material.uniforms;
     su.uTime.value = t; su.uK.value = glass.k; su.uWarm.value = warm; su.uCalm.value = calm; su.uBoost.value = (D ? D.boost : fl * 1.5) + talk * 0.75;
     shell.visible = glass.k > 0.002;
-    if (D) { shell.visible = D.body; su.uGap.value = D.gap; su.uSeam.value = D.seam; su.uCut.value = D.cut; su.uWave.value = D.wave; su.uWaveK.value = D.waveK; snow.visible = D.body && warm > 0.01 && D.gap < 0.02; rings.visible = D.body && D.gap < 0.5; }
+    if (D) { shell.visible = D.body; su.uGap.value = D.gap; su.uSeam.value = D.seam; su.uCut.value = D.cut; su.uWave.value = D.wave; su.uWaveK.value = D.waveK; snow.visible = D.body && warm > 0.01 && D.gap < 0.02; rings.visible = D.body && D.gap < 0.5 && !D.toy; }
     else if (su.uCut.value > -8 || su.uWaveK.value) { su.uGap.value = su.uWaveK.value = 0; su.uCut.value = -9; }
     shell2.visible = shell.visible && su.uCut.value > -8;
     if (parts) { parts.visible = shell.visible; parts2.visible = shell2.visible; }
@@ -789,6 +789,9 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     }
     // до готовности сфера чуть покачивается
     world.position.y = level === 3 ? 0 : 0.025 * Math.sin(t * 0.9);
+    // в конце ролика предмет качается на нити вместе с ней
+    if (D) { world.rotation.z = D.sway; world.position.x = 6 * Math.sin(D.sway); world.position.y += 6 * (1 - Math.cos(D.sway)); rec.film.world.position.copy(world.position); rec.film.world.rotation.z = D.sway; }
+    else if (world.rotation.z) world.rotation.z = world.position.x = 0;
     if (away.k > 0) {                             // «Вернуться домой»: сфера улетает в пульсар
       tmpP.copy(flash.position);
       world.position.set(tmpP.x * away.k, tmpP.y * away.k + 0.5 * Math.sin(Math.PI * away.k), tmpP.z * away.k);
@@ -964,6 +967,17 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
     return types.find((t) => MediaRecorder.isTypeSupported(t)) || null;
   }
+  // верх предмета: туда в конце ролика крепится нить
+  function topOf() {
+    const was = ball.rotation.clone(), things = parts ? [shell, parts] : [shell], ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
+    ball.rotation.set(0, 0, 0); world.updateMatrixWorld(true);
+    let y = -9;
+    // над серединой: у барашка выше всего голова, а висеть он должен за спину
+    for (const [dx, dz] of [[0.004, 0.003], [0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05]]) { ray.set(tmpP.set(dx, world.position.y + 4, dz).clone(), down); const h = ray.intersectObjects(things, true)[0]; if (h) y = Math.max(y, h.point.y); }
+    if (y < -8) y = new THREE.Box3().setFromObject(shell).max.y;
+    ball.rotation.copy(was); world.updateMatrixWorld(true);
+    return y - world.position.y;
+  }
   // сцена открытки 1280×720 или 720×1280 на своём холсте: для записи и для просмотра
   function cardStage(cv, img, still) {
     cv.width = CARD.w; cv.height = CARD.h;
@@ -978,7 +992,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const dist = Math.sqrt(1 + Math.pow(CARD.h / (2 * rr * t), 2));
     cam.setViewOffset(CARD.w, CARD.h, 0, space ? (tall ? 190 : 68) : 0, CARD.w, CARD.h);      // в космосе — над пульсаром
     cam.updateProjectionMatrix();
-    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = cardPlan(), film = createFilm({ name: nameIn.value.trim(), many: you.value, lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h, snow: !wallOf(cardBg).plain });
+    const { bg, wall, night } = cardBackground(img), g2 = makeGlow(r2, lite ? 0 : 4), plan = hang(cardPlan(), space ? (2 * (tall ? 190 : 68)) / CARD.h : 0), film = createFilm({ top: topOf(), name: nameIn.value.trim(), many: you.value, lite, plan, colors: COLORS[color].mist, media, still, asp: CARD.w / CARD.h, snow: !wallOf(cardBg).plain });
     const half = CARD.h / 2 / rr, halfW = half * CARD.w / CARD.h, near = tall ? halfW / (0.64 * SHAPES[form].side) : half / (0.80 * SHAPES[form].side);      // near — чтобы сторона заняла весь экран
     {
       const g = document.createElement("canvas").getContext("2d"), W = textCanvas.width, side = SHAPES[form].side, L = layoutText(g, W, nameIn.value.trim(), textIn.value.trim());

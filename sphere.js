@@ -391,7 +391,12 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     const t = (z - camera.position.z) / ray.z;
     return camera.position.clone().addScaledVector(ray, t);
   }
-  function layout() {
+  // сфера стоит в начале координат, по экрану её двигает сдвиг кадра; slip — сколько ещё осталось доехать, px
+  function aim() { camera.setViewOffset(S.W, S.H, S.W / 2 - S.cx, S.H / 2 - S.cy - S.slip, S.W, S.H); camera.updateProjectionMatrix(); }
+  function layout(glide) {
+    const was = S.cy + (S.slip || 0), size = S.W + "x" + S.H;
+    gsap.killTweensOf(S);
+    S.slip = 0;
     S.W = window.innerWidth; S.H = window.innerHeight;
     const pul = frameToScreen(PULSAR.x, PULSAR.y);
     S.px = pul.x; S.py = pul.y;
@@ -408,11 +413,11 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       S.r = Math.max(70, Math.min((S.W - left) / 2 / 1.42, S.H * (narrow ? 0.18 : 0.3), 330)) * (low > 1.2 ? 0.88 : 1);
       S.cy = narrow ? 74 + S.r * 1.25 : S.H / 2;
     } else if (isNarrow()) {
-      // зона над формой (форма снизу, не выше 58 % экрана) — не зависит от высоты текущего шага
-      const top = 62, bottom = Math.max(top + 150, S.H <= 700 ? S.H * 0.39 : Math.max(S.H * 0.42 - 10, S.H - 461));      // 461 — форма третьего шага с полями
-      S.r = Math.max(64, Math.min(S.W * 0.29, (bottom - top) * 0.33));
+      // на шагах — под формой, готовая — над настройками; размер один и тот же, чтобы по дороге не менялся
+      const low = S.H <= 700, top = UNDER, bottom = Math.max(top + 150, low ? S.H * 0.39 : S.H * 0.42 - 10), form3 = low ? 385 : 451;      // form3 — высота формы третьего шага
+      S.r = Math.max(50, Math.min(S.W * 0.29, (bottom - top) * 0.33, (S.H - top - form3) * 0.36));
       S.cx = S.W / 2;
-      S.cy = (top + bottom) / 2;
+      S.cy = step === 4 ? (top + bottom) / 2 : Math.min((top + panel.offsetHeight + S.H) / 2, S.H - S.r * 1.12);
     } else {
       S.r = Math.max(90, Math.min(S.H * 0.22, 250, (S.py - 90) / 2.7));
       S.cy = S.py - S.r * 1.55;
@@ -424,7 +429,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     S.cy += S.r * (SHAPES[form].drop || 0);
     S.cy -= S.r * 0.5 * Math.max(0, (SHAPES[form].low || 1) - 1.1);      // форма с палочкой ниже шара — поднимаем
     if (!gl) return;
-    renderer.setSize(S.W, S.H, false);
+    if (size !== S.W + "x" + S.H) renderer.setSize(S.W, S.H, false);
     if (bgTex) coverTexture(bgTex, video, S.W / S.H);
     if (mode === "view") viewBackdrop();
     const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -432,8 +437,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     camera.position.set(0, 0, d);
     S.d = d;
     camera.aspect = S.W / S.H;
-    camera.setViewOffset(S.W, S.H, S.W / 2 - S.cx, S.H / 2 - S.cy, S.W, S.H);
-    camera.updateProjectionMatrix();
+    aim();
     camera.updateMatrixWorld();
     placeStarts();
     // вспышка и луч — от пульсара на горизонте
@@ -444,6 +448,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     beam.scale.set(0.34, to.length(), 1);
     beam.rotation.z = Math.atan2(to.y, to.x) - Math.PI / 2;
     dust.pts.material.uniforms.uScale.value = Math.min(2, S.r / 120) * Math.min(renderer.getPixelRatio(), 2);
+    if (glide === true && !reduced && Math.abs(was - S.cy) > 1) { S.slip = was - S.cy; aim(); gsap.to(S, { slip: 0, duration: 0.65, ease: "power2.inOut", onUpdate: aim }); }
   }
   // откуда летит каждый осколок: из темноты по краям экрана или от обломков в кадре
   // (случайные параметры заданы один раз — при смене размера окна траектории не «прыгают»)
@@ -1232,12 +1237,22 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
 
   // ---------- форма ----------
   const valid = () => (step === 1 ? !!nameIn.value.trim() : step === 2 ? !!textIn.value.trim() : !!media || !!voice);
-  // телефон, первый шаг: сферы ещё нет, поэтому окно стоит посередине; дальше опускается и уступает ей место
-  function middle() {
-    const at = Math.max(66, (window.innerHeight - panel.offsetHeight) / 2);
-    panel.style.setProperty("--lift", step === 1 && isNarrow() ? Math.min(0, at - panel.offsetTop) + "px" : "0px");
+  // Телефон. Первый шаг: сферы ещё нет, окно посередине. Второй и третий: окно сверху, сфера собирается под ним — клавиатура
+  // закроет её, а не то, что человек пишет. Готовая сфера поднимается наверх, а настройки встают внизу, под пальцем
+  const UNDER = 62;                                        // под кнопками «Назад» и «Звук»
+  let seat = null, still = 0;                              // где сейчас верх окна; still — до этого времени оно едет после смены шага
+  function place(glide) {
+    if (!isNarrow()) { panel.style.setProperty("--lift", "0px"); seat = null; return; }
+    const base = panel.offsetTop, at = step === 1 ? Math.max(66, (window.innerHeight - panel.offsetHeight) / 2) : step < 4 ? UNDER : base;
+    const put = (y) => { panel.style.setProperty("--lift", y - base + "px"); void panel.offsetHeight; };
+    panel.style.transition = "none";
+    put(glide && seat !== null ? seat : at);
+    panel.style.transition = "";
+    put(at);
+    seat = at;
   }
-  nameIn.addEventListener("input", () => requestAnimationFrame(middle));      // длинное имя добавляет строку
+  // окно выросло (длинное имя, превью, ошибка): его верх остаётся на месте, сфера уступает
+  if (window.ResizeObserver) new ResizeObserver(() => { if (performance.now() > still && running && mode === "build" && step < 4 && isNarrow() && panel.offsetHeight) { place(); if (step > 1) layout(level > 0); } }).observe(panel);
   function showStep(n, focus = true) {
     step = n;
     steps.forEach((el) => { el.hidden = +el.dataset.step !== Math.min(n, 3); });
@@ -1261,7 +1276,10 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
       setCardLabels();
     }
     panel.classList.toggle("is-lone", n === 1);
-    middle();
+    still = performance.now() + 800;
+    place(running && !ready);
+    if (running && isNarrow() && n > 1) layout(level > 0);
+    if (running && isNarrow() && ready) gsap.fromTo(panel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5, delay: 0.7, ease: "power1.out" });
     updateNext();
     if (focus && !ready) {
       const el = n === 1 ? nameIn : n === 2 ? textIn : fileIn;
@@ -1287,6 +1305,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     updateNext();
     showStep(next);
     if (fast && fast()) gsap.globalTimeline.timeScale(1.8);      // сборку уже видели — быстрее
+    if (next === 4 && isNarrow() && gl && !reduced) await new Promise((r) => setTimeout(r, 650));      // сначала поднялась, потом зажглась
     await setLevel(next - 1);
     gsap.globalTimeline.timeScale(1);
     busy = false;
@@ -1530,9 +1549,8 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     gsap.set(root, { autoAlpha: 1 });
     gsap.fromTo(panel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: "power1.out" });
     gsap.fromTo(canvas, { opacity: 0 }, { opacity: 1, duration: 0.6, delay: 0.3, ease: "power1.inOut" });
-    panel.style.transition = "none";                // окно сразу на своём месте, без проезда
     showStep(1);
-    void panel.offsetHeight; panel.style.transition = "";
+    place();
     layout();
     if (gl) { last = 0; raf = requestAnimationFrame(frame); }
   }
@@ -1592,7 +1610,7 @@ export function createBuilder({ video, reduced, store, fast, initial, onGallery,
     readyErr.hidden = true;
     if (gl && S.d) { camera.position.z = S.d; camera.updateMatrixWorld(); }
   }
-  window.addEventListener("resize", () => { if (running) { middle(); layout(); } });
+  window.addEventListener("resize", () => { if (running) { place(); layout(); } });
   // ---------- «Твоя сфера»: сохранённая сфера на тёмном фоне главного экрана ----------
   // фон окна «Твоя сфера» — выбранный фон открытки, живой; у «Чёрного» — темнота с мерцающими снежинками (night.js), в подарке к ней можно добавить руку (GIFT_HAND)
   let viewWall = null, viewKey = "", viewTex = null, night = null;

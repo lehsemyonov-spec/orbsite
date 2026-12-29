@@ -9,7 +9,7 @@ export const ACTS = {
   cat: { n: 3, dur: 4.4 },
   ram: { n: 4, dur: 4.0 },
   house: { n: 5, dur: 4.6 },
-  bird: { n: 6, dur: 4.0, src: "assets/figures/act/bird.webp" },
+  bird: { n: 6, dur: 4.0, src: "assets/figures/act/bird-whole.webp" },
   snowman: { n: 7, dur: 4.0, src: "assets/figures/act/snowman.webp" },
   deer: { n: 8, dur: 4.6, src: "assets/figures/act/deer.webp" },
   bear: { n: 9, dur: 4.0, src: "assets/figures/act/bear.webp" },
@@ -93,7 +93,7 @@ export const ACT_GLSL = `
     float look = -0.017 * ss(0.68, 0.80, t) + 0.034 * ss(1.20, 1.36, t) - 0.017 * ss(1.78, 1.90, t);
     col += (1.0 - old) * step(0.02, open) * (ink(abs(abs(g.y) - h) + out_) + eye(g, h, vec2(look, 0.0)));
     col += (1.0 - old) * joy * ink(abs(g.y + 0.026 * u - 0.012) + out_);
-    for (int i = 0; i < 2; i++) { float I = float(i), k = (t - 2.7 - 0.5 * I) / 1.35; if (k > 0.0 && k < 1.0) col += ink(heart(p - vec2(0.44 + 0.10 * I + 0.012 * sin(k * 9.0), 0.31 - 0.15 * k), 0.030 + 0.016 * k)) * ss(0.0, 0.15, k) * ss(1.0, 0.6, k) * 1.3; }
+    for (int i = 0; i < 2; i++) { float I = float(i), k = (t - 2.7 - 0.5 * I) / 1.35; if (k > 0.0 && k < 1.0) col += ink(heart(p - vec2(0.44 + 0.10 * I + 0.012 * sin(k * 9.0), 0.31 - 0.15 * k), 0.030 + 0.016 * k)) * ss(0.0, 0.15, k) * ss(1.0, 0.6, k) * ss(4.4, 4.05, t) * 1.3; }
     return col;
   }
   vec3 act(vec2 p, float t) { return cat(p, t); }
@@ -108,7 +108,7 @@ export const ACT_GLSL = `
     vec2 c = vec2(0.5, 0.40), q = rot(p + hit * 0.010 * vec2(sin(t * 97.0), cos(t * 83.0)) * env, c, sway) - c; q *= (1.0 + bow * q.y) / size; q.y *= 1.0 + 0.22 * bow; q += c; q.y -= env * 0.02 * back;
     vec3 col = abs(q.x - 0.5) < 0.497 && abs(q.y - 0.5) < 0.497 ? pic(q) * (1.0 + 1.1 * hit) : vec3(0.0);
     if (since > 0.0 && t > A) {
-      vec2 g = p - vec2(0.5, 0.315); float d = length(g), an = atan(g.y, g.x), n = 13.0, id = floor((an + 3.1416) / 6.2832 * n), hh = fract(sin(id * 12.99 + (h2 > 0.0 ? 4.0 : 0.0)) * 43758.5), live = exp(-since * 1.5);
+      vec2 g = p - vec2(0.5, 0.315); float d = length(g), an = atan(g.y, g.x), n = 13.0, id = floor((an + 3.1416) / 6.2832 * n), hh = fract(sin(id * 12.99 + (h2 > 0.0 ? 4.0 : 0.0)) * 43758.5), live = exp(-since * 1.5) * ss(4.0, 3.5, t);
       float mid = ((id + 0.3 + 0.4 * hh) / n) * 6.2832 - 3.1416 + 0.10 * (abs(fract(d * 9.0 + hh) - 0.5) * 2.0 - 0.5), away = abs(sin(an - mid)) * d, len = (0.16 + 0.26 * hh) * ss(0.0, 0.07, since);
       col += vec3(0.85, 0.95, 1.0) * exp(-away * away * 260000.0) * ss(len, len * 0.6, d) * ss(0.02, 0.05, d) * live * 1.1;
       float R = since * 0.75; col += vec3(1.0, 0.75, 0.45) * exp(-pow((d - R) / 0.012, 2.0)) * exp(-since * 4.5) * ss(0.40, 0.26, d) * 0.9 + vec3(1.0, 0.85, 0.6) * exp(-d * d * 60.0) * hit * 0.7;
@@ -130,7 +130,7 @@ export const ACT_GLSL = `
     vec3 col = pic(q);
     float win = box(p, vec2(0.338, 0.675), vec2(0.441, 0.777)); vec2 wc = p - vec2(0.39, 0.726);
     col += vec3(1.0, 0.55, 0.16) * win * w * (0.55 + 0.35 * exp(-dot(wc, wc) * 300.0)) + vec3(1.0, 0.48, 0.12) * exp(-dot(wc, wc) * 85.0) * w * 0.24;
-    float gable = box(p, vec2(0.40, 0.50), vec2(0.60, 0.605)) * ss(0.0, 0.01, p.y - 0.475 - abs(p.x - 0.468) * 0.78); col += vec3(1.0, 0.50, 0.14) * gable * w * 0.16;
+    float gable = box(p, vec2(0.30, 0.47), vec2(0.64, 0.605)) * ss(0.0, 0.01, p.y - 0.475 - abs(p.x - 0.468) * 0.78); col += vec3(1.0, 0.50, 0.14) * gable * w * 0.16;
     // дверь: светлая щель растёт, на снег ложится полоса света
     float x1 = 0.512 + 0.088 * door; col += vec3(1.0, 0.62, 0.24) * box(p, vec2(0.512, 0.716), vec2(x1, 0.852)) * door * 0.75;
     vec2 f = p - vec2(0.556, 0.856); float fan = ss(0.0, 0.004, f.y) * ss(0.050 + 0.55 * f.y, 0.030 + 0.4 * f.y, abs(f.x + 0.25 * f.y)) * exp(-f.y * 20.0) * ss(0.142, 0.06, f.y); col += vec3(1.0, 0.55, 0.20) * fan * door * 0.55;
@@ -144,21 +144,28 @@ export const ACT_GLSL = `
 
 #if ACT == 6
   float note(vec2 p, float s) { p /= s; vec2 e = rot(p, vec2(0.0), 0.35) * vec2(0.78, 1.15); float d = max(length(e) - 0.26, 0.0); d = min(d, max(abs(p.x - 0.26) - 0.03, max(p.y - 0.02, -p.y - 1.02))); vec2 f = p - vec2(0.29, -1.0); d = min(d, max(abs(f.y - f.x * 0.75) - 0.07, max(-f.x, f.x - 0.36))); return max(d, 0.0) * s; }
+  // крыло закрывает собой тело: 1 внутри его контура (точки — из tools/build-bird-layers.py)
+  float wing(vec2 p) {
+    vec2 w[16]; w[0] = vec2(0.554, 0.296); w[1] = vec2(0.574, 0.255); w[2] = vec2(0.603, 0.235); w[3] = vec2(0.668, 0.250); w[4] = vec2(0.677, 0.254); w[5] = vec2(0.725, 0.296); w[6] = vec2(0.744, 0.319); w[7] = vec2(0.770, 0.361); w[8] = vec2(0.790, 0.428); w[9] = vec2(0.805, 0.486); w[10] = vec2(0.799, 0.496); w[11] = vec2(0.764, 0.504); w[12] = vec2(0.722, 0.503); w[13] = vec2(0.622, 0.450); w[14] = vec2(0.582, 0.394); w[15] = vec2(0.564, 0.362);
+    float d = 1.0, s = 1.0; vec2 b = w[15];
+    for (int i = 0; i < 16; i++) { vec2 a = w[i], e = b - a, v = p - a, o = v - e * clamp(dot(v, e) / dot(e, e), 0.0, 1.0); d = min(d, dot(o, o)); bool x = p.y >= a.y, y = p.y < b.y, z = e.x * v.y > e.y * v.x; if ((x && y && z) || (!x && !y && !z)) s = -s; b = a; }
+    return ss(0.006, 0.001, s * sqrt(d));
+  }
   // поёт (клюв, ноты), подпрыгивает и дважды взмахивает крыльями, ветка качается, поёт ещё
   vec3 bird(vec2 p, float t) {
     float on = t < 0.0 ? 0.0 : 1.0, sing = max(max(bump(t, 0.40, 0.11), bump(t, 0.80, 0.11)), max(bump(t, 1.20, 0.11), max(bump(t, 3.05, 0.11), bump(t, 3.42, 0.11)))), fly = jump(t, 1.72, 0.78);
     float lean = on * (-0.075 * sing + 0.05 * sin(t * 3.0) * ss(0.0, 0.3, t) * ss(4.0, 3.6, t) - 0.10 * fly), flap = on * ss(1.62, 1.78, t) * ss(2.62, 2.42, t) * (0.62 + 0.62 * sin((t - 1.70) * 25.0));
-    vec2 q = rot(p + vec2(0.0, 0.055 * fly * on), vec2(0.49, 0.62), lean), b = q;
+    // ветка пружинит вместе с лапками; пока снегирь сидит, лапки стоят на месте, наклоняется только тело
+    float give = on * (0.016 * bump(t, 1.68, 0.10) * ss(1.76, 1.70, t) + 0.020 * exp(-max(t - 2.50, 0.0) * 3.2) * sin((t - 2.50) * 15.0) * step(2.50, t)), hold = ss(0.572, 0.612, p.y) * ss(0.665, 0.62, p.x) * (1.0 - ss(0.0, 0.15, fly));
+    vec2 q = rot(p + vec2(0.0, 0.055 * fly * on - give), vec2(0.49, 0.62), lean * (1.0 - hold)), b = q;
     // клюв раскрывается: нижняя половинка уходит вниз, верхняя чуть вверх
     float beak = ss(0.322, 0.330, q.x) * ss(0.430, 0.424, q.x) * ss(0.150, 0.158, q.y) * ss(0.262, 0.256, q.y), far = ss(0.425, 0.335, q.x), gap = 0.024 * sing * on * far * beak; b.y += q.y > 0.209 ? -min(gap, q.y - 0.209) : 0.6 * min(gap, 0.209 - q.y);
-    vec3 col = lay(0.0, b);
-    vec2 w = rot(q, vec2(0.612, 0.247), -flap); w.x = 0.612 + (w.x - 0.612) * (1.0 + 0.10 * flap); col += lay(1.0, w);
-    // спинка, которую в рисунке закрывало крыло
-    float hid = ss(0.03, 0.25, flap); vec2 k = q - vec2(0.437, 0.452); float an = atan(k.y, k.x); float bk = abs(length(k) - 0.322 + 0.018 * (an + 0.35)); col += (vec3(0.80, 0.62, 0.40) * ss(0.0042, 0.0012, bk) + vec3(0.75, 0.24, 0.03) * exp(-bk * 160.0) * 0.18) * hid * ss(-0.70, -0.62, an) * ss(0.21, 0.13, an);
-    // ветка пружинит под лапками, ягоды качаются
-    float dip = on * (0.016 * bump(t, 1.68, 0.10) + 0.020 * exp(-max(t - 2.50, 0.0) * 3.2) * cos((t - 2.50) * 15.0) * step(2.50, t) - 0.010 * fly); vec2 r = p; r.y -= dip * ss(0.20, 0.5, p.x);
-    float hang = ss(0.63, 0.72, p.y) * ss(0.42, 0.40, p.x); r.x += on * hang * (0.010 * sin(t * 4.0) * ss(0.0, 0.5, t) * ss(4.0, 3.5, t) + 0.030 * exp(-max(t - 1.7, 0.0) * 1.6) * sin((t - 1.7) * 9.0) * step(1.7, t)); col += lay(2.0, r);
-    float gapy = ss(0.02, 0.2, fly) * on, y1 = 0.626 + (r.x - 0.372) * 0.16; col += (vec3(0.90, 0.72, 0.46) * ss(0.0045, 0.0015, abs(r.y - y1)) + vec3(0.75, 0.24, 0.03) * exp(-abs(r.y - y1) * 150.0) * 0.2) * gapy * max(ss(0.374, 0.380, r.x) * ss(0.472, 0.466, r.x), ss(0.518, 0.524, r.x) * ss(0.598, 0.592, r.x));      // ветка под лапками
+    vec2 w = rot(q, vec2(0.612, 0.247), -flap); w.x = 0.612 + (w.x - 0.612) * (1.0 + 0.10 * flap);
+    vec3 col = lay(0.0, b) * (1.0 - wing(w)) + lay(1.0, w);
+    // ветка целая; там, где её обхватили пальцы, её не видно. Ягоды качаются
+    vec2 r = p; r.y -= give * ss(0.20, 0.40, p.x) + 0.010 * fly * on * ss(0.20, 0.5, p.x);
+    float toes = max(ss(0.3945, 0.3985, q.x) * ss(0.4315, 0.4275, q.x) * ss(0.612, 0.618, q.y) * ss(0.656, 0.650, q.y), ss(0.5285, 0.5325, q.x) * ss(0.5650, 0.5610, q.x) * ss(0.634, 0.640, q.y) * ss(0.680, 0.674, q.y));
+    float hang = ss(0.63, 0.72, p.y) * ss(0.42, 0.40, p.x); r.x += on * hang * (0.010 * sin(t * 4.0) * ss(0.0, 0.5, t) * ss(4.0, 3.5, t) + 0.030 * exp(-max(t - 1.7, 0.0) * 1.6) * sin((t - 1.7) * 9.0) * step(1.7, t)); col += lay(2.0, r) * (1.0 - toes);
     for (int i = 0; i < 5; i++) { float I = float(i), st = i < 3 ? 0.40 + 0.40 * I : 3.05 + 0.37 * (I - 3.0), z = (t - st) / 1.25; if (z > 0.0 && z < 1.0) col += ink(note(p - vec2(0.30 - 0.17 * z + 0.02 * sin(z * 9.0 + I) - 0.03 * mod(I, 2.0), 0.215 - 0.13 * z + 0.05 * mod(I, 2.0) * z), 0.040 + 0.018 * z)) * ss(0.0, 0.12, z) * ss(1.0, 0.65, z) * ss(4.0, 3.8, t) * 1.2; }
     return col;
   }
@@ -177,7 +184,7 @@ export const ACT_GLSL = `
     vec2 l = rot(q, vec2(0.345, 0.625), 0.45 * flail - 0.10 * wave * sin(t * 5.6)), r = rot(q, vec2(0.655, 0.625), -0.45 * flail - wave * (0.30 + 0.34 * sin((t - 1.2) * 12.5)));
     col += lay(2.0, l) * step(l.x, 0.5) + lay(2.0, r) * step(0.5, r.x);
     // из-под снеговика при приземлении разлетается снежная пыль
-    for (int j = 0; j < 2; j++) { float s = t - (j == 0 ? 0.88 : 3.48); if (s > 0.0 && s < 0.9) for (int i = 0; i < 12; i++) { float I = float(i), a = -0.25 - 2.64 * (I + 0.5) / 12.0, v = 0.30 + 0.35 * fract(I * 0.618); vec2 g = p - vec2(0.5, 0.885) - vec2(cos(a) * v * 1.15, sin(a) * v * 0.42) * s * (1.6 - 0.7 * s) - vec2(cos(a) * 0.17, 0.25 * s * s); col += vec3(0.85, 0.93, 1.0) * exp(-dot(g, g) * 16000.0) * ss(0.9, 0.35, s) * 1.3; } }
+    for (int j = 0; j < 2; j++) { float s = t - (j == 0 ? 0.88 : 3.48); if (s > 0.0 && s < 0.9) for (int i = 0; i < 12; i++) { float I = float(i), a = -0.25 - 2.64 * (I + 0.5) / 12.0, v = 0.30 + 0.35 * fract(I * 0.618); vec2 g = p - vec2(0.5, 0.885) - vec2(cos(a) * v * 1.15, sin(a) * v * 0.42) * s * (1.6 - 0.7 * s) - vec2(cos(a) * 0.17, 0.25 * s * s); col += vec3(0.85, 0.93, 1.0) * exp(-dot(g, g) * 16000.0) * ss(0.9, 0.35, s) * ss(4.0, 3.75, t) * 1.3; } }
     return col;
   }
   vec3 act(vec2 p, float t) { return snowman(p, t); }
@@ -210,12 +217,13 @@ export const ACT_GLSL = `
     vec3 col = lay(0.0, q);
     float ear = on * (0.20 * (bump(t, 0.70, 0.09) - 0.6 * bump(t, 0.86, 0.08)) + 0.16 * bump(t, 2.12, 0.10) + 0.12 * bump(t, 2.95, 0.10));
     if (q.y < 0.335) { vec2 a = rot(q, vec2(0.345, 0.285), -ear), b = rot(q, vec2(0.655, 0.285), ear); col += lay(1.0, a) * step(a.x, 0.45) * step(a.y, 0.345) + lay(1.0, b) * step(0.55, b.x) * step(b.y, 0.345); }
-    else if (q.y < 0.43) col += lay(1.0, q + vec2(0.0, 0.016 * wide - (q.x > 0.5 ? 0.024 * wink : -0.006 * wink))) * step(0.36, q.y);      // брови: одна опускается, другая вверх
-    else if (q.y < 0.60) {
-      col += lay(1.0, q) * old; float s = q.x < 0.5 ? -1.0 : 1.0, shut = s > 0.0 ? wink : 0.0, open = wide * (1.0 - shut); vec2 g = q - vec2(0.5 + s * 0.1005, 0.480); float w = 0.036, u = clamp(1.0 - g.x * g.x / (w * w), 0.0, 1.0), e = 0.036 * open * pow(u, 0.55), out_ = max(abs(g.x) - w, 0.0) * 1.5;
+    else if (q.y < 0.43) { vec2 z = q + vec2(0.0, 0.016 * wide - (q.x > 0.5 ? 0.024 * wink : -0.006 * wink)); col += lay(1.0, z) * step(0.36, q.y) * step(z.y, 0.428); }      // брови: одна опускается, другая вверх
+    if (q.y > 0.36 && q.y < 0.60) {      // глаза; их свечение доходит и до бровей
+      col += lay(1.0, q) * old * step(0.43, q.y); float s = q.x < 0.5 ? -1.0 : 1.0, shut = s > 0.0 ? wink : 0.0, open = wide * (1.0 - shut); vec2 g = q - vec2(0.5 + s * 0.1005, 0.480); float w = 0.036, u = clamp(1.0 - g.x * g.x / (w * w), 0.0, 1.0), e = 0.036 * open * pow(u, 0.55), out_ = max(abs(g.x) - w, 0.0) * 1.5;
       col += (1.0 - old) * step(0.02, open) * (ink(abs(abs(g.y) - e) + out_) + eye(g, e, vec2(0.0)));
       col += (1.0 - old) * ss(0.85, 1.0, shut) * ink(0.7 * abs(g.y + 0.020 * u - 0.008) + out_);                       // подмигнувший глаз — весёлая дужка
-    } else { float bow = on * 0.05 * sin(t * 5.0) * ss(0.0, 0.4, t) * ss(4.0, 3.5, t); vec2 z = q - vec2(0.5, 0.781); z.y += abs(z.x) * bow * 0.9; col += lay(1.0, z + vec2(0.5, 0.781)); }
+    }
+    if (q.y >= 0.60) { float bow = on * 0.05 * sin(t * 5.0) * ss(0.0, 0.4, t) * ss(4.0, 3.5, t); vec2 z = q - vec2(0.5, 0.781); z.y += abs(z.x) * bow * 0.9; col += lay(1.0, z + vec2(0.5, 0.781)); }
     return col;
   }
   vec3 act(vec2 p, float t) { return bear(p, t); }

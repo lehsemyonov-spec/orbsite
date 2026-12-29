@@ -2013,13 +2013,24 @@ function layoutText(g, W, name, msg) {
       if (s > ns) { ns = s; names = two; }
     }
   }
+  // слово, которое не помещается и само по себе (ссылка, «ааааа…»), режем на куски; шрифт уже выбран в g
+  const chop = (word, max) => {
+    if (g.measureText(word).width <= max) return [word];
+    const out = [];
+    let s = "";
+    for (const c of word) { if (s && g.measureText(s + c).width > max) { out.push(s); s = c; } else s += c; }
+    return [...out, s];
+  };
+  g.font = `600 ${ns}px ${serif}`;
+  names = names.flatMap((t) => chop(t, W * 0.86));
   const nh = () => ns * (1.05 + (names.length - 1) * 0.92);     // высота имени
+  let paras = msg.split(/\n+/);
   const wrap = (size) => {
     g.font = `600 ${size}px ${serif}`;
     const out = [];
-    for (const para of msg.split(/\n+/)) {
+    for (const para of paras) {
       let line = [];
-      for (const word of para.split(/\s+/).filter(Boolean)) {
+      for (const word of para.split(/\s+/).filter(Boolean).flatMap((w) => chop(w, W * 0.8))) {
         const t = [...line, word].join(" ");
         if (g.measureText(t).width > W * 0.8 && line.length) { out.push(line); line = [word]; } else line.push(word);
       }
@@ -2031,6 +2042,7 @@ function layoutText(g, W, name, msg) {
   for (; fs >= 30; fs -= 2) {
     lines = wrap(fs);
     if (nh() + 40 + lines.length * fs * 1.22 < R * 1.8) break;
+    if (fs === 30 && paras.length > 1) { paras = [paras.join(" ")]; fs = 94; continue; }      // строк столько, что в сферу не войдут: дальше сплошным текстом
     if (fs < ns * 0.42 && ns > 120) ns -= 6;          // длинный текст: имя тоже чуть меньше, чтобы слова остались крупными
   }
   const lh = fs * 1.22;

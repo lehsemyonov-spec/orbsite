@@ -995,6 +995,8 @@ body[data-cloud=""] [data-when~="none"], body:not([data-cloud="in"]) [data-when~
 .reveal__link { padding: 4px 0; border: 0; background: none; font: inherit; color: #ffd79c; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .reveal__load { position: absolute; left: 0; right: 0; bottom: calc(var(--pad) * 1.4); margin: 0; text-align: center; font-size: 18px; color: var(--text-2); }
 .reveal__peek { align-self: flex-start; margin: 0 0 22px; padding: 7px 16px; border: 1px solid rgba(255, 226, 176, .45); border-radius: 99px; font-size: 14px; color: #ffe2b0; background: rgba(20, 14, 26, .55); }
+.builder__mine-for, .reveal__from { overflow-wrap: anywhere; }
+.reveal__title.is-long { font-size: clamp(38px, min(4.4vw, 8vh), 72px); }
 .reveal__from { margin: 0 0 18px; font-size: clamp(20px, 1.9vw, 26px); color: #b9d3f2; }
 .reveal__title { margin: 0; font: 500 clamp(44px, min(6.4vw, 11.5vh), 104px)/1.02 var(--serif); overflow-wrap: anywhere; text-wrap: balance; outline: none; }
 .reveal__hint { margin: 26px 0 0; font-size: clamp(20px, 1.9vw, 26px); line-height: 1.5; color: var(--text-2); text-wrap: balance; }
@@ -1199,6 +1201,7 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
   .reveal__peek { align-self: center; margin-bottom: 14px; font-size: 13px; }
   .reveal__from { margin-bottom: 8px; font-size: 18px; }
   .reveal__title { font-size: clamp(42px, 12vw, 58px); }
+  .reveal__title.is-long { font-size: 31px; }
   .reveal__hint { margin-top: 14px; font-size: 19px; }
   .reveal__copy#revealCold { padding-top: 5vh; }
   .reveal__letter { margin-top: 10px; }
@@ -1275,6 +1278,8 @@ body:not([data-state="hero"]) .hit { visibility: hidden; }
 }
 @media (max-width: 760px) and (max-height: 700px) {
   .reveal__title { font-size: 32px; }
+  .reveal__title.is-long { font-size: 26px; }
+  .reveal__copy#revealCold { padding-top: 0; }
   .reveal__letter { margin-top: 6px; min-height: 48px; font-size: 22px; }
   .reveal__more { margin-top: 4px; }
   /* конструктор на низком экране: кнопки шага видны без прокрутки */

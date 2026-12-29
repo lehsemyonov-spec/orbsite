@@ -118,7 +118,7 @@ function titleTexture(lines, W = 1800, H = 720) {
   g.textAlign = "center"; g.textBaseline = "alphabetic";
   for (const { text, font, size, y } of lines) {
     let s = size;
-    do { g.font = font.replace("%", s); s -= 6; } while (g.measureText(text).width > W - 160 && s > 40);
+    do { g.font = font.replace("%", s); s -= 6; } while (g.measureText(text).width > W - 160 && s > 22);
     const gr = g.createLinearGradient(0, y - s * 0.75, 0, y + s * 0.2);
     gr.addColorStop(0, "#fff6dc"); gr.addColorStop(0.45, "#ffd98c"); gr.addColorStop(1, "#e79a35");
     g.fillStyle = gr; g.fillText(text, W / 2, y);

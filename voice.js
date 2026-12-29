@@ -58,14 +58,14 @@ export function createVoiceField({ context, onChange, onBusy, onAsk }) {
   function draw() {
     box.dataset.state = live ? "live" : voice ? "ready" : "empty";
     rec.textContent = live ? "Остановить" : "Записать голос";
-    label.textContent = live ? "0:00" : voice ? `Голос, ${time(voice.dur)}` : "";
+    label.textContent = live ? "0:00" : voice ? `Голос, ${time(voice.dur)}${voice.cut ? `. Взяли первые ${VOICE_MAX} секунд` : ""}` : "";
     hear.textContent = stopPlay ? "Стоп" : "Послушать";
     bar.style.transform = "scaleX(0)";
   }
   function set(v) { if (stopPlay) stopPlay(); voice = v; draw(); onChange(v); }
-  async function take(blob) {
+  async function take(blob, own) {
     const my = ++job;
-    try { const v = await openVoice(blob, context()); if (my !== job) return; if (v.dur < 0.4) { say("Слишком коротко. Попробуй ещё раз."); draw(); return; } set(v); }
+    try { const v = await openVoice(blob, context()); if (my !== job) return; if (v.dur < 0.4) { say("Слишком коротко. Попробуй ещё раз."); draw(); return; } v.cut = !!own && v.buffer.duration > VOICE_MAX + 0.5; set(v); }
     catch (e) { if (my === job) { say("Не получилось открыть запись. Подойдут MP3, M4A, WAV, OGG или WebM."); draw(); } }
   }
   function stopLive(cancel) {
@@ -113,7 +113,7 @@ export function createVoiceField({ context, onChange, onBusy, onAsk }) {
     onBusy(true);
     draw();
   });
-  file.addEventListener("change", () => { const f = file.files[0]; file.value = ""; if (f) { say(""); take(f); } });
+  file.addEventListener("change", () => { const f = file.files[0]; file.value = ""; if (f) { say(""); take(f, true); } });
   hear.addEventListener("click", () => {
     if (stopPlay) return stopPlay();
     if (!voice) return;

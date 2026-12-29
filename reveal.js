@@ -70,6 +70,7 @@ export function createReveal({ reduced, onHit, onKept, onShelf, onDelete, onAnsw
     $("#revealFrom").textContent = d.from ? `Подарок. От кого: ${d.from}` : d.many ? "Вам прислали подарок" : "Тебе прислали подарок";
     hint.textContent = HINT[0];
     $("#revealT2").textContent = d.from ? `С теплом, ${d.from}` : "Тепло дошло";
+    for (const t of [$("#revealT"), $("#revealT2")]) t.classList.toggle("is-long", t.textContent.length > 26);
     $("#revealPeek").hidden = !preview;
     letter.textContent = d.letter || "";
     letter.hidden = !d.letter;

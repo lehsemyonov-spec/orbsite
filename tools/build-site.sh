@@ -15,6 +15,13 @@ mkdir -p "dist/$v"
 mv dist/assets/*.mp4 dist/assets/*.webm "dist/$v/"
 sed -i -E "s#assets/([a-z-]+)\.(mp4|webm)#$v/\1.\2#g" dist/index.html dist/main.js
 sed -i "s#\`assets/\${name}\.\${#\`$v/\${name}.\${#g" dist/main.js
+# Те же ролики лежат на GitHub Pages (ветка media, папка с тем же отпечатком): живой сайт берёт их оттуда, а свои держит про запас.
+# Чего-то там не хватает — остаёмся на своих
+if [ "${NETLIFY:-}" = true ] || [ -n "${MEDIA:-}" ]; then
+  far="${MEDIA:-https://lehsemyonov-spec.github.io/orbsite}/$v/"; ok=1
+  for f in probe.bin $(cd "dist/$v" && ls); do curl -sfI -m 20 --retry 2 -o /dev/null "$far$f" || { echo "На GitHub Pages нет $f"; ok=; break; }; done
+  if [ -n "$ok" ]; then sed -i "s#<html #<html data-media=\"$far\" #" dist/index.html; echo "Ролики: $far"; else echo "Ролики — со своего сайта"; fi
+fi
 if grep -nE 'assets/[^"`]*\.(mp4|webm)' dist/index.html dist/main.js; then echo "Остались старые адреса видео"; exit 1; fi
 [ -n "$site" ] && sed -i "s|content=\"/assets/share.jpg\"|content=\"$site/assets/share.jpg\"|" dist/index.html
 if [ "${2:-}" = server ] || [ "${NETLIFY:-}" = true ]; then sed -i 's/<html /<html data-server /' dist/index.html; fi

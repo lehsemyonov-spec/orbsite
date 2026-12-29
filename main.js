@@ -115,12 +115,35 @@
       setTimeout(res, 8000);
     });
   }
+  // Тяжёлые ролики раздаёт GitHub Pages (адрес пишет в <html data-media> сборка), чтобы не тратить трафик хостинга. Сначала проба:
+  // успел прийти файл на 64 КБ — берём оттуда. Нет связи, ошибка или загрузка встала — тот же ролик берём со своего сайта
+  const FAR = document.documentElement.dataset.media || "";
+  let far = false;
+  const farReady = !FAR ? Promise.resolve() : new Promise((done) => {
+    const stop = new AbortController(), t = setTimeout(() => { stop.abort(); done(); }, 3000);
+    fetch(FAR + "probe.bin", { signal: stop.signal }).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => { if (b && !stop.signal.aborted) far = b.byteLength >= 65536; }).catch(() => {}).then(() => { clearTimeout(t); done(); });
+  });
+  function setVideo(v, near) {                       // near — адрес ролика на своём сайте
+    if (!far) { v.src = near; v.load(); return; }
+    let back = false;
+    const home = () => {
+      if (back) return;
+      back = true; far = false;                      // и остальные ролики дальше берём у себя
+      const go = !v.paused, t = v.currentTime;
+      v.src = near; v.load();
+      if (t) v.currentTime = t;
+      if (go) tryPlay(v);
+    };
+    v.crossOrigin = "anonymous";                     // иначе звук ролика и сфера с ним не смогли бы работать
+    v.addEventListener("error", home);
+    v.src = FAR + near.split("/").pop();
+    v.load();
+    setTimeout(() => { if (v.readyState === 0 && v.networkState === 2) home(); }, 7000);      // за 7 с не пришло даже начало
+  }
   let throwReady = null;
   function loadThrow() {
     if (!throwReady) {
-      throwV.src = canWebm ? "assets/throw-edit.webm" : "assets/throw-edit.mp4";
-      throwV.load();
-      throwReady = whenReady(throwV);
+      throwReady = farReady.then(() => { setVideo(throwV, canWebm ? "assets/throw-edit.webm" : "assets/throw-edit.mp4"); return whenReady(throwV); });
     }
     return throwReady;
   }
@@ -776,6 +799,7 @@
       param.linearRampToValueAtTime(to, t + Math.max(0.02, dur));
     }
     const sameOrigin = (el) => {
+      if (el.crossOrigin === "anonymous") return true;      // GitHub Pages разрешает брать звук
       try { return new URL(el.currentSrc || el.src, location.href).origin === location.origin; } catch (e) { return false; }
     };
     function mediaVolume(el, to, dur = 0) {
@@ -890,9 +914,8 @@
     v.preload = "auto";
     v.loop = !!loop;
     v.poster = `assets/${name}.webp`;                 // первый кадр ролика: иначе, пока он грузится, Android рисует серую заглушку
-    v.src = sceneSrc(name);
     sceneStage.insertBefore(v, $("#noise"));          // все видео под стеклом и шумом
-    v.load();
+    setVideo(v, sceneSrc(name));
     clips.add(v);
     return v;
   }
